@@ -89,6 +89,7 @@ export const TEMPLATES = [
       {
         id: 'tpl-anime-intro-1',
         phase: 'intro',
+        themeRole: 'pill-accent',
         text: 'ANIME EDITION',
         x: 540,
         y: 585,
@@ -107,6 +108,7 @@ export const TEMPLATES = [
       {
         id: 'tpl-anime-intro-2',
         phase: 'intro',
+        themeRole: 'hero',
         text: 'OPENINGS QUE',
         x: 540,
         y: 680,
@@ -123,6 +125,7 @@ export const TEMPLATES = [
       {
         id: 'tpl-anime-intro-3',
         phase: 'intro',
+        themeRole: 'hero-accent',
         text: 'NO TE PUEDES',
         x: 540,
         y: 810,
@@ -139,6 +142,7 @@ export const TEMPLATES = [
       {
         id: 'tpl-anime-intro-4',
         phase: 'intro',
+        themeRole: 'hero-accent',
         text: 'SALTAR',
         x: 540,
         y: 940,
