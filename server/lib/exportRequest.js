@@ -38,6 +38,16 @@ function validateClips(clips) {
     if (!SPEED_OPTIONS.includes(speed)) {
       throw new ExportRequestError(`Clip ${index}: unsupported speed ${clip.speed}.`);
     }
+    if (clip.crop != null) {
+      if (typeof clip.crop !== 'object' || Array.isArray(clip.crop)) {
+        throw new ExportRequestError(`Clip ${index}: crop must be an object.`);
+      }
+      for (const side of ['top', 'bottom', 'left', 'right']) {
+        if (clip.crop[side] != null && (!Number.isFinite(Number(clip.crop[side])) || Number(clip.crop[side]) < 0)) {
+          throw new ExportRequestError(`Clip ${index}: crop.${side} must be a non-negative number.`);
+        }
+      }
+    }
   });
 }
 

@@ -1,4 +1,5 @@
 import { sanitizeTransition } from './transitions.js';
+import { normalizeCrop } from './crop.js';
 
 export function buildExportClips(files, clips, ratingOverlayBlobs = []) {
   const fileIndexById = Object.fromEntries(files.map((file, index) => [file.id, index]));
@@ -14,6 +15,7 @@ export function buildExportClips(files, clips, ratingOverlayBlobs = []) {
     speed: clip.speed || 1,
     duration: (clip.sourceEnd - clip.sourceStart) / (clip.speed || 1),
     transform: clip.transform || { x: 0, y: 0, scale: 1 },
+    crop: normalizeCrop(clip.crop),
     audio: clip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 },
     pip: clip.pip?.enabled && Number.isInteger(fileIndexById[clip.pip.fileId])
       ? {

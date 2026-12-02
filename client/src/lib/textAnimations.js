@@ -2,37 +2,39 @@ const ANIMATIONS = {
   'fade-in': {
     label: 'Fundido de entrada',
     getPreviewStyle(progress) {
-      return { opacity: Math.min(1, progress) };
+      return { opacity: Math.min(1, Math.max(0, progress)) };
     },
     getFfmpegEnable(animDur, s) {
-      return `if(lt(t-${s},${animDur}),(t-${s})/${animDur},1)`;
+      return `if(lt(t-${s},${animDur}),max(0,(t-${s})/${animDur}),1)`;
     },
   },
   'slide-up': {
     label: 'Deslizar hacia arriba',
-    getPreviewStyle(progress) {
-      const offset = 80 * (1 - Math.min(1, progress));
+    getPreviewStyle(progress, _tx, _ty, _text, displayScale = 1) {
+      const offset = 80 * displayScale * (1 - Math.min(1, Math.max(0, progress)));
       return { transform: `translateY(${offset}px)` };
     },
-    getFfmpegY(ty, animDur, s) {
-      return `${ty}+80*(1-min(1,(t-${s})/${animDur}))`;
+    getFfmpegY(ty, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(80 * scaleFactor);
+      return `${ty}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
     },
   },
   'slide-left': {
     label: 'Deslizar desde la derecha',
-    getPreviewStyle(progress) {
-      const offset = 120 * (1 - Math.min(1, progress));
+    getPreviewStyle(progress, _tx, _ty, _text, displayScale = 1) {
+      const offset = 120 * displayScale * (1 - Math.min(1, Math.max(0, progress)));
       return { transform: `translateX(${offset}px)` };
     },
-    getFfmpegX(tx, animDur, s) {
-      return `${tx}+120*(1-min(1,(t-${s})/${animDur}))`;
+    getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(120 * scaleFactor);
+      return `${baseXExpr}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
     },
   },
   'typewriter': {
     label: 'Máquina de escribir',
     getPreviewStyle(progress, tx, ty, text) {
       const len = (text || '').length;
-      const visibleChars = Math.floor(Math.min(1, progress) * len);
+      const visibleChars = Math.floor(Math.min(1, Math.max(0, progress)) * len);
       return { _visibleText: (text || '').slice(0, visibleChars) };
     },
     isTypewriter: true,
@@ -40,7 +42,7 @@ const ANIMATIONS = {
   'bounce': {
     label: 'Rebote',
     getPreviewStyle(progress) {
-      const p = Math.min(1, progress);
+      const p = Math.min(1, Math.max(0, progress));
       let scale;
       if (p < 0.6) {
         scale = (p / 0.6) * 1.2;
@@ -52,16 +54,16 @@ const ANIMATIONS = {
       return { transform: `scale(${scale})` };
     },
     getFfmpegFontSize(size, animDur, s) {
-      return `${size}*if(lt(t-${s},${animDur}*0.6),t-${s}/${animDur}*1.2,if(lt(t-${s},${animDur}*0.8),1.2-((t-${s}-${animDur}*0.6)/(${animDur}*0.2))*0.2,1))`;
+      return `${size}*if(lt(t-${s},${animDur}*0.6),max(0.01,((t-${s})/(${animDur}*0.6))*1.2),if(lt(t-${s},${animDur}*0.8),1.2-((t-${s}-${animDur}*0.6)/(${animDur}*0.2))*0.2,1))`;
     },
   },
   'scale-in': {
     label: 'Escala de entrada',
     getPreviewStyle(progress) {
-      return { transform: `scale(${Math.min(1, progress)})` };
+      return { transform: `scale(${Math.min(1, Math.max(0, progress))})` };
     },
     getFfmpegFontSize(size, animDur, s) {
-      return `${size}*min(1,(t-${s})/${animDur})`;
+      return `${size}*max(0.01,min(1,(t-${s})/${animDur}))`;
     },
   },
   'karaoke': {
@@ -85,7 +87,7 @@ export function getKaraokeTokens(text) {
 export function getKaraokeHighlight(text, progress) {
   const { parts, wordIndexes } = getKaraokeTokens(text);
   const n = Math.max(1, wordIndexes.length);
-  const count = Math.max(0, Math.min(n, Math.floor(Math.min(1, progress) * n + 1e-9)));
+  const count = Math.max(0, Math.min(n, Math.floor(Math.min(1, Math.max(0, progress)) * n + 1e-9)));
   if (count <= 0) return '';
   const lastPart = wordIndexes[count - 1];
   return parts.slice(0, lastPart + 1).join('');
@@ -95,12 +97,14 @@ export function getKaraokeSegments(text, startTime, animDuration, totalDuration)
   const { parts, wordIndexes } = getKaraokeTokens(text);
   if (wordIndexes.length === 0) return [];
   const n = wordIndexes.length;
-  const wordDur = Math.max(0.01, Number(animDuration) || 0.5) / n;
-  const endTime = startTime + Math.max(Number(totalDuration) || 0, Number(animDuration) || 0);
+  const total = Math.max(0.01, Number(totalDuration) || Number(animDuration) || 0.5);
+  const safeAnim = Math.max(0.01, Math.min(Number(animDuration) || 0.5, total));
+  const wordDur = safeAnim / n;
+  const finalEnd = startTime + total;
   return wordIndexes.map((partIndex, k) => ({
     text: parts.slice(0, partIndex + 1).join(''),
     startTime: startTime + k * wordDur,
-    endTime,
+    endTime: k === n - 1 ? finalEnd : Math.min(finalEnd, startTime + (k + 1) * wordDur),
   }));
 }
 
@@ -115,8 +119,8 @@ export function getAnimationTypes() {
   }));
 }
 
-export function getPreviewAnimationStyle(type, progress, tx, ty, text) {
+export function getPreviewAnimationStyle(type, progress, tx, ty, text, displayScale = 1) {
   const anim = getAnimation(type);
   if (!anim.getPreviewStyle) return {};
-  return anim.getPreviewStyle(progress, tx, ty, text) || {};
+  return anim.getPreviewStyle(progress, tx, ty, text, displayScale) || {};
 }

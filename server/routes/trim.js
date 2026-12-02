@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { safeUnlink, OUTPUT_W, OUTPUT_H } = require('../lib/ffmpegPipeline');
+const { safeUnlinkAll, OUTPUT_W, OUTPUT_H } = require('../lib/ffmpegPipeline');
 const {
   MAX_VIDEO_FILES,
   acceptUpload,
@@ -32,10 +32,6 @@ const upload = multer({
   limits: getUploadLimits(),
   fileFilter: acceptUpload,
 });
-
-function safeUnlinkAll(paths) {
-  [...new Set((paths || []).filter(Boolean))].forEach((p) => safeUnlink(p));
-}
 
 router.post('/', upload.fields([
   { name: 'videos', maxCount: MAX_VIDEO_FILES },

@@ -12,6 +12,7 @@ import {
   makeClip,
   nextId,
 } from '../lib/projectDefaults.js';
+import { normalizeCrop } from '../lib/crop.js';
 import { applyClipTemplate, sliceClipTexts } from '../lib/clipTemplates.js';
 import { copyCollaborativeStyle, getCollaborativeFields } from '../lib/collaborativeProject.js';
 import {
@@ -221,6 +222,7 @@ export default function useProjectState() {
       id: nextId('clip'),
       texts: (source.texts || []).map((text) => ({ ...text, id: nextId('text') })),
       transform: { ...(source.transform || DEFAULT_TRANSFORM) },
+      crop: normalizeCrop(source.crop),
       audio: { ...(source.audio || DEFAULT_AUDIO) },
       pip: { ...(source.pip || DEFAULT_PIP) },
       collaborativeRating: source.collaborativeRating
@@ -251,6 +253,16 @@ export default function useProjectState() {
   const handleTransformChange = useCallback((transform) => {
     dispatchDocument({ type: 'clip/updated', clipId: activeClipId, patch: { transform } }, 'transform');
   }, [activeClipId, dispatchDocument]);
+
+  const handleCropChange = useCallback((crop) => {
+    if (!activeClipId) return;
+    dispatchDocument({ type: 'clip/updated', clipId: activeClipId, patch: { crop: normalizeCrop(crop) } }, 'crop');
+  }, [activeClipId, dispatchDocument]);
+
+  const handleApplyCropsBatch = useCallback((cropsById) => {
+    if (!cropsById || Object.keys(cropsById).length === 0) return;
+    dispatchDocument({ type: 'clips/crops-updated', cropsById }, 'crop-batch');
+  }, [dispatchDocument]);
 
   const handleSpeedChange = useCallback((speed) => {
     dispatchDocument({ type: 'clip/updated', clipId: activeClipId, patch: { speed } }, 'speed');
@@ -321,6 +333,7 @@ export default function useProjectState() {
       videoLayout: activeClip.videoLayout,
       speed: activeClip.speed || 1,
       transform: { ...(activeClip.transform || DEFAULT_TRANSFORM) },
+      crop: normalizeCrop(activeClip.crop),
       audio: { ...(activeClip.audio || DEFAULT_AUDIO) },
       pip: { ...(activeClip.pip || DEFAULT_PIP) },
       collaborativeRating: activeClip.collaborativeRating
@@ -410,6 +423,7 @@ export default function useProjectState() {
         videoLayout: c.videoLayout,
         speed: c.speed || 1,
         transform: c.transform || { ...DEFAULT_TRANSFORM },
+        crop: normalizeCrop(c.crop),
         audio: c.audio || { ...DEFAULT_AUDIO },
         pip: c.pip ? { ...c.pip, fileName: fileNames[c.pip.fileId] || '' } : { ...DEFAULT_PIP },
         collaborativeRating: c.collaborativeRating
@@ -457,6 +471,7 @@ export default function useProjectState() {
         videoLayout: c.videoLayout,
         speed: c.speed || 1,
         transform: c.transform || { ...DEFAULT_TRANSFORM },
+        crop: normalizeCrop(c.crop),
         audio: c.audio || { ...DEFAULT_AUDIO },
         pip: {
           ...(c.pip || DEFAULT_PIP),
@@ -616,6 +631,8 @@ export default function useProjectState() {
     handleReorder,
     handleTrimChange,
     handleTransformChange,
+    handleCropChange,
+    handleApplyCropsBatch,
     handleSpeedChange,
     handleAudioChange,
     handlePipChange,

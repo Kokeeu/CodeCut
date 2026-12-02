@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { FONT_CSS } from '../CardMetadata.jsx';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
 import { getAnimation, getKaraokeHighlight } from '../../lib/textAnimations.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../../lib/projectDefaults.js';
+import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.js';
 
 const OUTPUT_HEIGHT = 1920;
 const OUTPUT_WIDTH = 1080;
@@ -21,13 +23,51 @@ export default function ClipMedia({
   currentOffset, interactive, selectedTextId, onSelectText, startTextDrag, textRefs,
   onPlay, onPause,
 }) {
+  const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const v = videoRef?.current;
+    if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+      setVideoSize({ width: v.videoWidth, height: v.videoHeight });
+    } else {
+      setVideoSize({ width: 0, height: 0 });
+    }
+  }, [fileUrl, videoRef]);
+
   if (!clip) return null;
   const transform = clip.transform || { x: 0, y: 0, scale: 1 };
+  const crop = normalizeCrop(clip.crop);
+  const cropActive = hasCrop(crop);
   const texts = clip.texts || [];
+  const speed = Number(clip.speed) || 1;
+  const clipSourceDur = Math.max(0, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0));
   const introActive = clip.videoLayout === 'cover'
     || (Number.isFinite(clip.introEnd) && clip.sourceStart + currentOffset < clip.introEnd);
   const blurPx = (Number(meta?.blur) || 0) * displayScale;
   const previewBrightness = 1 + BG_BRIGHTNESS;
+
+  const coverCropStyle = cropActive
+    ? getCroppedCoverStyle({
+        crop,
+        naturalWidth: videoSize.width,
+        naturalHeight: videoSize.height,
+        displayScale,
+        outputWidth: OUTPUT_WIDTH,
+        outputHeight: OUTPUT_HEIGHT,
+      })
+    : null;
+
+  const mainCropLayout = !introActive && cropActive
+    ? getCroppedMainLayout({
+        crop,
+        naturalWidth: videoSize.width,
+        naturalHeight: videoSize.height,
+        transform,
+        displayScale,
+        outputWidth: OUTPUT_WIDTH,
+        mainY: MAIN_VIDEO_Y,
+      })
+    : null;
 
   return (
     <>
@@ -37,36 +77,58 @@ export default function ClipMedia({
           src={fileUrl}
           muted
           playsInline
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-          style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
+          className={coverCropStyle ? 'pointer-events-none' : 'absolute inset-0 w-full h-full object-cover pointer-events-none'}
+          style={{
+            ...(coverCropStyle || {}),
+            filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})`,
+          }}
         />
       )}
       {meta?.blurEnabled === false && (
         <div className="absolute inset-0 bg-black pointer-events-none" />
       )}
       {fileUrl ? (
-        <video
-          ref={videoRef}
-          src={fileUrl}
-          playsInline
-          onPlay={onPlay}
-          onPause={onPause}
+        <div
           className="pointer-events-none"
           style={introActive ? {
             position: 'absolute',
             inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-          } : {
+            overflow: 'hidden',
+          } : mainCropLayout ? mainCropLayout.wrapperStyle : {
             position: 'absolute',
-            width: `${OUTPUT_WIDTH * Math.max(0.1, Math.min(10, transform.scale || 1)) * displayScale}px`,
-            maxWidth: 'none',
-            left: '50%',
-            top: `${MAIN_VIDEO_Y * displayScale}px`,
-            transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
+            inset: 0,
+            overflow: 'hidden',
           }}
-        />
+        >
+          <video
+            ref={videoRef}
+            src={fileUrl}
+            playsInline
+            onPlay={onPlay}
+            onPause={onPause}
+            onLoadedMetadata={(event) => {
+              const { videoWidth, videoHeight } = event.currentTarget;
+              if (videoWidth > 0 && videoHeight > 0) {
+                setVideoSize({ width: videoWidth, height: videoHeight });
+              }
+            }}
+            className="pointer-events-none"
+            style={introActive ? (coverCropStyle || {
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+            }) : mainCropLayout ? mainCropLayout.videoStyle : {
+              position: 'absolute',
+              width: `${OUTPUT_WIDTH * Math.max(0.1, Math.min(10, transform.scale || 1)) * displayScale}px`,
+              maxWidth: 'none',
+              left: '50%',
+              top: `${MAIN_VIDEO_Y * displayScale}px`,
+              transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
+            }}
+          />
+        </div>
       ) : null}
       {clip.pip?.enabled && clip.pip.fileId && (() => {
         const pipFile = files?.find((file) => file.id === clip.pip.fileId);
@@ -102,8 +164,11 @@ export default function ClipMedia({
         />
       )}
       {texts.map((text) => {
-        const isVisible = text.startOffset == null || text.endOffset == null
-          || (currentOffset >= text.startOffset && currentOffset <= text.endOffset);
+        const startOffset = Math.max(0, Number(text.startOffset) || 0);
+        const endOffset = text.endOffset == null
+          ? clipSourceDur
+          : Math.min(clipSourceDur, Math.max(0, Number(text.endOffset)));
+        const isVisible = endOffset > startOffset && currentOffset >= startOffset && currentOffset <= endOffset;
         const selected = interactive && text.id === selectedTextId;
         if (!isVisible && !selected) return null;
 
@@ -113,16 +178,16 @@ export default function ClipMedia({
 
         if (text.animation?.type && isVisible) {
           const animation = getAnimation(text.animation.type);
-          const elapsed = currentOffset - (text.startOffset || 0);
-          const duration = Math.max(0.1, text.animation.duration || 0.5);
-          const progress = Math.min(1, elapsed / duration);
+          const elapsed = Math.max(0, (currentOffset - startOffset) / speed);
+          const duration = Math.max(0.1, Number(text.animation.duration) || 0.5);
+          const progress = Math.max(0, Math.min(1, elapsed / duration));
 
           if (animation.isTypewriter) {
             displayText = (text.text || '').slice(0, Math.floor(progress * (text.text || '').length));
           } else if (animation.isKaraoke) {
             karaokeHighlight = getKaraokeHighlight(text.text || '', progress);
           } else if (animation.getPreviewStyle) {
-            animationStyle = animation.getPreviewStyle(progress, text.x, text.y, text.text) || {};
+            animationStyle = animation.getPreviewStyle(progress, text.x, text.y, text.text, displayScale) || {};
           }
         }
 

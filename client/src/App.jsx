@@ -36,7 +36,7 @@ export default function App() {
     activeClipId, currentOffset, setCurrentOffset, selectedTextId, setSelectedTextId,
     fileById, activeClip, activeFile, pendingFiles, undo,
     handleFilesAdded, handleAddClip, handleDeleteClip, handleDuplicateClip, handleReorder,
-    handleTrimChange, handleTransformChange, handleSpeedChange, handleAudioChange, handlePipChange,
+    handleTrimChange, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange, handleAudioChange, handlePipChange,
     handleCollaborativeRatingChange,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
@@ -564,7 +564,11 @@ export default function App() {
               onOpenTopData={handleOpenTopData}
               onTrimChange={handleTrimChange}
               onTransformChange={handleTransformChange}
+              onCropChange={handleCropChange}
+              onApplyCropsBatch={handleApplyCropsBatch}
               onSeek={handleSeek}
+              clips={clips}
+              fileById={fileById}
               files={files}
               currentOffset={currentOffset}
               onClose={handleCloseProperties}
@@ -632,7 +636,11 @@ export default function App() {
               onOpenTopData={handleOpenTopData}
               onTrimChange={handleTrimChange}
               onTransformChange={handleTransformChange}
+              onCropChange={handleCropChange}
+              onApplyCropsBatch={handleApplyCropsBatch}
               onSeek={handleSeek}
+              clips={clips}
+              fileById={fileById}
               files={files}
               currentOffset={currentOffset}
               embedded

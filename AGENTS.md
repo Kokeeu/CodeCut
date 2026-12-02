@@ -40,7 +40,8 @@ Estas parejas deben permanecer alineadas. Un valor nuevo en un solo lado rompe p
 | Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `CardMetadata.jsx`, import en `index.css` | TTF en `server/assets/fonts/` y `FONT_REGISTRY` |
 | Cupo de medios | 10 archivos, 1 GB c/u (`mediaImport.js`) | `uploadPolicy.js` (`MAX_UPLOAD_*`) |
 | Alturas de YouTube | `720`, `1080`, `1440`, `2160` | `youtubeDownloader.js` |
-| Posición base del video | `MAIN_Y` en `CardTemplate.jsx` y `MAIN_VIDEO_Y` en `preview/ClipMedia.jsx` (360 sobre 1080×1920) | `MAIN_Y` en `ffmpegPipeline.js`, escalado desde `OUTPUT_W` / `OUTPUT_H` |
+| Recorte de bordes (`crop`) | `client/src/lib/crop.js` (`top`/`bottom`/`left`/`right` en %) | `server/lib/crop.js` + `ffmpegPipeline.js` (`crop=`) |
+| Posición base del video | `MAIN_Y` en `CardTemplate.jsx` y `MAIN_VIDEO_Y` en `preview/ClipMedia.jsx` (360 sobre 1080×1920; centrado en el hueco 16:9 cuando hay `crop`) | `MAIN_Y` en `ffmpegPipeline.js`, escalado desde `OUTPUT_W` / `OUTPUT_H` |
 
 El editor guarda `fileId`. La exportación envía `fileIndex` dentro del multipart. Las transiciones del editor son un array (`transitions.length === clips.length - 1`). Las de la API son un objeto con clave `` `${clipA}|${clipB}` ``.
 
@@ -50,7 +51,7 @@ Resoluciones de salida: `720`, `1080`, `1440`, `2160`, `2304`. FPS: `24`, `30`, 
 
 El documento con undo vive en `useProjectState` y solo cambia por `reduceProjectDocument`:
 
-`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `text/deleted`, `clip/split`, `transition/updated`, `template/applied`, `document/replaced`.
+`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clips/crops-updated`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `text/deleted`, `clip/split`, `transition/updated`, `template/applied`, `document/replaced`.
 
 Fuera del undo: archivos e IndexedDB, reproducción, clip activo, texto seleccionado, zoom del timeline, `exportConfig` y layout del workspace.
 
@@ -94,7 +95,7 @@ Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo
 
 Top Colaborativo tiene un editor «Datos del Top»: título y participantes compartidos, formato de archivos, artista predeterminado, tabla por canción y pegado TSV. `collaborativeProject.js` concentra autocompletado, campos vinculados y puestos dinámicos. Los textos guardan `collaborativeField` (`heading`, `position`, `song`, `artist`); el export elimina esa clave y las preferencias editoriales, enviando textos ya resueltos. Los proyectos anteriores se vinculan por las posiciones reconocibles de la plantilla, conservando contenido y puestos manuales.
 
-Capas de cada salida: fondo con blur (`gblur` + brillo/saturación), video principal con `transform`, textos `drawtext` vía `textfile=`, PIP y, si aplica, overlay PNG del ranking colaborativo.
+Capas de cada clip (compuestas antes del `xfade` para que las transiciones afecten también a textos y overlays): recorte `crop` opcional de bordes negros, fondo con blur (`gblur` + brillo/saturación), video principal con `transform`, PIP, overlay PNG del ranking colaborativo (si aplica) y textos `drawtext` vía `textfile=` con `enable=`.
 
 ## API
 

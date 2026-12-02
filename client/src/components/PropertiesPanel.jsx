@@ -3,6 +3,7 @@ import AudioPanel from './AudioPanel.jsx';
 import PipPicker from './PipPicker.jsx';
 import ClipTrim from './ClipTrim.jsx';
 import ClipTransformControls from './ClipTransformControls.jsx';
+import ClipCropControls from './ClipCropControls.jsx';
 import TextContentInput from './TextContentInput.jsx';
 import { FONT_OPTIONS } from './CardMetadata.jsx';
 import { getAnimationTypes } from '../lib/textAnimations.js';
@@ -221,7 +222,11 @@ export default function PropertiesPanel({
   onOpenTopData,
   onTrimChange,
   onTransformChange,
+  onCropChange,
+  onApplyCropsBatch,
   onSeek,
+  clips = [],
+  fileById = {},
   files,
   currentOffset,
   onClose,
@@ -304,6 +309,17 @@ export default function PropertiesPanel({
 
             <InspectorSection title="Transformación" defaultOpen>
               <ClipTransformControls transform={activeClip.transform || { x: 0, y: 0, scale: 1 }} onTransformChange={onTransformChange} />
+            </InspectorSection>
+
+            <InspectorSection title="Quitar bordes" eyebrow="Encuadre" defaultOpen>
+              <ClipCropControls
+                clip={activeClip}
+                file={activeFile}
+                clips={clips}
+                fileById={fileById}
+                onCropChange={onCropChange}
+                onApplyCropsBatch={onApplyCropsBatch}
+              />
             </InspectorSection>
 
             <InspectorSection title="Recorte" defaultOpen>

@@ -1,3 +1,6 @@
+import { DEFAULT_CROP } from './crop.js';
+
+export { DEFAULT_CROP };
 export const DEFAULT_TRANSITION = { type: 'none', durationSec: 0 };
 export const DEFAULT_TRANSFORM = { x: 0, y: 0, scale: 1 };
 export const DEFAULT_AUDIO = { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 };
@@ -61,6 +64,7 @@ export function makeClip(fileId, duration, extras = {}) {
     sourceEnd: duration,
     speed: 1,
     transform: { ...DEFAULT_TRANSFORM },
+    crop: { ...DEFAULT_CROP },
     audio: { ...DEFAULT_AUDIO },
     pip: { ...DEFAULT_PIP },
     texts: [],

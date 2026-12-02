@@ -2,9 +2,21 @@ const { spawn } = require('node:child_process');
 const ffmpegPath = require('ffmpeg-static');
 const { parseFfmpegProgress } = require('./ffmpegProgress');
 
-function buildFfmpegArgs({ inputPaths, filterGraph, outputPath, encoding, audioRate }) {
+function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, outputPath, encoding, audioRate }) {
   const args = ['-hide_banner', '-y'];
-  inputPaths.forEach((inputPath) => args.push('-i', inputPath));
+  inputPaths.forEach((inputPath, index) => {
+    const opt = inputOptions[index];
+    if (opt && Number.isInteger(opt.threads) && opt.threads > 0) {
+      args.push('-threads', String(opt.threads));
+    }
+    if (opt && Number.isFinite(opt.startSec) && opt.startSec > 0) {
+      args.push('-ss', Number(opt.startSec).toFixed(3));
+    }
+    if (opt && Number.isFinite(opt.durationSec) && opt.durationSec > 0) {
+      args.push('-t', Number(opt.durationSec).toFixed(3));
+    }
+    args.push('-i', inputPath);
+  });
   args.push(
     '-filter_complex', filterGraph,
     '-map', '[vout]',
@@ -33,6 +45,7 @@ function buildFfmpegArgs({ inputPaths, filterGraph, outputPath, encoding, audioR
 
 function runFfmpeg({
   inputPaths,
+  inputOptions = [],
   filterGraph,
   outputPath,
   encoding,
@@ -44,7 +57,7 @@ function runFfmpeg({
   stallTimeoutMs = 5 * 60 * 1000,
 }) {
   if (!ffmpegPath) throw new Error('FFmpeg binary is not available.');
-  const args = buildFfmpegArgs({ inputPaths, filterGraph, outputPath, encoding, audioRate });
+  const args = buildFfmpegArgs({ inputPaths, inputOptions, filterGraph, outputPath, encoding, audioRate });
   let child = null;
   let cancel = () => {};
 
@@ -53,19 +66,39 @@ function runFfmpeg({
     let stallTimer = null;
     let stderrBuffer = '';
     const recentLines = [];
-    let lastProgress = 0;
+    let lastProgress = 0.005;
 
     const clearStallTimer = () => {
       if (stallTimer) clearTimeout(stallTimer);
       stallTimer = null;
     };
 
+    const isChildAlive = () => Boolean(child && child.exitCode === null && child.signalCode === null);
+
     const fail = (error, kill = false) => {
       if (settled) return;
       settled = true;
       clearStallTimer();
-      if (kill && child && !child.killed) child.kill('SIGKILL');
-      reject(error);
+      if (!kill || !isChildAlive()) {
+        reject(error);
+        return;
+      }
+      // Wait for close so Windows releases file handles before temp cleanup runs.
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(killFallback);
+        reject(error);
+      };
+      const killFallback = setTimeout(done, 1500);
+      killFallback.unref?.();
+      child.once('close', done);
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        done();
+      }
     };
 
     const resetStallTimer = () => {

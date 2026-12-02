@@ -121,7 +121,17 @@ function getYtDlpHealth() {
   return { available: true, version: String(result.stdout || '').trim(), path: binaryPath };
 }
 
+// ffmpeg-static omits libdav1d, so prefer H.264 up to 1080p and non-AV1 (VP9) above 1080p.
+function buildYtDlpFormat(maxHeight) {
+  const height = normalizeMaxHeight(maxHeight);
+  if (height <= 1080) {
+    return 'bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*[vcodec^=avc1]+ba/bv*[vcodec!^=av01]+ba/bv*+ba/b';
+  }
+  return 'bv*[vcodec!^=av01]+ba/bv*+ba/b';
+}
+
 function buildYtDlpArgs({ url, maxHeight, workDir, ffmpegPath }) {
+  const height = normalizeMaxHeight(maxHeight);
   return [
     '--ignore-config',
     '--no-playlist',
@@ -132,7 +142,8 @@ function buildYtDlpArgs({ url, maxHeight, workDir, ffmpegPath }) {
     '--color', 'never',
     '--progress-delta', '0.25',
     '--max-filesize', '1G',
-    '--format-sort', `res:${normalizeMaxHeight(maxHeight)}`,
+    '--format', buildYtDlpFormat(height),
+    '--format-sort', `res:${height}`,
     '--merge-output-format', 'mp4/webm',
     '--match-filter', '!is_live',
     '--paths', workDir,
@@ -297,6 +308,7 @@ module.exports = {
   parseTaggedJson,
   resolveYtDlpPath,
   getYtDlpHealth,
+  buildYtDlpFormat,
   buildYtDlpArgs,
   sanitizeFileName,
   runYouTubeDownload,

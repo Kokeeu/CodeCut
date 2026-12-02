@@ -1,17 +1,19 @@
 const ANIMATIONS = {
   'fade-in': {
     getFfmpegEnable(animDur, s) {
-      return `if(lt(t-${s},${animDur}),(t-${s})/${animDur},1)`;
+      return `if(lt(t-${s},${animDur}),max(0,(t-${s})/${animDur}),1)`;
     },
   },
   'slide-up': {
-    getFfmpegY(ty, animDur, s) {
-      return `${ty}+80*(1-min(1,(t-${s})/${animDur}))`;
+    getFfmpegY(ty, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(80 * scaleFactor);
+      return `${ty}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
     },
   },
   'slide-left': {
-    getFfmpegX(tx, animDur, s) {
-      return `${tx}+120*(1-min(1,(t-${s})/${animDur}))`;
+    getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(120 * scaleFactor);
+      return `${baseXExpr}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
     },
   },
   'typewriter': {
@@ -19,12 +21,12 @@ const ANIMATIONS = {
   },
   'bounce': {
     getFfmpegFontSize(size, animDur, s) {
-      return `${size}*if(lt(t-${s},${animDur}*0.6),t-${s}/${animDur}*1.2,if(lt(t-${s},${animDur}*0.8),1.2-((t-${s}-${animDur}*0.6)/(${animDur}*0.2))*0.2,1))`;
+      return `${size}*if(lt(t-${s},${animDur}*0.6),max(0.01,((t-${s})/(${animDur}*0.6))*1.2),if(lt(t-${s},${animDur}*0.8),1.2-((t-${s}-${animDur}*0.6)/(${animDur}*0.2))*0.2,1))`;
     },
   },
   'scale-in': {
     getFfmpegFontSize(size, animDur, s) {
-      return `${size}*min(1,(t-${s})/${animDur})`;
+      return `${size}*max(0.01,min(1,(t-${s})/${animDur}))`;
     },
   },
   'karaoke': {
@@ -45,12 +47,14 @@ function getKaraokeSegments(text, startTime, animDuration, totalDuration) {
   const { parts, wordIndexes } = getKaraokeTokens(text);
   if (wordIndexes.length === 0) return [];
   const n = wordIndexes.length;
-  const wordDur = Math.max(0.01, Number(animDuration) || 0.5) / n;
-  const endTime = startTime + Math.max(Number(totalDuration) || 0, Number(animDuration) || 0);
+  const total = Math.max(0.01, Number(totalDuration) || Number(animDuration) || 0.5);
+  const safeAnim = Math.max(0.01, Math.min(Number(animDuration) || 0.5, total));
+  const wordDur = safeAnim / n;
+  const finalEnd = startTime + total;
   return wordIndexes.map((partIndex, k) => ({
     text: parts.slice(0, partIndex + 1).join(''),
     startTime: startTime + k * wordDur,
-    endTime,
+    endTime: k === n - 1 ? finalEnd : Math.min(finalEnd, startTime + (k + 1) * wordDur),
   }));
 }
 
@@ -59,12 +63,15 @@ function getTypewriterSegments(text, startTime, animDuration, totalDuration) {
 
   const chars = text.split('');
   const numChars = chars.length;
-  const segmentDuration = animDuration / numChars;
+  const total = Math.max(0.01, Number(totalDuration) || Number(animDuration) || 0.5);
+  const safeAnim = Math.max(0.01, Math.min(Number(animDuration) || 0.5, total));
+  const segmentDuration = safeAnim / numChars;
+  const finalEnd = startTime + total;
   const segments = [];
 
   for (let i = 0; i < numChars; i++) {
     const segmentStart = startTime + (i * segmentDuration);
-    const segmentEnd = i === numChars - 1 ? startTime + totalDuration : startTime + animDuration;
+    const segmentEnd = i === numChars - 1 ? finalEnd : Math.min(finalEnd, startTime + ((i + 1) * segmentDuration));
     const segmentText = chars.slice(0, i + 1).join('');
 
     segments.push({

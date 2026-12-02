@@ -1,6 +1,25 @@
 import { DEFAULT_META, DEFAULT_TRANSITION } from './projectDefaults.js';
 import { sanitizeTransition } from './transitions.js';
+import { normalizeCrop } from './crop.js';
 import { getCollaborativeFields, syncCollaborativeDocument, updateCollaborativeDocument } from './collaborativeProject.js';
+
+function alignTextsToTrim(texts, oldDuration, newDuration) {
+  if (!Array.isArray(texts) || texts.length === 0) return texts;
+  const safeNew = Math.max(0.05, newDuration);
+  return texts.map((text) => {
+    const reachedOldEnd = text.endOffset == null || Number(text.endOffset) >= oldDuration - 0.05;
+    const nextEnd = reachedOldEnd
+      ? safeNew
+      : Math.min(safeNew, Math.max(0.05, Number(text.endOffset) || safeNew));
+    const maxStart = Math.max(0, nextEnd - 0.05);
+    const nextStart = Math.max(0, Math.min(Number(text.startOffset) || 0, maxStart));
+    return {
+      ...text,
+      startOffset: nextStart,
+      endOffset: nextEnd,
+    };
+  });
+}
 
 export function createEmptyDocument() {
   return {
@@ -109,9 +128,31 @@ function reduceDocumentAction(document, action) {
       const maximum = Number.isFinite(action.maxDuration) ? action.maxDuration : action.sourceEnd;
       const sourceStart = Math.max(0, Math.min(action.sourceStart, maximum - 0.1));
       const sourceEnd = Math.max(sourceStart + 0.05, Math.min(action.sourceEnd, maximum));
+      const newDuration = sourceEnd - sourceStart;
       return {
         ...document,
-        clips: updateClip(document.clips, action.clipId, { sourceStart, sourceEnd }),
+        clips: document.clips.map((clip) => {
+          if (clip.id !== action.clipId) return clip;
+          const oldDuration = Math.max(0, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0));
+          return {
+            ...clip,
+            sourceStart,
+            sourceEnd,
+            texts: alignTextsToTrim(clip.texts, oldDuration, newDuration),
+          };
+        }),
+      };
+    }
+
+    case 'clips/crops-updated': {
+      const cropsById = action.cropsById || {};
+      return {
+        ...document,
+        clips: document.clips.map((clip) => (
+          Object.prototype.hasOwnProperty.call(cropsById, clip.id)
+            ? { ...clip, crop: normalizeCrop(cropsById[clip.id]) }
+            : clip
+        )),
       };
     }
 

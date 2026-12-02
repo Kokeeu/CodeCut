@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { runPipeline, collectPipInputs, safeUnlink } = require('../lib/ffmpegPipeline');
+const { runPipeline, collectPipInputs, safeUnlinkAll } = require('../lib/ffmpegPipeline');
 const { validateInputVideos } = require('../lib/validateInputs');
 const { jobQueue } = require('../lib/queue');
 const {
@@ -13,10 +13,6 @@ const {
 const { ExportRequestError } = require('../lib/exportRequest');
 
 const TEMP_DIR = path.join(__dirname, '..', 'temp');
-
-function safeUnlinkAll(paths) {
-  [...new Set((paths || []).filter(Boolean))].forEach((filePath) => safeUnlink(filePath));
-}
 
 function buildPipelineInputs(clips, files, ratingOverlayFiles) {
   const clipPaths = clips.map((clip) => files[clip.fileIndex].path);
@@ -57,17 +53,19 @@ function enqueuePipeline(jobId, pipelineConfig) {
       updateJob(jobId, { status: 'ready', progress: 1 });
       expireJobLater(jobId);
     } catch (error) {
-      if (!getJob(jobId)) return;
-      updateJob(jobId, { status: 'error', error: error.message || String(error) });
       safeUnlinkAll(pipelineConfig.cleanupPaths || [...pipelineConfig.inputPaths, pipelineConfig.outputPath]);
+      if (!getJob(jobId)) return;
+      console.error(`[export] ${jobId} failed:`, String(error.message || error).split('\n')[0]);
+      updateJob(jobId, { status: 'error', error: error.message || String(error) });
       expireJobLater(jobId);
     } finally {
       jobCancelers.delete(jobId);
     }
   }, { priority: 10 }).catch((error) => {
-    if (!getJob(jobId)) return;
-    updateJob(jobId, { status: 'error', error: error.message || String(error) });
     safeUnlinkAll(pipelineConfig.cleanupPaths || [...pipelineConfig.inputPaths, pipelineConfig.outputPath]);
+    if (!getJob(jobId)) return;
+    console.error(`[export] ${jobId} failed:`, String(error.message || error).split('\n')[0]);
+    updateJob(jobId, { status: 'error', error: error.message || String(error) });
     expireJobLater(jobId);
   });
 }

@@ -221,6 +221,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       onClipEnded?.();
     };
     const onTime = () => {
+      if (endedRef.current) return;
       if (seekTargetRef.current !== null) {
         const diff = Math.abs(v.currentTime - seekTargetRef.current);
         if (diff > 0.05) return;
@@ -232,11 +233,23 @@ const VideoPreview = forwardRef(function VideoPreview(
     };
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('ended', finishClip);
+
+    let rafId = null;
+    const tick = () => {
+      if (!isPlayingRef.current || endedRef.current) return;
+      onTime();
+      rafId = requestAnimationFrame(tick);
+    };
+    if (isPlaying) {
+      rafId = requestAnimationFrame(tick);
+    }
+
     return () => {
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('ended', finishClip);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [clip, throttledTimeUpdate, onClipEnded]);
+  }, [clip, isPlaying, throttledTimeUpdate, onClipEnded]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -283,23 +296,38 @@ const VideoPreview = forwardRef(function VideoPreview(
   useEffect(() => {
     const iv = inVideoRef.current;
     const ib = inBgRef.current;
-    if (!incoming?.clip || !iv) return;
+    if (!incoming?.clip || !iv) return undefined;
     const inClip = incoming.clip;
     const tt = inClip.sourceStart + Math.max(0, incoming.sourceOffset || 0);
-    if (Math.abs(iv.currentTime - tt) > 0.12) {
-      iv.currentTime = tt;
-      if (ib) ib.currentTime = tt;
-      if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
-    }
     const rate = Math.max(0.0625, Math.min(16, inClip.speed || 1));
-    iv.playbackRate = rate;
-    if (ib) ib.playbackRate = rate;
-    if (inPipRef.current) inPipRef.current.playbackRate = rate;
     const audio = inClip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioIn : 1;
-    iv.muted = audio.mute || false;
-    iv.volume = audio.mute ? 0 : Math.max(0, Math.min(1, (audio.volume || 1) * gain));
-    if (isPlayingRef.current && iv.paused) iv.play().catch(() => {});
+    const syncTolerance = isPlayingRef.current ? 0.12 : 0.03;
+
+    const syncIncoming = () => {
+      if (Math.abs(iv.currentTime - tt) > syncTolerance) {
+        iv.currentTime = tt;
+        if (ib) ib.currentTime = tt;
+        if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
+      }
+      iv.playbackRate = rate;
+      if (ib) ib.playbackRate = rate;
+      if (inPipRef.current) inPipRef.current.playbackRate = rate;
+      iv.muted = audio.mute || false;
+      iv.volume = audio.mute ? 0 : Math.max(0, Math.min(1, (audio.volume || 1) * gain));
+      if (isPlayingRef.current && iv.paused) {
+        iv.play().catch(() => {});
+        ib?.play?.().catch(() => {});
+        inPipRef.current?.play?.().catch(() => {});
+      }
+    };
+
+    if (iv.readyState >= 1) {
+      syncIncoming();
+      return undefined;
+    }
+    iv.addEventListener('loadedmetadata', syncIncoming, { once: true });
+    return () => iv.removeEventListener('loadedmetadata', syncIncoming);
   }, [incoming, transStyles]);
 
   useEffect(() => {
@@ -347,7 +375,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       }
       return next;
     });
-  }, [selectedTextId, currentOffset, texts.length]);
+  }, [selectedTextId, currentOffset, texts, cardH]);
 
   const startVideoDrag = (e) => {
     onSelectText?.(null);
