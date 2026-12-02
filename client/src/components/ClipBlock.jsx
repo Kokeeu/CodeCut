@@ -1,9 +1,14 @@
-import { useMemo, useRef, useState, memo } from 'react';
+import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { clipOutputDuration } from '../lib/transitions.js';
 import { sliceWaveformPeaks } from '../lib/waveform.js';
-import { hasCrop } from '../lib/crop.js';
+import { hasCrop, normalizeCrop } from '../lib/crop.js';
+import {
+  getCachedTimelineFrame,
+  getClipTileSlots,
+  requestTimelineFrame,
+} from '../lib/timelineThumbnails.js';
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -85,25 +90,90 @@ const ClipBlock = memo(function ClipBlock({
   const outputDuration = clipOutputDuration(clip);
   const speed = Number(clip.speed) || 1;
   const waveform = file?.waveform;
-  const filmstrip = file?.filmstrip;
+  const fileUrl = file?.url || null;
   const fileDuration = file?.duration || 0;
   const texts = clip.texts || [];
   const isIntro = clip.templatePhase === 'intro' || clip.videoLayout === 'cover';
   const isMuted = Boolean(clip.audio?.mute);
-  const isCropped = hasCrop(clip.crop);
+  const crop = normalizeCrop(clip.crop);
+  const isCropped = hasCrop(crop);
 
-  const filmstripStyle = useMemo(() => {
-    if (!filmstrip || !sourceDuration || !fileDuration) return null;
-    const ratio = fileDuration / sourceDuration;
-    const bgWidth = width * ratio;
-    const bgPos = -(clip.sourceStart / sourceDuration) * width;
-    return {
-      backgroundImage: `url(${filmstrip})`,
-      backgroundSize: `${bgWidth}px 100%`,
-      backgroundPositionX: `${bgPos}px`,
-      backgroundRepeat: 'no-repeat',
+  const tileSlots = useMemo(
+    () => getClipTileSlots(width, clip.sourceStart, clip.sourceEnd),
+    [width, clip.sourceStart, clip.sourceEnd]
+  );
+
+  const slotsSignature = useMemo(
+    () => tileSlots.map((slot) => slot.key).join(','),
+    [tileSlots]
+  );
+
+  const [thumbStore, setThumbStore] = useState(() => {
+    const map = {};
+    if (fileUrl) {
+      for (const slot of tileSlots) {
+        const hit = getCachedTimelineFrame(fileUrl, slot.key);
+        if (hit) map[slot.key] = hit;
+      }
+    }
+    return { url: fileUrl, map };
+  });
+
+  useEffect(() => {
+    if (!fileUrl) {
+      setThumbStore({ url: null, map: {} });
+      return undefined;
+    }
+
+    const cachedNow = {};
+    const missing = [];
+    for (const slot of tileSlots) {
+      const hit = getCachedTimelineFrame(fileUrl, slot.key);
+      if (hit) cachedNow[slot.key] = hit;
+      else missing.push(slot);
+    }
+
+    setThumbStore((prev) => {
+      const base = prev.url === fileUrl ? prev.map : {};
+      if (Object.keys(cachedNow).length === 0 && prev.url === fileUrl) return prev;
+      return { url: fileUrl, map: { ...base, ...cachedNow } };
+    });
+
+    if (missing.length === 0) return undefined;
+
+    let cancelled = false;
+    let cancels = [];
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      cancels = missing.map((slot) => requestTimelineFrame(
+        fileUrl,
+        slot.timeSec,
+        slot.key,
+        (key, dataUrl) => {
+          if (cancelled) return;
+          setThumbStore((prev) => {
+            const base = prev.url === fileUrl ? prev.map : {};
+            if (base[key] === dataUrl) return prev;
+            return { url: fileUrl, map: { ...base, [key]: dataUrl } };
+          });
+        }
+      ));
+    }, 80);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      cancels.forEach((cancel) => cancel());
     };
-  }, [filmstrip, sourceDuration, fileDuration, width, clip.sourceStart]);
+  }, [fileUrl, slotsSignature, tileSlots]);
+
+  const tileCropScale = useMemo(() => {
+    if (!isCropped) return undefined;
+    const visH = Math.max(0.25, 1 - (crop.top + crop.bottom) / 100);
+    const visW = Math.max(0.25, 1 - (crop.left + crop.right) / 100);
+    const zoom = Math.min(2.5, Math.max(1 / visH, 1 / visW));
+    return zoom > 1.02 ? `scale(${zoom.toFixed(3)})` : undefined;
+  }, [isCropped, crop.top, crop.bottom, crop.left, crop.right]);
 
   const slicedWaveform = useMemo(() => {
     if (!waveform) return [];
@@ -156,6 +226,7 @@ const ClipBlock = memo(function ClipBlock({
     onSelect(event);
   };
 
+  const thumbs = thumbStore.url === fileUrl ? thumbStore.map : {};
   const showDetails = width >= 96;
   const showFileName = width >= 180;
   const showTrimHandles = Boolean(onTrim && fileDuration > 0 && width >= 44);
@@ -179,15 +250,40 @@ const ClipBlock = memo(function ClipBlock({
       ].join(' ')}
       title={file ? `${file.name} (${formatTime(outputDuration)})` : ''}
     >
-      {filmstripStyle ? (
-        <div style={filmstripStyle} className="absolute inset-0 opacity-85 pointer-events-none" />
-      ) : file && file.thumbnail ? (
-        <img src={file.thumbnail} alt="" className="absolute inset-0 w-full h-full object-cover opacity-80 pointer-events-none" />
-      ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-glass-panel to-glass-strong pointer-events-none" />
-      )}
+      {/* Tira real de fotogramas nítidos del tramo del clip */}
+      <div className="absolute inset-0 flex pointer-events-none bg-editor-surface/80">
+        {tileSlots.map((slot) => {
+          const src = thumbs[slot.key] || null;
+          return (
+            <div
+              key={`${slot.index}-${slot.key}`}
+              className="relative flex-1 h-full overflow-hidden border-r border-black/35 last:border-r-0"
+            >
+              {src ? (
+                <img
+                  src={src}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-cover"
+                  style={tileCropScale ? { transform: tileCropScale } : undefined}
+                />
+              ) : file?.thumbnail ? (
+                <img
+                  src={file.thumbnail}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-cover opacity-35"
+                  style={tileCropScale ? { transform: tileCropScale } : undefined}
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-glass-panel to-glass-strong" />
+              )}
+            </div>
+          );
+        })}
+      </div>
 
-      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/15 to-black/85 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/5 to-black/75 pointer-events-none" />
       <div className="absolute inset-0 ring-1 ring-inset ring-white/[0.06] rounded-xl pointer-events-none" />
 
       {overlapLeft > 2 && (
@@ -219,16 +315,16 @@ const ClipBlock = memo(function ClipBlock({
             className={[
               'shrink-0 inline-flex items-center px-1.5 h-4 rounded text-[9px] font-mono font-bold border',
               isIntro
-                ? 'bg-signal/20 border-signal/45 text-signal'
+                ? 'bg-signal/25 border-signal/50 text-signal'
                 : isActive
-                  ? 'bg-accent/85 border-accent text-white'
-                  : 'bg-black/65 border-white/15 text-neutral-200',
+                  ? 'bg-accent/90 border-accent text-white'
+                  : 'bg-black/70 border-white/15 text-neutral-100',
             ].join(' ')}
           >
             {isIntro ? 'INTRO' : `#${index + 1}`}
           </span>
           {showFileName && file?.name && (
-            <span className="text-[10px] font-medium text-neutral-100/90 truncate drop-shadow-sm">
+            <span className="text-[10px] font-medium text-neutral-100 truncate drop-shadow">
               {file.name.replace(/\.[^.]+$/, '')}
             </span>
           )}
@@ -236,7 +332,7 @@ const ClipBlock = memo(function ClipBlock({
 
         <div className="flex items-center gap-1 shrink-0">
           {showDetails && texts.length > 0 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 h-4 rounded bg-accent/30 border border-accent/45 text-[9px] font-mono font-semibold text-white backdrop-blur-sm">
+            <span className="inline-flex items-center gap-0.5 px-1.5 h-4 rounded bg-accent/35 border border-accent/50 text-[9px] font-mono font-semibold text-white backdrop-blur-sm">
               <svg width="7" height="7" viewBox="0 0 8 8" fill="none">
                 <path d="M1 2h6M4 2v5M2 7h4" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
               </svg>
@@ -244,12 +340,12 @@ const ClipBlock = memo(function ClipBlock({
             </span>
           )}
           {showDetails && isCropped && (
-            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-500/25 border border-emerald-400/45 text-emerald-300" title="Bordes recortados">
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-500/30 border border-emerald-400/50 text-emerald-200" title="Bordes recortados">
               <CropIcon />
             </span>
           )}
           {showDetails && isMuted && (
-            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-red-500/25 border border-red-400/45 text-red-300" title="Audio silenciado">
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-red-500/30 border border-red-400/50 text-red-200" title="Audio silenciado">
               <MuteIcon />
             </span>
           )}
@@ -259,7 +355,7 @@ const ClipBlock = memo(function ClipBlock({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/75 hover:bg-accent text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Duplicar clip"
                 aria-label="Duplicar clip"
               >
@@ -271,7 +367,7 @@ const ClipBlock = memo(function ClipBlock({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDelete(); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/75 hover:bg-red-500 text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-red-500 text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Eliminar clip"
                 aria-label="Eliminar clip"
               >
@@ -282,9 +378,9 @@ const ClipBlock = memo(function ClipBlock({
         </div>
       </div>
 
-      {/* Mini-carril de rangos de texto */}
+      {/* Mini-carril sutil de rangos de texto */}
       {texts.length > 0 && width >= 40 && (
-        <div className="absolute top-[25px] left-1 right-1 h-1.5 pointer-events-none z-[7]">
+        <div className="absolute top-[23px] left-1 right-1 h-1 pointer-events-none z-[7]">
           {texts.slice(0, 6).map((text) => {
             const startFrac = Math.max(0, Math.min(1, (Number(text.startOffset) || 0) / sourceDuration));
             const endFrac = Math.max(startFrac, Math.min(1, (text.endOffset == null ? sourceDuration : Number(text.endOffset)) / sourceDuration));
@@ -293,8 +389,8 @@ const ClipBlock = memo(function ClipBlock({
               <div
                 key={text.id}
                 className={[
-                  'absolute top-0 h-1 rounded-full',
-                  isSel ? 'bg-signal shadow-[0_0_6px_rgba(34,211,238,0.9)] z-10' : 'bg-accent/70',
+                  'absolute top-0 h-[2.5px] rounded-full',
+                  isSel ? 'bg-signal shadow-[0_0_6px_rgba(34,211,238,0.9)] z-10' : 'bg-accent/55',
                 ].join(' ')}
                 style={{
                   left: `${startFrac * 100}%`,
@@ -308,19 +404,19 @@ const ClipBlock = memo(function ClipBlock({
 
       {/* Banda inferior: waveform recortado al tramo real */}
       {slicedWaveform.length > 0 && (
-        <div className="absolute bottom-0 left-0 right-0 h-9 flex items-end gap-px px-1 pointer-events-none z-[5]">
+        <div className="absolute bottom-0 left-0 right-0 h-8 flex items-end gap-px px-1 pointer-events-none z-[5]">
           {slicedWaveform.map((peak, i) => (
             <div
               key={i}
               className="flex-1 rounded-t-[1px]"
               style={{
                 height: `${Math.max(8, peak * 100)}%`,
-                opacity: isMuted ? 0.3 : 0.88,
+                opacity: isMuted ? 0.28 : 0.85,
                 background: isMuted
                   ? 'rgba(148,163,184,0.45)'
                   : isActive
-                    ? 'linear-gradient(to top, rgba(22,136,255,0.75), rgba(34,211,238,0.95))'
-                    : 'linear-gradient(to top, rgba(148,163,184,0.5), rgba(226,232,240,0.75))',
+                    ? 'linear-gradient(to top, rgba(22,136,255,0.72), rgba(34,211,238,0.92))'
+                    : 'linear-gradient(to top, rgba(148,163,184,0.45), rgba(226,232,240,0.7))',
               }}
             />
           ))}
