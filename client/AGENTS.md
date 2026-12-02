@@ -19,7 +19,7 @@ El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. 
 | Lienzo, drag de textos, PIP visual | `src/components/VideoPreview.jsx`, `src/components/preview/ClipMedia.jsx` |
 | Inspector | `src/components/PropertiesPanel.jsx` |
 | Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.js` |
-| Plantillas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js` |
+| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js` |
 | Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.js`, `src/hooks/useExportJob.js` |
 | YouTube en el cliente | `src/lib/youtubeImport.js`, `src/components/YouTubeImporter.jsx` |
 | Ranking colaborativo | `src/lib/collaborativeRanking.js`, `src/lib/collaborativeProject.js`, `src/components/CollaborativeTopDialog.jsx` |
@@ -79,7 +79,7 @@ Cambio de posición base del video: `MAIN_Y` en `CardTemplate.jsx`, `MAIN_VIDEO_
 
 `createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking viajan en `ratingOverlays`. No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
 
-El export quita `collaborativeField` de los textos y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.14) y autoguardado sí conservan los campos vinculados.
+El export quita `collaborativeField` y `themeRole` de los textos, `themeId` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.14) y autoguardado sí conservan los campos vinculados y el tema.
 
 YouTube en el cliente solo normaliza enlaces HTTPS de un video (`watch`, `youtu.be`, `shorts`, `embed`). Rechaza playlists, cuentas, directos y URLs con usuario, contraseña o puerto distinto de 443. La descarga ocurre en el servidor.
 

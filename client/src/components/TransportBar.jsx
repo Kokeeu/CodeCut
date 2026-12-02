@@ -17,6 +17,24 @@ function PlayIcon({ paused }) {
   );
 }
 
+function StepFrameIcon({ direction }) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+      {direction < 0 ? (
+        <>
+          <path d="M3.5 3.5v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M10.5 3.5L5.8 7l4.7 3.5V3.5z" fill="currentColor" />
+        </>
+      ) : (
+        <>
+          <path d="M10.5 3.5v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M3.5 3.5L8.2 7l-4.7 3.5V3.5z" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function SplitIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -25,10 +43,27 @@ function SplitIcon() {
   );
 }
 
+function DuplicateIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+      <rect x="4" y="4" width="7" height="7" rx="1.4" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M2.5 8.5V3.5a1 1 0 011-1h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function TrashIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
       <path d="M2 3.5h9M5 3.5V2.2h3v1.3M3.2 3.5l.5 7h5.6l.5-7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function FitZoomIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+      <path d="M2 5V2.5h2.5M9.5 2.5H12V5M12 9v2.5H9.5M4.5 11.5H2V9" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -64,9 +99,12 @@ function ToolButton({ onClick, disabled, title, children, danger = false }) {
 export default function TransportBar({
   isPlaying,
   onPlayPause,
+  onStepFrame,
   onSplit,
+  onDuplicate,
   onDelete,
   onReset,
+  onFitZoom,
   currentOffset,
   totalDuration,
   clipsCount,
@@ -98,19 +136,33 @@ export default function TransportBar({
         </div>
         <span className="hidden sm:block vdivider" />
         <ToolButton onClick={onSplit} title="Dividir clip (S)"><SplitIcon /></ToolButton>
+        {onDuplicate && (
+          <ToolButton onClick={onDuplicate} disabled={clipsCount === 0} title="Duplicar clip activo"><DuplicateIcon /></ToolButton>
+        )}
         <ToolButton onClick={onDelete} disabled={!canDelete} title="Eliminar clip" danger><TrashIcon /></ToolButton>
       </div>
 
-      <div className="flex-1 flex items-center justify-center gap-2 min-w-0">
+      <div className="flex-1 flex items-center justify-center gap-1.5 min-w-0">
+        {onStepFrame && (
+          <ToolButton onClick={() => onStepFrame(-1)} disabled={isPlaying || clipsCount === 0} title="Fotograma anterior (←)">
+            <StepFrameIcon direction={-1} />
+          </ToolButton>
+        )}
         <button
           type="button"
           onClick={onPlayPause}
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
+          aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
           className="w-10 h-10 rounded-xl inline-flex items-center justify-center bg-gradient-to-br from-signal via-accent to-accent-dim text-white shadow-glow-accent-sm hover:shadow-glow-accent hover:scale-105 transition-all focus-ring"
         >
           <PlayIcon paused={!isPlaying} />
         </button>
-        <div className="hidden sm:flex items-baseline gap-1.5 font-mono tabular-nums whitespace-nowrap">
+        {onStepFrame && (
+          <ToolButton onClick={() => onStepFrame(1)} disabled={isPlaying || clipsCount === 0} title="Fotograma siguiente (→)">
+            <StepFrameIcon direction={1} />
+          </ToolButton>
+        )}
+        <div className="hidden sm:flex items-baseline gap-1.5 font-mono tabular-nums whitespace-nowrap ml-1">
           <span className="text-[12px] font-semibold text-signal">{formatTime(currentOffset)}</span>
           <span className="text-[9px] text-neutral-700">/</span>
           <span className="text-[10px] text-neutral-500">{formatTime(totalDuration)}</span>
@@ -118,7 +170,7 @@ export default function TransportBar({
       </div>
 
       <div className="flex items-center justify-end gap-1 min-w-0">
-        <div className="hidden md:flex items-center gap-1.5 w-32 lg:w-40">
+        <div className="hidden md:flex items-center gap-1.5 w-36 lg:w-44">
           <span className="text-[9px] font-mono text-neutral-600">−</span>
           <input
             type="range"
@@ -132,6 +184,11 @@ export default function TransportBar({
             title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
           />
           <span className="text-[9px] font-mono text-neutral-500 w-7 text-right">{timelineZoom.toFixed(1)}×</span>
+          {onFitZoom && (
+            <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
+              <FitZoomIcon />
+            </ToolButton>
+          )}
         </div>
         <ToolButton onClick={onOpenProperties} title="Abrir inspector"><PanelIcon side="right" /></ToolButton>
         <div ref={moreRef} className="relative">

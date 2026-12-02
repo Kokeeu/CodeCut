@@ -51,7 +51,7 @@ Resoluciones de salida: `720`, `1080`, `1440`, `2160`, `2304`. FPS: `24`, `30`, 
 
 El documento con undo vive en `useProjectState` y solo cambia por `reduceProjectDocument`:
 
-`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clips/crops-updated`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `text/deleted`, `clip/split`, `transition/updated`, `template/applied`, `document/replaced`.
+`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clips/crops-updated`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `text/deleted`, `clip/split`, `transition/updated`, `transitions/all-updated`, `template/applied`, `theme/applied`, `document/replaced`.
 
 Fuera del undo: archivos e IndexedDB, reproducción, clip activo, texto seleccionado, zoom del timeline, `exportConfig` y layout del workspace.
 
@@ -91,7 +91,7 @@ server/
 
 La especificación visual está en `DESIGN.md`. El shell separa regiones (`EditorShell`, `ToolRail`, `CanvasWorkspace`, `TimelineDock`, `PropertiesPanel`, `ResizeHandle`) de la edición. El inspector muestra texto si hay un texto seleccionado y clip en caso contrario.
 
-Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` (Clip 1 a pantalla completa opcional desde el panel de plantillas), estilos de texto completos (`bgEnabled`, `strokeEnabled`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`) y transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa).
+Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` (Clip 1 a pantalla completa opcional desde el panel de plantillas), estilos de texto completos (`bgEnabled`, `strokeEnabled`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`), transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa) y temas intercambiables (`templateThemes.js`, aplicables al elegir plantilla o sobre los clips actuales sin borrar textos).
 
 Top Colaborativo tiene un editor «Datos del Top»: título y participantes compartidos, formato de archivos, artista predeterminado, tabla por canción y pegado TSV. `collaborativeProject.js` concentra autocompletado, campos vinculados y puestos dinámicos. Los textos guardan `collaborativeField` (`heading`, `position`, `song`, `artist`); el export elimina esa clave y las preferencias editoriales, enviando textos ya resueltos. Los proyectos anteriores se vinculan por las posiciones reconocibles de la plantilla, conservando contenido y puestos manuales.
 

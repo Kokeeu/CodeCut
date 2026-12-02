@@ -1,7 +1,21 @@
+import { getTemplateTheme } from './templateThemes.js';
+
 const EXPORT_W = 1080;
 const EXPORT_H = 1920;
 
 export const MAX_COLLABORATIVE_PARTICIPANTS = 6;
+
+const DEFAULT_RANKING_COLORS = {
+  cardBg: 'rgba(5, 10, 28, 0.90)',
+  totalBg: 'rgba(10, 8, 30, 0.96)',
+  totalBorder: '#22d3ee',
+  totalGlow: 'rgba(22, 136, 255, 0.52)',
+};
+
+export function getCollaborativeThemeColors(themeId) {
+  const theme = getTemplateTheme(themeId);
+  return theme?.ranking ? { ...DEFAULT_RANKING_COLORS, ...theme.ranking } : DEFAULT_RANKING_COLORS;
+}
 
 export function clampRating(value) {
   const number = Number(value);
@@ -144,6 +158,7 @@ export async function renderCollaborativeOverlay(meta, clip) {
   canvas.height = EXPORT_H;
   const ctx = canvas.getContext('2d');
   const layout = getCollaborativeLayout(participants.length);
+  const themeColors = getCollaborativeThemeColors(meta?.themeId);
 
   participants.forEach((participant, index) => {
     const rect = getCollaborativeCardRect(index, layout);
@@ -151,7 +166,7 @@ export async function renderCollaborativeOverlay(meta, clip) {
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
     ctx.shadowBlur = 24;
-    ctx.fillStyle = 'rgba(5, 10, 28, 0.90)';
+    ctx.fillStyle = themeColors.cardBg;
     roundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 28);
     ctx.fill();
     ctx.shadowColor = 'transparent';
@@ -213,13 +228,13 @@ export async function renderCollaborativeOverlay(meta, clip) {
   const totalHeight = 104;
   const totalY = Math.min(layout.totalY, EXPORT_H - totalHeight - 55);
   ctx.save();
-  ctx.shadowColor = 'rgba(22, 136, 255, 0.52)';
+  ctx.shadowColor = themeColors.totalGlow;
   ctx.shadowBlur = 28;
-  ctx.fillStyle = 'rgba(10, 8, 30, 0.96)';
+  ctx.fillStyle = themeColors.totalBg;
   roundedRect(ctx, totalX, totalY, totalWidth, totalHeight, 52);
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = '#22d3ee';
+  ctx.strokeStyle = themeColors.totalBorder;
   ctx.lineWidth = 5;
   roundedRect(ctx, totalX + 2.5, totalY + 2.5, totalWidth - 5, totalHeight - 5, 49);
   ctx.stroke();

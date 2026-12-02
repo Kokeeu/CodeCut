@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, useEffect, useCallback } from 'react';
+import { forwardRef, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import ClipBlock from './ClipBlock.jsx';
@@ -15,13 +15,16 @@ const ClipTrack = forwardRef(function ClipTrack(
     clips,
     activeClipId,
     incomingClipId,
+    selectedTextId,
     transitions,
     fileById,
     onSelect,
     onDelete,
     onDuplicate,
+    onTrimClip,
     onReorder,
     onTransitionChange,
+    onApplyTransitionToAll,
     timelineZoom = 1,
     currentGlobalTime = 0,
     isPlaying = false,
@@ -32,7 +35,7 @@ const ClipTrack = forwardRef(function ClipTrack(
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: clips.length });
   const dragAutoScrollRef = useRef({ rafId: null, dir: 0, speed: 0 });
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
   );
 
   const stopDragAutoScroll = useCallback(() => {
@@ -132,6 +135,27 @@ const ClipTrack = forwardRef(function ClipTrack(
     }
   }, [currentGlobalTime, isPlaying, clips, transitions, timelineZoom]);
 
+  const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
+
+  const clipMetrics = useMemo(() => {
+    const list = [];
+    let cum = 0;
+    for (let i = 0; i < clips.length; i += 1) {
+      const outDur = clipOutputDuration(clips[i]);
+      const width = Math.max(MIN_CLIP_WIDTH, outDur * effectivePxPerSec);
+      const overlapIn = i > 0
+        ? transitionDuration(transitions?.[i - 1], clips[i - 1], clips[i]) * effectivePxPerSec
+        : 0;
+      const overlapOut = i < clips.length - 1
+        ? transitionDuration(transitions?.[i], clips[i], clips[i + 1]) * effectivePxPerSec
+        : 0;
+      if (overlapIn > 0) cum -= overlapIn;
+      list.push({ startX: cum, width, outDur, overlapIn, overlapOut });
+      cum += width;
+    }
+    return list;
+  }, [clips, transitions, effectivePxPerSec]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -139,30 +163,18 @@ const ClipTrack = forwardRef(function ClipTrack(
     const updateVisibleRange = () => {
       const scrollLeft = container.scrollLeft;
       const clientWidth = container.clientWidth;
-      const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
-
-      let cumWidth = 0;
       let startIdx = -1;
       let endIdx = clips.length;
 
-      for (let i = 0; i < clips.length; i++) {
-        const dur = clipOutputDuration(clips[i]);
-        const width = Math.max(MIN_CLIP_WIDTH, dur * effectivePxPerSec);
-        const overlap = i > 0
-          ? transitionDuration(transitions?.[i - 1], clips[i - 1], clips[i]) * effectivePxPerSec
-          : 0;
-        if (overlap > 0) cumWidth -= overlap;
-
-        if (startIdx === -1 && cumWidth + width > scrollLeft - 200) {
+      for (let i = 0; i < clipMetrics.length; i += 1) {
+        const { startX, width } = clipMetrics[i];
+        if (startIdx === -1 && startX + width > scrollLeft - 240) {
           startIdx = Math.max(0, i - 2);
         }
-
-        if (cumWidth > scrollLeft + clientWidth + 200) {
+        if (startX > scrollLeft + clientWidth + 240) {
           endIdx = Math.min(clips.length, i + 2);
           break;
         }
-
-        cumWidth += width;
       }
 
       if (startIdx === -1) startIdx = 0;
@@ -175,9 +187,8 @@ const ClipTrack = forwardRef(function ClipTrack(
 
     updateVisibleRange();
     container.addEventListener('scroll', updateVisibleRange);
-
     return () => container.removeEventListener('scroll', updateVisibleRange);
-  }, [clips, transitions, timelineZoom]);
+  }, [clips.length, clipMetrics]);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -208,11 +219,16 @@ const ClipTrack = forwardRef(function ClipTrack(
     );
   }
 
-  const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
-  const visibleClips = clips.slice(visibleRange.start, visibleRange.end);
+  const startIndex = Math.min(visibleRange.start, Math.max(0, clips.length - 1));
+  const endIndex = Math.min(Math.max(startIndex + 1, visibleRange.end), clips.length);
+  const visibleClips = clips.slice(startIndex, endIndex);
+  const leadingOffsetPx = startIndex > 0 && clipMetrics[startIndex]
+    ? Math.max(0, clipMetrics[startIndex].startX)
+    : 0;
+  const playheadX = getPlayheadLeft(clips, transitions || [], currentGlobalTime, timelineZoom);
 
   return (
-    <div>
+    <div className="h-full">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -223,72 +239,84 @@ const ClipTrack = forwardRef(function ClipTrack(
         <SortableContext items={clips.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
           <div
             ref={containerRef}
-            className="flex items-center overflow-x-auto pb-2 pt-2 px-1 scrollbar-thin timeline-scroll"
+            className="h-full flex items-center overflow-x-auto pb-1.5 pt-1 scrollbar-thin timeline-scroll"
             style={{
               backgroundImage: 'linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px)',
               backgroundSize: '24px 24px',
             }}
           >
-            {visibleClips.map((clip, idx) => {
-              const i = visibleRange.start + idx;
-              const outDur = clipOutputDuration(clip);
-              const width = Math.max(MIN_CLIP_WIDTH, outDur * effectivePxPerSec);
-              const nextClip = clips[i + 1];
-              const prevClip = clips[i - 1];
-              const overlapIn = prevClip
-                ? transitionDuration(transitions[i - 1], prevClip, clip)
-                : 0;
-              const overlapOut = nextClip
-                ? transitionDuration(transitions[i], clip, nextClip)
-                : 0;
-              const overlapInPx = overlapIn * effectivePxPerSec;
-              const overlapOutPx = overlapOut * effectivePxPerSec;
-              const seamMaxDur = nextClip
-                ? Math.max(0, Math.min(outDur, clipOutputDuration(nextClip)) - 0.02)
-                : 0;
-              return (
-                <div
-                  key={clip.id}
-                  className="flex items-center shrink-0"
-                  style={{ marginLeft: overlapInPx > 0 ? -overlapInPx : 0 }}
-                >
-                  <ClipBlock
-                    clip={clip}
-                    index={i}
-                    width={width}
-                    file={fileById[clip.fileId]}
-                    isActive={clip.id === activeClipId || clip.id === incomingClipId}
-                    canDelete={clips.length > 1}
-                    onSelect={() => onSelect(clip.id)}
-                    onDelete={() => onDelete(clip.id)}
-                    onDuplicate={() => onDuplicate?.(clip.id)}
-                    overlapLeft={overlapInPx}
-                    overlapRight={overlapOutPx}
-                  />
-                  {nextClip && (
-                    <div
-                      className="relative shrink-0 z-20"
-                      style={{ width: 0 }}
-                    >
+            <div className="relative inline-flex items-center min-w-full pr-12">
+              {leadingOffsetPx > 0 && (
+                <div className="shrink-0" style={{ width: `${leadingOffsetPx}px` }} aria-hidden="true" />
+              )}
+              {visibleClips.map((clip, idx) => {
+                const i = startIndex + idx;
+                const metrics = clipMetrics[i];
+                const nextClip = clips[i + 1];
+                const overlapInPx = metrics?.overlapIn || 0;
+                const overlapOutPx = metrics?.overlapOut || 0;
+                const width = metrics?.width || MIN_CLIP_WIDTH;
+                const outDur = metrics?.outDur || 0;
+                const seamMaxDur = nextClip
+                  ? Math.max(0, Math.min(outDur, clipOutputDuration(nextClip)) - 0.02)
+                  : 0;
+                return (
+                  <div
+                    key={clip.id}
+                    className="flex items-center shrink-0"
+                    style={{ marginLeft: idx > 0 && overlapInPx > 0 ? -overlapInPx : 0 }}
+                  >
+                    <ClipBlock
+                      clip={clip}
+                      index={i}
+                      width={width}
+                      file={fileById[clip.fileId]}
+                      isActive={clip.id === activeClipId || clip.id === incomingClipId}
+                      selectedTextId={selectedTextId}
+                      canDelete={clips.length > 1}
+                      onSelect={() => onSelect(clip.id)}
+                      onDelete={() => onDelete(clip.id)}
+                      onDuplicate={() => onDuplicate?.(clip.id)}
+                      onTrim={onTrimClip}
+                      effectivePxPerSec={effectivePxPerSec}
+                      overlapLeft={overlapInPx}
+                      overlapRight={overlapOutPx}
+                    />
+                    {nextClip && (
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
-                        style={{ left: overlapOutPx > 0 ? -overlapOutPx / 2 : 0 }}
+                        className="relative shrink-0 z-[25]"
+                        style={{ width: 0 }}
                       >
-                        <TransitionPicker
-                          value={transitions[i] || { type: 'none', durationSec: 0 }}
-                          maxDuration={seamMaxDur}
-                          onChange={(v) => onTransitionChange(i, v)}
-                        />
+                        <div
+                          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
+                          style={{ left: overlapOutPx > 0 ? -overlapOutPx / 2 : 0 }}
+                        >
+                          <TransitionPicker
+                            value={transitions[i] || { type: 'none', durationSec: 0 }}
+                            maxDuration={seamMaxDur}
+                            onChange={(v) => onTransitionChange(i, v)}
+                            onApplyAll={onApplyTransitionToAll}
+                            canApplyAll={clips.length > 2}
+                          />
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Cabezal vertical continuo sobre los clips */}
+              <div
+                className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-30"
+                style={{
+                  left: `${playheadX}px`,
+                  boxShadow: '0 0 10px rgba(34, 211, 238, 0.85), 0 0 4px rgba(22, 136, 255, 0.9)',
+                }}
+              />
+            </div>
           </div>
         </SortableContext>
       </DndContext>
-
     </div>
   );
 });

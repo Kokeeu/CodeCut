@@ -57,6 +57,7 @@ function PlusIcon() {
 
 export default function LeftSidebar({
   files, onAddClip, onFilesAdded, onPreviewFile, templates, onApplyTemplate,
+  onApplyTheme, activeThemeId,
   hasClips, onAddText, activeClip, collapsed, onToggleCollapse, embedded,
   activeTab = 'media', onTabChange, showTabs = true,
 }) {
@@ -185,6 +186,8 @@ export default function LeftSidebar({
           <TemplatesPanel
             templates={templates}
             onApply={onApplyTemplate}
+            onApplyTheme={onApplyTheme}
+            activeThemeId={activeThemeId}
             hasClips={hasClips}
             vertical
           />

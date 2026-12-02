@@ -1,6 +1,7 @@
 import { DEFAULT_META, DEFAULT_TRANSITION } from './projectDefaults.js';
 import { sanitizeTransition } from './transitions.js';
 import { normalizeCrop } from './crop.js';
+import { applyThemeToDocument } from './templateThemes.js';
 import { getCollaborativeFields, syncCollaborativeDocument, updateCollaborativeDocument } from './collaborativeProject.js';
 
 function alignTextsToTrim(texts, oldDuration, newDuration) {
@@ -226,6 +227,14 @@ function reduceDocumentAction(document, action) {
       return { ...document, transitions };
     }
 
+    case 'transitions/all-updated': {
+      const count = Math.max(0, document.clips.length - 1);
+      if (count === 0) return document;
+      const sanitized = sanitizeTransition(action.transition);
+      const transitions = Array.from({ length: count }, () => ({ ...sanitized }));
+      return { ...document, transitions };
+    }
+
     case 'template/applied':
       return {
         ...document,
@@ -235,6 +244,9 @@ function reduceDocumentAction(document, action) {
           ? { transitions: normalizeTransitions(action.transitions, action.clips.length) }
           : {}),
       };
+
+    case 'theme/applied':
+      return applyThemeToDocument(document, action.themeId);
 
     case 'document/replaced':
       return {

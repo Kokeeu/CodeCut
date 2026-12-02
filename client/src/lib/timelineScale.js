@@ -38,3 +38,12 @@ export function getTrackWidth(clips, transitions, zoom) {
 export function getPlayheadLeft(clips, transitions, currentGlobalTime, zoom) {
   return Math.max(0, Number(currentGlobalTime) || 0) * getEffectivePxPerSec(zoom);
 }
+
+export function getFitZoom(totalDuration, viewportWidth, padding = 32) {
+  if (!Number.isFinite(totalDuration) || totalDuration <= 0 || !Number.isFinite(viewportWidth) || viewportWidth <= padding) {
+    return 1;
+  }
+  const available = Math.max(80, viewportWidth - padding);
+  const raw = available / (totalDuration * PX_PER_SEC);
+  return clampZoom(Math.round(raw * 20) / 20);
+}

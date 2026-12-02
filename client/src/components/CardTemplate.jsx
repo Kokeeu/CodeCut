@@ -35,6 +35,7 @@ export default function CardTemplate({
   videoPlaceholder,
   participants,
   collaborativeRating,
+  themeId,
 }) {
   const videoRef = useRef(null);
   const bgRef = useRef(null);
@@ -198,6 +199,7 @@ export default function CardTemplate({
           participants={participants || []}
           rating={collaborativeRating}
           scale={ds}
+          themeId={themeId}
         />
       )}
 

@@ -65,7 +65,7 @@ export default function TimelineDock({
       </div>
       <TransportBar {...transport} />
       <TimelineRuler {...ruler} />
-      <div className="flex-1 min-h-0 overflow-y-hidden px-2 py-1.5">
+      <div className="flex-1 min-h-0 overflow-y-hidden py-1">
         <ClipTrack {...track} />
       </div>
     </section>

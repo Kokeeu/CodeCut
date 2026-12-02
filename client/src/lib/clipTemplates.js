@@ -1,5 +1,6 @@
 import { DEFAULT_TEXT_STYLE, nextId } from './projectDefaults.js';
 import { getCollaborativeFields, isEmptySongField, parseSongFilename } from './collaborativeProject.js';
+import { resolveTemplateWithTheme } from './templateThemes.js';
 
 const STYLE_KEYS = Object.keys(DEFAULT_TEXT_STYLE);
 
@@ -49,7 +50,8 @@ function resolveTextAnimation(animation, availableOutputSec) {
   return { type: animation.type, duration: Math.round(capped * 10) / 10 };
 }
 
-export function applyClipTemplate(clip, template, clipIndex = 0, participants = [], options = {}) {
+export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants = [], options = {}) {
+  const template = options.themeId ? resolveTemplateWithTheme(rawTemplate, options.themeId) : rawTemplate;
   const duration = Math.max(0.1, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0));
   const speed = Number(clip.speed) || 1;
   const includeIntro = options.includeIntro !== false;
@@ -100,6 +102,7 @@ export function applyClipTemplate(clip, template, clipIndex = 0, participants = 
         id: nextId('text'),
         text: resolvedText,
         ...(text.collaborativeField ? { collaborativeField: text.collaborativeField } : {}),
+        ...(text.themeRole ? { themeRole: text.themeRole } : {}),
         x: text.x,
         y: text.y,
         size: text.size,

@@ -22,6 +22,14 @@ function formatTime(seconds) {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function formatHoverTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00.0';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  const tenths = Math.floor((seconds % 1) * 10);
+  return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
+}
+
 export default function TimelineRuler({
   totalDuration,
   onSeek,
@@ -35,6 +43,7 @@ export default function TimelineRuler({
 }) {
   const rulerRef = useRef(null);
   const [dragging, setDragging] = useState(false);
+  const [hoverInfo, setHoverInfo] = useState(null);
   const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
   const scrollLeft = useSyncedScroll(scrollContainer);
 
@@ -64,12 +73,21 @@ export default function TimelineRuler({
   }, [getTimeFromX, onSeek]);
 
   const handlePointerMove = useCallback((e) => {
+    const el = rulerRef.current;
+    if (el && totalDuration > 0) {
+      const rect = el.getBoundingClientRect();
+      const localX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      setHoverInfo({ x: localX, time: getTimeFromX(e.clientX) });
+    }
     if (!dragging || e.buttons === 0) return;
     onSeek(getTimeFromX(e.clientX));
-  }, [dragging, getTimeFromX, onSeek]);
+  }, [dragging, getTimeFromX, onSeek, totalDuration]);
 
   const handlePointerUp = useCallback(() => setDragging(false), []);
-  const handlePointerLeave = useCallback(() => setDragging(false), []);
+  const handlePointerLeave = useCallback(() => {
+    setDragging(false);
+    setHoverInfo(null);
+  }, []);
 
   const playheadLeft = clips && transitions
     ? getPlayheadLeft(clips, transitions, currentGlobalTime || 0, timelineZoom) - scrollLeft
@@ -94,15 +112,15 @@ export default function TimelineRuler({
   return (
     <div
       ref={rulerRef}
-      className="relative h-7 bg-glass-panel border-b border-glass-border select-none backdrop-blur-sm overflow-x-hidden"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onPointerLeave={handlePointerLeave}
+      className="relative h-7 bg-glass-panel border-b border-glass-border select-none backdrop-blur-sm overflow-x-hidden cursor-pointer touch-none"
     >
       <div
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={handlePointerLeave}
-        className="absolute top-0 bottom-0 left-0 cursor-pointer touch-none"
+        className="absolute top-0 bottom-0 left-0 pointer-events-none"
         style={{ width: Math.max(0, trackWidth), transform: `translateX(-${scrollLeft}px)` }}
       >
         {ticks.map((t, i) => {
@@ -119,20 +137,44 @@ export default function TimelineRuler({
             </div>
           );
         })}
+
+        {(snapPoints || []).slice(1, -1).map((point) => {
+          const left = totalDuration > 0 ? (point / totalDuration) * trackWidth : 0;
+          return (
+            <div
+              key={point}
+              className="absolute bottom-0 w-1 h-1.5 -ml-0.5 rounded-t-full bg-signal/60"
+              style={{ left }}
+            />
+          );
+        })}
       </div>
 
+      {hoverInfo && !dragging && (
+        <div
+          className="absolute top-0 bottom-0 pointer-events-none z-10"
+          style={{ left: hoverInfo.x }}
+        >
+          <div className="w-px h-full bg-white/30" />
+          <span className="absolute top-0.5 left-1 px-1 rounded bg-editor-bg/90 border border-white/15 text-[8px] font-mono text-neutral-200 whitespace-nowrap">
+            {formatHoverTime(hoverInfo.time)}
+          </span>
+        </div>
+      )}
+
       <div
-        className="absolute top-0 bottom-0 w-px bg-accent pointer-events-none z-10"
+        className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-20"
         style={{
           left: playheadLeft,
-          boxShadow: '0 0 8px rgba(22, 136, 255, 0.85)',
+          boxShadow: '0 0 8px rgba(34, 211, 238, 0.85)',
         }}
       />
       <div
-        className="absolute -top-1 w-2.5 h-2.5 bg-accent rounded-full pointer-events-none z-10 -ml-1"
+        className="absolute top-0 w-3 h-2.5 bg-signal rounded-b-sm pointer-events-none z-20 -ml-[5px]"
         style={{
           left: playheadLeft,
-          boxShadow: '0 0 12px rgba(22, 136, 255, 0.9), 0 0 4px rgba(34, 211, 238, 1)',
+          clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)',
+          boxShadow: '0 0 12px rgba(22, 136, 255, 0.9)',
         }}
       />
     </div>

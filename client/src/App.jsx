@@ -23,11 +23,11 @@ import useProjectAutosave from './hooks/useProjectAutosave.js';
 import useExitConfirmation from './hooks/useExitConfirmation.js';
 import useProjectState from './hooks/useProjectState.js';
 import useWorkspaceLayout from './hooks/useWorkspaceLayout.js';
-import { getTrackWidth, clampZoom } from './lib/timelineScale.js';
+import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.js';
 import { TEMPLATES } from './lib/projectDefaults.js';
 import { resolvePlayback, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.js';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.js';
-import { DEFAULT_EXPORT_CONFIG } from './lib/exportSettings.js';
+import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.js';
 
 export default function App() {
   const project = useProjectState();
@@ -36,12 +36,12 @@ export default function App() {
     activeClipId, currentOffset, setCurrentOffset, selectedTextId, setSelectedTextId,
     fileById, activeClip, activeFile, pendingFiles, undo,
     handleFilesAdded, handleAddClip, handleDeleteClip, handleDuplicateClip, handleReorder,
-    handleTrimChange, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange, handleAudioChange, handlePipChange,
+    handleTrimChange, handleTrimClipById, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange, handleAudioChange, handlePipChange,
     handleCollaborativeRatingChange,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
-    handleAddText, handleUpdateText, handleDeleteText, handleSplit, handleTransitionChange,
-    handleSelectClip, handleApplyTemplate, handleReset, handleSaveProject, handleLoadProject,
+    handleAddText, handleUpdateText, handleDeleteText, handleSplit, handleTransitionChange, handleApplyTransitionToAll,
+    handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
     handleRestore,
   } = project;
 
@@ -50,6 +50,7 @@ export default function App() {
   const mediaPreviewFile = fileById[mediaPreviewId];
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [showGuides, setShowGuides] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showTopData, setShowTopData] = useState(false);
@@ -124,9 +125,36 @@ export default function App() {
     [clips, activeClipId]
   );
 
+  const nextClipFileUrl = useMemo(() => {
+    const nextIdx = (playback.index >= 0 ? playback.index : activeClipIndex) + 1;
+    if (nextIdx < 0 || nextIdx >= clips.length) return null;
+    return fileById[clips[nextIdx].fileId]?.url || null;
+  }, [playback.index, activeClipIndex, clips, fileById]);
+
+  const exportSummary = useMemo(
+    () => getExportEncodingSummary(exportConfig),
+    [exportConfig]
+  );
+
   const handleTimelineZoomChange = useCallback((zoom) => {
     setTimelineZoom(clampZoom(zoom));
   }, []);
+
+  const handleFitZoom = useCallback(() => {
+    if (!timelineContainer || totalDuration <= 0) return;
+    setTimelineZoom(getFitZoom(totalDuration, timelineContainer.clientWidth));
+    timelineContainer.scrollLeft = 0;
+  }, [timelineContainer, totalDuration]);
+
+  const handleStepFrame = useCallback((direction) => {
+    if (isPlaying) return;
+    previewRef.current?.stepFrame(direction);
+  }, [isPlaying]);
+
+  const handleDuplicateActiveClip = useCallback(() => {
+    if (!activeClip) return;
+    handleDuplicateClip(activeClip.id);
+  }, [activeClip, handleDuplicateClip]);
 
   const handleSeek = useCallback((offsetWithinClip) => {
     previewRef.current?.seekTo(offsetWithinClip);
@@ -458,6 +486,8 @@ export default function App() {
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
               onApplyTemplate={handleApplyEditorTemplate}
+              onApplyTheme={handleApplyTheme}
+              activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
               onAddText={handleAddText}
               activeClip={activeClip}
@@ -474,11 +504,15 @@ export default function App() {
               clipsCount={clips.length}
               showGuides={showGuides}
               onToggleGuides={() => setShowGuides((guides) => !guides)}
+              showSafeZone={showSafeZone}
+              onToggleSafeZone={() => setShowSafeZone((safe) => !safe)}
+              resolutionLabel={`${exportSummary.width} × ${exportSummary.height} · ${exportSummary.fps} fps`}
             >
               <VideoPreview
                 ref={previewRef}
                 clip={previewClip}
                 fileUrl={previewFile ? previewFile.url : null}
+                nextClipFileUrl={nextClipFileUrl}
                 isPlaying={isPlaying}
                 onTimeUpdate={handlePreviewTime}
                 onClipEnded={handleClipEnded}
@@ -491,6 +525,7 @@ export default function App() {
                 currentOffset={playback.index >= 0 ? playback.sourceOffset : currentOffset}
                 files={files}
                 showGuides={showGuides}
+                showSafeZone={showSafeZone}
                 incoming={incoming}
               />
             </CanvasWorkspace>
@@ -503,9 +538,12 @@ export default function App() {
               transport={{
                 isPlaying,
                 onPlayPause: handlePlayPause,
+                onStepFrame: handleStepFrame,
                 onSplit: handleSplit,
+                onDuplicate: handleDuplicateActiveClip,
                 onDelete: requestDeleteClip,
                 onReset: requestResetProject,
+                onFitZoom: handleFitZoom,
                 onOpenProperties: handleOpenProperties,
                 onOpenMedia: handleOpenMedia,
                 currentOffset: currentGlobalTime,
@@ -531,13 +569,16 @@ export default function App() {
                 clips,
                 activeClipId,
                 incomingClipId: incoming?.clip?.id,
+                selectedTextId,
                 transitions,
                 fileById,
                 onSelect: handleTimelineSelect,
                 onDelete: handleDeleteClip,
                 onDuplicate: handleDuplicateClip,
+                onTrimClip: handleTrimClipById,
                 onReorder: handleReorder,
                 onTransitionChange: handleTransitionChange,
+                onApplyTransitionToAll: handleApplyTransitionToAll,
                 timelineZoom,
                 trackWidth,
                 currentGlobalTime,
@@ -604,6 +645,8 @@ export default function App() {
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
               onApplyTemplate={handleApplyEditorTemplate}
+              onApplyTheme={handleApplyTheme}
+              activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
               onAddText={handleAddText}
               activeClip={activeClip}

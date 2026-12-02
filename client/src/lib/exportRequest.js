@@ -33,7 +33,7 @@ export function buildExportClips(files, clips, ratingOverlayBlobs = []) {
     ratingOverlayFileIndex: ratingOverlayBlobs[clipIndex]
       ? ratingOverlayFileIndex++
       : null,
-    texts: (clip.texts || []).map(({ collaborativeField: _collaborativeField, ...text }) => ({
+    texts: (clip.texts || []).map(({ collaborativeField: _collaborativeField, themeRole: _themeRole, ...text }) => ({
       ...text,
       animation: text.animation || null,
     })),
@@ -53,17 +53,18 @@ export function buildExportTransitions(clips, transitions) {
 }
 
 export function sanitizeExportMeta(meta) {
-  const collaborativeRanking = meta?.collaborativeRanking
+  const { themeId: _themeId, ...restMeta } = meta || {};
+  const collaborativeRanking = restMeta?.collaborativeRanking
     ? {
-        enabled: meta.collaborativeRanking.enabled,
-        participants: (meta.collaborativeRanking.participants || []).map(
+        enabled: restMeta.collaborativeRanking.enabled,
+        participants: (restMeta.collaborativeRanking.participants || []).map(
           ({ image: _image, ...participant }) => participant
         ),
       }
     : undefined;
 
   return {
-    ...(meta || {}),
+    ...restMeta,
     ...(collaborativeRanking ? { collaborativeRanking } : {}),
   };
 }

@@ -260,7 +260,14 @@ export function applyThemeToText(text, theme) {
       break;
     case 'script':
       patch.font = fonts.script;
-      patch.color = text.color === '#ffffff' ? colors.primary : colors.accent;
+      patch.color = colors.primary;
+      if (text.strokeEnabled) {
+        patch.strokeColor = colors.stroke;
+      }
+      break;
+    case 'script-accent':
+      patch.font = fonts.script;
+      patch.color = colors.accent;
       if (text.strokeEnabled) {
         patch.strokeColor = colors.stroke;
       }

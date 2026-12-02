@@ -13,6 +13,7 @@ import {
   nextId,
 } from '../lib/projectDefaults.js';
 import { normalizeCrop } from '../lib/crop.js';
+import { DEFAULT_THEME_ID, resolveTemplateWithTheme } from '../lib/templateThemes.js';
 import { applyClipTemplate, sliceClipTexts } from '../lib/clipTemplates.js';
 import { copyCollaborativeStyle, getCollaborativeFields } from '../lib/collaborativeProject.js';
 import {
@@ -182,6 +183,7 @@ export default function useProjectState() {
     const template = TEMPLATES.find((item) => item.collaborativeRanking);
     const prepared = applyClipTemplate(clip, template, clips.length, ranking.participants || [], {
       includeIntro: false,
+      themeId: meta.themeId,
       title: ranking.title,
       fileName: fileById[clip.fileId]?.name,
       filenameFormat: ranking.filenameFormat,
@@ -241,18 +243,22 @@ export default function useProjectState() {
     dispatchDocument({ type: 'clips/reordered', clips: newClips }, 'reorder');
   }, [dispatchDocument]);
 
-  const handleTrimChange = useCallback(({ sourceStart, sourceEnd }) => {
-    if (!activeClipId) return;
-    const clip = clips.find((candidate) => candidate.id === activeClipId);
+  const handleTrimClipById = useCallback((clipId, { sourceStart, sourceEnd }) => {
+    if (!clipId) return;
+    const clip = clips.find((candidate) => candidate.id === clipId);
     const file = clip ? fileById[clip.fileId] : null;
     dispatchDocument({
       type: 'clip/trimmed',
-      clipId: activeClipId,
+      clipId,
       sourceStart,
       sourceEnd,
       maxDuration: file?.duration ? file.duration - 0.01 : sourceEnd,
     }, 'trim');
-  }, [activeClipId, clips, fileById, dispatchDocument]);
+  }, [clips, fileById, dispatchDocument]);
+
+  const handleTrimChange = useCallback(({ sourceStart, sourceEnd }) => {
+    handleTrimClipById(activeClipId, { sourceStart, sourceEnd });
+  }, [activeClipId, handleTrimClipById]);
 
   const handleTransformChange = useCallback((transform) => {
     dispatchDocument({ type: 'clip/updated', clipId: activeClipId, patch: { transform } }, 'transform');
@@ -360,6 +366,10 @@ export default function useProjectState() {
     dispatchDocument({ type: 'transition/updated', index, transition: value }, 'transition');
   }, [dispatchDocument]);
 
+  const handleApplyTransitionToAll = useCallback((value) => {
+    dispatchDocument({ type: 'transitions/all-updated', transition: value }, 'transitions-all');
+  }, [dispatchDocument]);
+
   const handleSelectClip = useCallback((clipId, sourceOffset = 0) => {
     setActiveClipId(clipId);
     setCurrentOffset(typeof sourceOffset === 'number' ? Math.max(0, sourceOffset) : 0);
@@ -369,17 +379,19 @@ export default function useProjectState() {
   const handleApplyTemplate = useCallback((template, options = {}) => {
     if (!template) return;
     if (clips.length === 0) return;
+    const themeId = options.themeId || DEFAULT_THEME_ID;
+    const themedTemplate = resolveTemplateWithTheme(template, themeId);
     const requestedIntro = options.includeIntro !== false;
-    const hasIntroPhase = Boolean(template.clipSequence?.includes('intro'));
-    const useIntro = hasIntroPhase && requestedIntro && (!template.collaborativeRanking || clips.length > 1);
+    const hasIntroPhase = Boolean(themedTemplate.clipSequence?.includes('intro'));
+    const useIntro = hasIntroPhase && requestedIntro && (!themedTemplate.collaborativeRanking || clips.length > 1);
     const mainCount = useIntro ? Math.max(1, clips.length - 1) : clips.length;
 
     const currentParticipants = meta?.collaborativeRanking?.participants || [];
-    const participants = template.collaborativeRanking
+    const participants = themedTemplate.collaborativeRanking
       ? (currentParticipants.length >= 2 ? currentParticipants : makeDefaultParticipants())
       : currentParticipants;
     const headingSource = clips.find((clip) => clip.collaborativeRating) || clips[0];
-    const collaborativeRanking = template.collaborativeRanking
+    const collaborativeRanking = themedTemplate.collaborativeRanking
       ? {
           ...meta.collaborativeRanking,
           enabled: true,
@@ -391,7 +403,7 @@ export default function useProjectState() {
       : meta?.collaborativeRanking
         ? { ...meta.collaborativeRanking, enabled: false }
         : undefined;
-    const nextClips = clips.map((clip, index) => applyClipTemplate(clip, template, index, participants, {
+    const nextClips = clips.map((clip, index) => applyClipTemplate(clip, themedTemplate, index, participants, {
       includeIntro: useIntro,
       mainIndex: useIntro ? Math.max(0, index - 1) : index,
       mainCount,
@@ -402,13 +414,14 @@ export default function useProjectState() {
     }));
     const nextMeta = {
       ...meta,
-      blur: template.blur,
-      blurEnabled: template.blurEnabled,
+      themeId,
+      blur: themedTemplate.blur,
+      blurEnabled: themedTemplate.blurEnabled,
       ...(collaborativeRanking ? { collaborativeRanking } : {}),
     };
-    const nextTransitions = template.defaultTransition && clips.length > 1
+    const nextTransitions = themedTemplate.defaultTransition && clips.length > 1
       ? normalizeTransitions(transitions, clips.length).map((tr) => (
-          tr.type === 'none' ? { ...template.defaultTransition } : tr
+          tr.type === 'none' ? { ...themedTemplate.defaultTransition } : tr
         ))
       : undefined;
     dispatchDocument({
@@ -419,6 +432,11 @@ export default function useProjectState() {
     }, 'apply-template');
     setSelectedTextId(null);
   }, [clips, transitions, meta, fileById, dispatchDocument]);
+
+  const handleApplyTheme = useCallback((themeId) => {
+    if (clips.length === 0) return;
+    dispatchDocument({ type: 'theme/applied', themeId }, 'apply-theme');
+  }, [clips.length, dispatchDocument]);
 
   const handleUpdateCollaborativeTop = useCallback((patch, tag) => {
     dispatchDocument({ type: 'ranking/updated', patch }, tag);
@@ -458,6 +476,7 @@ export default function useProjectState() {
         texts: (c.texts || []).map((t) => ({
           text: t.text,
           ...(t.collaborativeField ? { collaborativeField: t.collaborativeField } : {}),
+          ...(t.themeRole ? { themeRole: t.themeRole } : {}),
           x: t.x,
           y: t.y,
           size: t.size,
@@ -511,6 +530,7 @@ export default function useProjectState() {
           id: nextId('text'),
           text: t.text,
           ...(t.collaborativeField ? { collaborativeField: t.collaborativeField } : {}),
+          ...(t.themeRole ? { themeRole: t.themeRole } : {}),
           x: t.x,
           y: t.y,
           size: t.size,
@@ -657,6 +677,7 @@ export default function useProjectState() {
     handleDuplicateClip,
     handleReorder,
     handleTrimChange,
+    handleTrimClipById,
     handleTransformChange,
     handleCropChange,
     handleApplyCropsBatch,
@@ -669,8 +690,10 @@ export default function useProjectState() {
     handleDeleteText,
     handleSplit,
     handleTransitionChange,
+    handleApplyTransitionToAll,
     handleSelectClip,
     handleApplyTemplate,
+    handleApplyTheme,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
     handleReset,

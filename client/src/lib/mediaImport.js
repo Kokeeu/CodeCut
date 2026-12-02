@@ -21,7 +21,7 @@ export function validateMediaFile(file) {
   return null;
 }
 
-function generateFilmstrip(videoUrl, duration, numFrames = 20) {
+function generateFilmstrip(videoUrl, duration, numFrames = 28) {
   return new Promise((resolve) => {
     if (!duration || duration <= 0 || numFrames <= 0) {
       resolve(null);
@@ -51,7 +51,7 @@ function generateFilmstrip(videoUrl, duration, numFrames = 20) {
           finish(null);
           return;
         }
-        const frameW = 96;
+        const frameW = 128;
         const frameH = Math.round((vh / vw) * frameW);
         const canvas = document.createElement('canvas');
         canvas.width = numFrames * frameW;
@@ -65,7 +65,7 @@ function generateFilmstrip(videoUrl, duration, numFrames = 20) {
           await new Promise((res) => { video.onseeked = res; });
           ctx.drawImage(video, i * frameW, 0, frameW, frameH);
         }
-        finish(canvas.toDataURL('image/jpeg', 0.5));
+        finish(canvas.toDataURL('image/jpeg', 0.72));
       } catch (_) {
         finish(null);
       }
@@ -96,9 +96,11 @@ export function extractMediaMetadata(file) {
         } catch (_) {}
       }
       try {
-        filmstrip = await generateFilmstrip(url, duration, 20);
+        filmstrip = await generateFilmstrip(url, duration, 28);
       } catch (_) {}
 
+      video.removeAttribute('src');
+      video.load();
       resolve({ file, url, duration, thumbnail, waveform, filmstrip });
     };
 

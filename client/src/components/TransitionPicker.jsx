@@ -14,6 +14,70 @@ export const TRANSITION_TYPES = [
   { value: 'circleclose', label: 'Círculo cerrado' },
 ];
 
+function TransitionGlyph({ type }) {
+  switch (type) {
+    case 'slideleft':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <path d="M9.5 6H2.5M5.5 3L2.5 6l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'slideright':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <path d="M2.5 6h7M6.5 3l3 3-3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'wipeleft':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <path d="M3 2v8M9.5 6H5.2M7 4L5 6l2 2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'wiperight':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <path d="M9 2v8M2.5 6h4.3M5 4l2 2-2 2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'circleopen':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <circle cx="6" cy="6" r="4" stroke="currentColor" strokeWidth="1.4" />
+          <circle cx="6" cy="6" r="1.4" fill="currentColor" />
+        </svg>
+      );
+    case 'circleclose':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <circle cx="6" cy="6" r="4" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2 1.5" />
+          <circle cx="6" cy="6" r="1.5" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'fadeblack':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <rect x="2" y="2" width="8" height="8" rx="2" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M6 2v8H4a2 2 0 01-2-2V4a2 2 0 012-2h2z" fill="currentColor" opacity="0.65" />
+        </svg>
+      );
+    case 'fadewhite':
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <circle cx="6" cy="6" r="3.5" fill="currentColor" opacity="0.85" />
+          <circle cx="6" cy="6" r="4.8" stroke="currentColor" strokeWidth="1" opacity="0.45" />
+        </svg>
+      );
+    case 'fade':
+    default:
+      return (
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+          <path d="M2 2.5L9.5 9.5M9.5 2.5L2 9.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
 function TransitionPreview({ type, isHover }) {
   const isPlaying = isHover;
   const baseStyle = 'absolute inset-0';
@@ -122,10 +186,10 @@ const SHORT_LABELS = {
 };
 
 const POPOVER_WIDTH = 288;
-const POPOVER_MAX_HEIGHT = 380;
+const POPOVER_MAX_HEIGHT = 400;
 const VIEWPORT_PADDING = 8;
 
-const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, onChange }) {
+const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, onChange, onApplyAll, canApplyAll = false }) {
   const [open, setOpen] = useState(false);
   const [hoveredType, setHoveredType] = useState(null);
   const [popoverRect, setPopoverRect] = useState(null);
@@ -211,7 +275,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
     if (type === 'none' || maxDuration < 0.05) {
       onChange({ type: 'none', durationSec: 0 });
     } else {
-      onChange({ type, durationSec: dur > 0 ? Math.min(dur, maxDuration) : Math.min(0.5, maxDuration) });
+      onChange({ type, durationSec: dur > 0 ? Math.min(dur, maxDuration) : Math.min(0.4, maxDuration) });
     }
   };
 
@@ -251,7 +315,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
 
       <div className="flex items-center justify-between mb-2.5">
         <div className="text-[11px] font-semibold text-neutral-200">Transición</div>
-        <div className="text-[10px] font-mono text-neutral-500 tracking-tight">{SHORT_LABELS[currentType]}</div>
+        <div className="text-[10px] font-mono text-signal tracking-tight">{SHORT_LABELS[currentType]}</div>
       </div>
 
       <div className="grid grid-cols-5 gap-1.5 mb-3">
@@ -260,11 +324,12 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
           return (
             <button
               key={t.value}
+              type="button"
               onClick={() => setType(t.value)}
               onMouseEnter={() => setHoveredType(t.value)}
               onMouseLeave={() => setHoveredType(null)}
               className={[
-                'group flex flex-col items-center gap-1 p-1.5 rounded-lg transition-all duration-150',
+                'group flex flex-col items-center gap-1 p-1.5 rounded-lg transition-all duration-150 focus-ring',
                 active
                   ? 'bg-accent/15 border border-accent/40 shadow-glow-accent-sm'
                   : 'bg-glass-panel border border-glass-border hover:border-white/20 hover:bg-glass-strong',
@@ -281,13 +346,14 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
       </div>
 
       {!isNone && (
-        <div className="pt-2.5 border-t border-glass-border space-y-1.5">
+        <div className="pt-2.5 border-t border-glass-border space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-medium text-neutral-400">Duración</label>
-            <span className="text-[10px] font-mono text-accent font-semibold">{dur.toFixed(1)}s</span>
+            <span className="text-[10px] font-mono text-signal font-semibold">{dur.toFixed(1)}s</span>
           </div>
           <input
             type="range"
+            aria-label="Duración de la transición"
             min="0.05"
             max={Math.max(0.05, maxDuration).toFixed(2)}
             step="0.05"
@@ -299,12 +365,27 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             <span>0.05s</span>
             <span>máx. {maxDuration.toFixed(1)}s</span>
           </div>
-          <button
-            onClick={() => setType('none')}
-            className="w-full mt-1 px-2 py-1 rounded-md text-[10px] font-medium text-neutral-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-          >
-            Quitar transición
-          </button>
+          <div className="flex gap-1.5 pt-0.5">
+            {canApplyAll && onApplyAll && (
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyAll({ type: value.type, durationSec: dur || 0.35 });
+                  setOpen(false);
+                }}
+                className="flex-1 px-2 py-1.5 rounded-lg border border-accent/30 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-signal transition-colors focus-ring"
+              >
+                Aplicar a todas
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setType('none')}
+              className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium text-neutral-400 hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-colors focus-ring"
+            >
+              Quitar
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -314,24 +395,30 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
     <div ref={rootRef} className="relative flex items-center shrink-0">
       <button
         ref={buttonRef}
-        onClick={() => setOpen((o) => !o)}
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        onPointerDown={(e) => e.stopPropagation()}
         className={[
-          'group relative mx-1 my-1 w-7 min-h-[72px] rounded-md text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5',
-          'border transition-all duration-150 focus-ring',
+          'group relative inline-flex items-center justify-center gap-1 rounded-full transition-all duration-150 focus-ring',
           isNone
-            ? 'bg-glass-panel border-dashed border-glass-border text-neutral-500 hover:border-accent/50 hover:text-accent hover:bg-accent/5'
-            : 'bg-gradient-to-b from-accent-dim/80 to-accent/80 border-accent text-white shadow-glow-accent-sm',
+            ? 'w-6 h-6 bg-editor-panel/90 border border-dashed border-white/20 text-neutral-400 hover:border-signal hover:text-signal hover:bg-editor-surface shadow-panel'
+            : 'h-6 px-2 bg-[#0a1b36]/95 border border-signal/70 text-white hover:border-signal hover:bg-[#0f274c] shadow-[0_2px_12px_rgba(22,136,255,0.45)]',
         ].join(' ')}
+        aria-label={isNone ? 'Añadir transición' : `Transición: ${SHORT_LABELS[value.type] || value.type}, ${dur.toFixed(1)} segundos`}
         title={isNone ? 'Añadir transición' : `${SHORT_LABELS[value.type] || value.type} · ${dur.toFixed(1)}s`}
       >
         {isNone ? (
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-            <path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+            <path d="M6 2.2v7.6M2.2 6h7.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         ) : (
           <>
-            <span className="leading-none tracking-tight">{SHORT_LABELS[value.type] || value.type.slice(0, 6)}</span>
-            <span className="text-[8px] font-mono opacity-80 leading-none">{dur.toFixed(1)}s</span>
+            <span className="text-signal shrink-0">
+              <TransitionGlyph type={value.type} />
+            </span>
+            <span className="text-[9px] font-mono font-semibold leading-none whitespace-nowrap">
+              {dur.toFixed(1)}s
+            </span>
           </>
         )}
       </button>

@@ -20,7 +20,7 @@ function hexToRgba(hex, alpha) {
 
 export default function ClipMedia({
   clip, fileUrl, videoRef, bgRef, pipRef, meta, displayScale, files,
-  currentOffset, interactive, selectedTextId, onSelectText, startTextDrag, textRefs,
+  currentOffset, interactive, selectedTextId, onSelectText, onEditTextInline, startTextDrag, textRefs,
   onPlay, onPause,
 }) {
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
@@ -161,6 +161,7 @@ export default function ClipMedia({
           participants={meta.collaborativeRanking.participants || []}
           rating={clip.collaborativeRating}
           scale={displayScale}
+          themeId={meta.themeId}
         />
       )}
       {texts.map((text) => {
@@ -244,6 +245,11 @@ export default function ClipMedia({
             onClick={interactive ? (event) => {
               event.stopPropagation();
               onSelectText?.(text.id);
+            } : undefined}
+            onDoubleClick={interactive ? (event) => {
+              event.stopPropagation();
+              onSelectText?.(text.id);
+              onEditTextInline?.(text.id);
             } : undefined}
             style={textStyle}
           >

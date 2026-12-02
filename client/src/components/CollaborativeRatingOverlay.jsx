@@ -3,13 +3,15 @@ import {
   formatRating,
   getCollaborativeCardRect,
   getCollaborativeLayout,
+  getCollaborativeThemeColors,
 } from '../lib/collaborativeRanking.js';
 
-export default function CollaborativeRatingOverlay({ participants = [], rating, scale = 1 }) {
+export default function CollaborativeRatingOverlay({ participants = [], rating, scale = 1, themeId }) {
   const visibleParticipants = participants.slice(0, 6);
   if (!rating?.enabled || visibleParticipants.length === 0) return null;
   const layout = getCollaborativeLayout(visibleParticipants.length);
   const compact = visibleParticipants.length > 4;
+  const themeColors = getCollaborativeThemeColors(themeId);
 
   return (
     <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 18 }}>
@@ -29,7 +31,7 @@ export default function CollaborativeRatingOverlay({ participants = [], rating, 
               height: rect.height * scale,
               borderRadius: 28 * scale,
               border: `${Math.max(1, 4 * scale)}px solid ${accent}`,
-              background: 'rgba(5, 10, 28, 0.9)',
+              background: themeColors.cardBg,
               boxShadow: `0 ${8 * scale}px ${24 * scale}px rgba(0,0,0,0.45)`,
               overflow: 'hidden',
             }}
@@ -101,9 +103,9 @@ export default function CollaborativeRatingOverlay({ participants = [], rating, 
           width: 540 * scale,
           height: 104 * scale,
           borderRadius: 52 * scale,
-          border: `${Math.max(1, 5 * scale)}px solid #22d3ee`,
-          background: 'rgba(6, 13, 27, 0.96)',
-          boxShadow: `0 0 ${28 * scale}px rgba(22,136,255,0.5)`,
+          border: `${Math.max(1, 5 * scale)}px solid ${themeColors.totalBorder}`,
+          background: themeColors.totalBg,
+          boxShadow: `0 0 ${28 * scale}px ${themeColors.totalGlow}`,
           fontSize: 49 * scale,
           lineHeight: 1,
         }}
