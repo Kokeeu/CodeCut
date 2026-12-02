@@ -26,6 +26,14 @@ export default function CollaborativeTopDialog({ clips, fileById, meta, activeCl
     fields: getCollaborativeFields(clip),
     fileName: fileById[clip.fileId]?.name || 'Archivo no disponible',
   })), [clips, fileById]);
+  const introCount = useMemo(
+    () => clips.filter((clip) => !clip.collaborativeRating && clip.templatePhase === 'intro').length,
+    [clips]
+  );
+  const pendingCount = useMemo(
+    () => clips.filter((clip) => !clip.collaborativeRating && clip.templatePhase !== 'intro').length,
+    [clips]
+  );
   const title = ranking.title ?? songs[0]?.fields.heading?.text ?? 'TOP DE CANCIONES';
   const rankOrder = ranking.rankOrder || 'manual';
   const filenameFormat = ranking.filenameFormat || 'artist-song';
@@ -97,7 +105,10 @@ export default function CollaborativeTopDialog({ clips, fileById, meta, activeCl
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id={titleId} className="text-lg font-semibold">Datos del Top</h2>
-            <p className="mt-1 text-xs text-neutral-400">Un título y un grupo de participantes para las {songs.length} canciones. Los cambios se aplican al editar.</p>
+            <p className="mt-1 text-xs text-neutral-400">
+              {introCount > 0 ? 'Clip 1 configurado como intro · ' : ''}
+              Un título y un grupo de participantes para las {songs.length} canciones. Los cambios se aplican al editar.
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar datos del Top" className={`${BUTTON_CLASS} shrink-0`}>Cerrar</button>
         </div>
@@ -151,9 +162,9 @@ export default function CollaborativeTopDialog({ clips, fileById, meta, activeCl
         </div>
 
         <div>
-          {songs.length < clips.length && (
+          {pendingCount > 0 && (
             <div className="mb-3 rounded-lg border border-glass-border p-3 text-xs text-neutral-400">
-              <p>{clips.length - songs.length} clips aún no tienen la plantilla. Puedes prepararlos conservando los datos de las canciones que ya configuraste. Los textos de los clips pendientes se reemplazarán por los de la plantilla.</p>
+              <p>{pendingCount} clips aún no tienen la plantilla. Puedes prepararlos conservando los datos de las canciones que ya configuraste. Los textos de los clips pendientes se reemplazarán por los de la plantilla.</p>
               <button type="button" onClick={onPrepareMissing} className={`${BUTTON_CLASS} mt-2`}>Preparar clips pendientes</button>
             </div>
           )}

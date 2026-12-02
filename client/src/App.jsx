@@ -86,8 +86,8 @@ export default function App() {
 
   const handleCloseTopData = useCallback(() => setShowTopData(false), []);
 
-  const handleApplyEditorTemplate = useCallback((template) => {
-    handleApplyTemplate(template);
+  const handleApplyEditorTemplate = useCallback((template, options) => {
+    handleApplyTemplate(template, options);
     if (template?.collaborativeRanking && clips.length) handleOpenTopData();
   }, [handleApplyTemplate, handleOpenTopData, clips.length]);
 

@@ -1,19 +1,72 @@
 import { DEFAULT_TEXT_STYLE, nextId } from './projectDefaults.js';
 import { getCollaborativeFields, isEmptySongField, parseSongFilename } from './collaborativeProject.js';
 
+const STYLE_KEYS = Object.keys(DEFAULT_TEXT_STYLE);
+
+export function resolveTemplatePhase(template, clipIndex = 0, includeIntro = true) {
+  const sequence = template?.clipSequence;
+  if (!sequence || sequence.length === 0) return null;
+  if (!includeIntro) {
+    return sequence.find((phase) => phase !== 'intro') || sequence[sequence.length - 1];
+  }
+  return sequence[Math.min(clipIndex, sequence.length - 1)];
+}
+
+function pickTextStyle(text) {
+  const style = { ...DEFAULT_TEXT_STYLE };
+  for (const key of STYLE_KEYS) {
+    if (text[key] !== undefined) style[key] = text[key];
+  }
+  return style;
+}
+
+function resolveAutoText(text, options = {}) {
+  const mainIndex = Number.isInteger(options.mainIndex) ? options.mainIndex : 0;
+  const mainCount = Math.max(1, Number.isInteger(options.mainCount) ? options.mainCount : 1);
+  if (text.autoRank === 'descending') {
+    return `#${String(Math.max(1, mainCount - mainIndex)).padStart(2, '0')}`;
+  }
+  if (text.autoRank === 'ascending') {
+    return `#${String(mainIndex + 1).padStart(2, '0')}`;
+  }
+  if (text.autoLabel === 'opening') {
+    return `OPENING #${String(mainIndex + 1).padStart(2, '0')}`;
+  }
+  if (text.autoLabel === 'scene') {
+    return `${String(mainIndex + 1).padStart(2, '0')}  •  ESCENA`;
+  }
+  return text.text;
+}
+
+function resolveTextAnimation(animation, availableOutputSec) {
+  if (!animation || !animation.type) return null;
+  const baseDur = Math.max(0.1, Number(animation.duration) || 0.5);
+  if (animation.type === 'karaoke' || animation.type === 'typewriter') {
+    const capped = Math.min(baseDur, Math.max(0.4, availableOutputSec * 0.85));
+    return { type: animation.type, duration: Math.round(capped * 10) / 10 };
+  }
+  const capped = Math.min(baseDur, Math.max(0.15, availableOutputSec * 0.6));
+  return { type: animation.type, duration: Math.round(capped * 10) / 10 };
+}
+
 export function applyClipTemplate(clip, template, clipIndex = 0, participants = [], options = {}) {
-  const duration = clip.sourceEnd - clip.sourceStart;
-  const sequence = template.clipSequence;
-  const phase = sequence?.[Math.min(clipIndex, sequence.length - 1)];
+  const duration = Math.max(0.1, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0));
+  const speed = Number(clip.speed) || 1;
+  const includeIntro = options.includeIntro !== false;
+  const phase = resolveTemplatePhase(template, clipIndex, includeIntro);
+  const isIntro = phase === 'intro';
+  const isCollaborativeSong = Boolean(template.collaborativeRanking) && !isIntro;
   const texts = phase ? template.texts.filter((text) => text.phase === phase) : template.texts;
   const previousFields = template.collaborativeRanking ? getCollaborativeFields(clip) : {};
-  const song = template.collaborativeRanking ? parseSongFilename(options.fileName, options.filenameFormat) : {};
-  if (template.collaborativeRanking && !song.artist) song.artist = options.defaultArtist || '';
+  const song = isCollaborativeSong ? parseSongFilename(options.fileName, options.filenameFormat) : {};
+  if (isCollaborativeSong && !song.artist) song.artist = options.defaultArtist || '';
+
   return {
     ...clip,
     introEnd: undefined,
-    videoLayout: phase === 'intro' ? 'cover' : undefined,
-    collaborativeRating: template.collaborativeRanking
+    templatePhase: phase || undefined,
+    videoLayout: isIntro ? 'cover' : (template.mainVideoLayout || undefined),
+    collaborativeRating: isCollaborativeSong
       ? {
           enabled: true,
           ...clip.collaborativeRating,
@@ -24,23 +77,40 @@ export function applyClipTemplate(clip, template, clipIndex = 0, participants = 
         }
       : null,
     transform: template.transform ? { ...template.transform } : clip.transform,
-    texts: texts.map((text) => ({
-      ...DEFAULT_TEXT_STYLE,
-      id: nextId('text'),
-      text: ['song', 'artist'].includes(text.collaborativeField) && isEmptySongField(text.collaborativeField, previousFields[text.collaborativeField]?.text)
-        ? (song[text.collaborativeField] || text.text)
-        : (previousFields[text.collaborativeField]?.text ?? text.text),
-      ...(text.collaborativeField ? { collaborativeField: text.collaborativeField } : {}),
-      x: text.x,
-      y: text.y,
-      size: text.size,
-      font: text.font || template.font,
-      color: text.color || template.color,
-      align: text.align || 'left',
-      startOffset: 0,
-      endOffset: duration,
-      animation: null,
-    })),
+    texts: texts.map((text) => {
+      const delaySource = Math.max(0, Number(text.delaySec) || 0) * speed;
+      const startOffset = Math.min(delaySource, Math.max(0, duration - 0.25));
+      const availableOutputSec = Math.max(0.1, (duration - startOffset) / speed);
+
+      let resolvedText = resolveAutoText(text, options);
+      if (isCollaborativeSong && ['song', 'artist'].includes(text.collaborativeField)) {
+        resolvedText = isEmptySongField(text.collaborativeField, previousFields[text.collaborativeField]?.text)
+          ? (song[text.collaborativeField] || text.text)
+          : (previousFields[text.collaborativeField]?.text ?? text.text);
+      } else if (template.collaborativeRanking && text.collaborativeField) {
+        if (text.collaborativeField === 'heading' && typeof options.title === 'string') {
+          resolvedText = options.title;
+        } else {
+          resolvedText = previousFields[text.collaborativeField]?.text ?? resolvedText;
+        }
+      }
+
+      return {
+        ...pickTextStyle(text),
+        id: nextId('text'),
+        text: resolvedText,
+        ...(text.collaborativeField ? { collaborativeField: text.collaborativeField } : {}),
+        x: text.x,
+        y: text.y,
+        size: text.size,
+        font: text.font || template.font,
+        color: text.color || template.color,
+        align: text.align || 'left',
+        startOffset,
+        endOffset: duration,
+        animation: resolveTextAnimation(text.animation, availableOutputSec),
+      };
+    }),
   };
 }
 

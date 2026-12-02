@@ -91,7 +91,7 @@ server/
 
 La especificación visual está en `DESIGN.md`. El shell separa regiones (`EditorShell`, `ToolRail`, `CanvasWorkspace`, `TimelineDock`, `PropertiesPanel`, `ResizeHandle`) de la edición. El inspector muestra texto si hay un texto seleccionado y clip en caso contrario.
 
-Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música. Aplicar una plantilla reemplaza los textos de los clips y puede activar ranking colaborativo o una secuencia intro/canción.
+Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` (Clip 1 a pantalla completa opcional desde el panel de plantillas), estilos de texto completos (`bgEnabled`, `strokeEnabled`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`) y transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa).
 
 Top Colaborativo tiene un editor «Datos del Top»: título y participantes compartidos, formato de archivos, artista predeterminado, tabla por canción y pegado TSV. `collaborativeProject.js` concentra autocompletado, campos vinculados y puestos dinámicos. Los textos guardan `collaborativeField` (`heading`, `position`, `song`, `artist`); el export elimina esa clave y las preferencias editoriales, enviando textos ya resueltos. Los proyectos anteriores se vinculan por las posiciones reconocibles de la plantilla, conservando contenido y puestos manuales.
 

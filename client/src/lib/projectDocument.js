@@ -227,7 +227,14 @@ function reduceDocumentAction(document, action) {
     }
 
     case 'template/applied':
-      return { ...document, clips: action.clips, meta: action.meta };
+      return {
+        ...document,
+        clips: action.clips,
+        meta: action.meta,
+        ...(action.transitions
+          ? { transitions: normalizeTransitions(action.transitions, action.clips.length) }
+          : {}),
+      };
 
     case 'document/replaced':
       return {

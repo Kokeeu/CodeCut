@@ -181,6 +181,8 @@ export default function useProjectState() {
     if (!ranking?.enabled) return clip;
     const template = TEMPLATES.find((item) => item.collaborativeRanking);
     const prepared = applyClipTemplate(clip, template, clips.length, ranking.participants || [], {
+      includeIntro: false,
+      title: ranking.title,
       fileName: fileById[clip.fileId]?.name,
       filenameFormat: ranking.filenameFormat,
       defaultArtist: ranking.defaultArtist,
@@ -200,7 +202,9 @@ export default function useProjectState() {
 
   const handlePrepareCollaborativeClips = useCallback(() => {
     if (!meta.collaborativeRanking?.enabled) return;
-    const nextClips = clips.map((clip) => clip.collaborativeRating ? clip : prepareCollaborativeClip(clip));
+    const nextClips = clips.map((clip) => (
+      clip.collaborativeRating || clip.templatePhase === 'intro' ? clip : prepareCollaborativeClip(clip)
+    ));
     dispatchDocument({ type: 'template/applied', clips: nextClips, meta });
   }, [meta, clips, prepareCollaborativeClip, dispatchDocument]);
 
@@ -330,6 +334,7 @@ export default function useProjectState() {
       sourceStart: cut,
       sourceEnd: activeClip.sourceEnd,
       introEnd: activeClip.introEnd,
+      templatePhase: activeClip.templatePhase,
       videoLayout: activeClip.videoLayout,
       speed: activeClip.speed || 1,
       transform: { ...(activeClip.transform || DEFAULT_TRANSFORM) },
@@ -361,19 +366,25 @@ export default function useProjectState() {
     setSelectedTextId(null);
   }, []);
 
-  const handleApplyTemplate = useCallback((template) => {
+  const handleApplyTemplate = useCallback((template, options = {}) => {
     if (!template) return;
     if (clips.length === 0) return;
+    const requestedIntro = options.includeIntro !== false;
+    const hasIntroPhase = Boolean(template.clipSequence?.includes('intro'));
+    const useIntro = hasIntroPhase && requestedIntro && (!template.collaborativeRanking || clips.length > 1);
+    const mainCount = useIntro ? Math.max(1, clips.length - 1) : clips.length;
+
     const currentParticipants = meta?.collaborativeRanking?.participants || [];
     const participants = template.collaborativeRanking
       ? (currentParticipants.length >= 2 ? currentParticipants : makeDefaultParticipants())
       : currentParticipants;
+    const headingSource = clips.find((clip) => clip.collaborativeRating) || clips[0];
     const collaborativeRanking = template.collaborativeRanking
       ? {
           ...meta.collaborativeRanking,
           enabled: true,
           participants,
-          title: meta.collaborativeRanking?.title ?? getCollaborativeFields(clips[0]).heading?.text ?? 'TOP DE CANCIONES',
+          title: meta.collaborativeRanking?.title ?? getCollaborativeFields(headingSource).heading?.text ?? 'TOP DE CANCIONES',
           rankOrder: meta.collaborativeRanking?.rankOrder || 'descending',
           filenameFormat: meta.collaborativeRanking?.filenameFormat || 'artist-song',
         }
@@ -381,6 +392,10 @@ export default function useProjectState() {
         ? { ...meta.collaborativeRanking, enabled: false }
         : undefined;
     const nextClips = clips.map((clip, index) => applyClipTemplate(clip, template, index, participants, {
+      includeIntro: useIntro,
+      mainIndex: useIntro ? Math.max(0, index - 1) : index,
+      mainCount,
+      title: collaborativeRanking?.title,
       fileName: fileById[clip.fileId]?.name,
       filenameFormat: collaborativeRanking?.filenameFormat,
       defaultArtist: collaborativeRanking?.defaultArtist,
@@ -391,9 +406,19 @@ export default function useProjectState() {
       blurEnabled: template.blurEnabled,
       ...(collaborativeRanking ? { collaborativeRanking } : {}),
     };
-    dispatchDocument({ type: 'template/applied', clips: nextClips, meta: nextMeta }, 'apply-template');
+    const nextTransitions = template.defaultTransition && clips.length > 1
+      ? normalizeTransitions(transitions, clips.length).map((tr) => (
+          tr.type === 'none' ? { ...template.defaultTransition } : tr
+        ))
+      : undefined;
+    dispatchDocument({
+      type: 'template/applied',
+      clips: nextClips,
+      meta: nextMeta,
+      transitions: nextTransitions,
+    }, 'apply-template');
     setSelectedTextId(null);
-  }, [clips, meta, fileById, dispatchDocument]);
+  }, [clips, transitions, meta, fileById, dispatchDocument]);
 
   const handleUpdateCollaborativeTop = useCallback((patch, tag) => {
     dispatchDocument({ type: 'ranking/updated', patch }, tag);
@@ -420,6 +445,7 @@ export default function useProjectState() {
         sourceStart: c.sourceStart,
         sourceEnd: c.sourceEnd,
         introEnd: c.introEnd,
+        templatePhase: c.templatePhase,
         videoLayout: c.videoLayout,
         speed: c.speed || 1,
         transform: c.transform || { ...DEFAULT_TRANSFORM },
@@ -468,6 +494,7 @@ export default function useProjectState() {
         sourceStart: c.sourceStart,
         sourceEnd: c.sourceEnd,
         introEnd: c.introEnd,
+        templatePhase: c.templatePhase,
         videoLayout: c.videoLayout,
         speed: c.speed || 1,
         transform: c.transform || { ...DEFAULT_TRANSFORM },

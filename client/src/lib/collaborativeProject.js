@@ -3,7 +3,7 @@ import { clampRating } from './collaborativeRanking.js';
 export const COLLABORATIVE_FIELDS = ['heading', 'position', 'song', 'artist'];
 const LEGACY_Y = [105, 205, 1010, 1100];
 const PLACEHOLDERS = { song: 'TÍTULO DE LA CANCIÓN', artist: 'ARTISTA' };
-const STYLE_KEYS = ['x', 'y', 'size', 'font', 'color', 'align', 'bgEnabled', 'bgColor', 'bgPadding', 'bgRadius', 'bgOpacity', 'strokeEnabled', 'strokeColor', 'strokeWidth', 'rotation'];
+const STYLE_KEYS = ['x', 'y', 'size', 'font', 'color', 'align', 'animation', 'bgEnabled', 'bgColor', 'bgPadding', 'bgRadius', 'bgOpacity', 'strokeEnabled', 'strokeColor', 'strokeWidth', 'rotation'];
 
 export function bindCollaborativeFields(clip) {
   if (!clip.collaborativeRating || clip.texts?.some((text) => text.collaborativeField)) return clip;
@@ -78,7 +78,18 @@ export function syncCollaborativeDocument(document) {
   let index = 0;
   let changed = false;
   const clips = document.clips.map((original) => {
-    if (!original.collaborativeRating) return original;
+    if (!original.collaborativeRating) {
+      if (typeof ranking.title !== 'string') return original;
+      let introChanged = false;
+      const introTexts = (original.texts || []).map((text) => {
+        if (text.collaborativeField !== 'heading' || text.text === ranking.title) return text;
+        introChanged = true;
+        return { ...text, text: ranking.title };
+      });
+      if (!introChanged) return original;
+      changed = true;
+      return { ...original, texts: introTexts };
+    }
     const clip = bindCollaborativeFields(original);
     index += 1;
     let textChanged = false;

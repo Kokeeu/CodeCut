@@ -210,6 +210,7 @@ export default function ClipMedia({
           cursor: interactive ? 'move' : 'default',
           userSelect: 'none',
           whiteSpace: 'pre',
+          textAlign: text.align || 'left',
           outline: selected ? '1.5px dashed #1688ff' : 'none',
           outlineOffset: '4px',
           zIndex: selected ? 30 : 20,
@@ -220,7 +221,8 @@ export default function ClipMedia({
           ...animationProperties,
         };
         if (text.strokeEnabled && text.strokeWidth > 0) {
-          textStyle.WebkitTextStroke = `${(text.strokeWidth || 2) * displayScale}px ${text.strokeColor || '#000000'}`;
+          textStyle.WebkitTextStroke = `${(text.strokeWidth || 2) * 2 * displayScale}px ${text.strokeColor || '#000000'}`;
+          textStyle.paintOrder = 'stroke fill';
         } else {
           textStyle.textShadow = '0 2px 8px rgba(0,0,0,0.7)';
         }
