@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 const TOOLS = [
   {
     id: 'media',
@@ -33,7 +35,7 @@ const TOOLS = [
   },
 ];
 
-export default function ToolRail({ activeTool, panelOpen, onSelect }) {
+export default memo(function ToolRail({ activeTool, panelOpen, onSelect }) {
   return (
     <nav className="tool-rail h-full w-[60px] flex flex-col items-center py-3 border-r border-glass-border shrink-0" aria-label="Herramientas del editor">
       <div className="w-8 h-px bg-gradient-to-r from-transparent via-signal/60 to-transparent mb-3" />
@@ -69,4 +71,4 @@ export default function ToolRail({ activeTool, panelOpen, onSelect }) {
       </div>
     </nav>
   );
-}
+});

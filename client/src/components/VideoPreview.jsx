@@ -1,35 +1,51 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useThrottledCallback from '../hooks/useThrottledCallback.js';
+import { normalizeCrop } from '../lib/crop.js';
 import { getPreviewTransitionStyles } from '../lib/transitions.js';
-import { hasCrop } from '../lib/crop.js';
 import ClipMedia from './preview/ClipMedia.jsx';
-
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
 
 const EXPORT_W = 1080;
 const EXPORT_H = 1920;
 const OUTPUT_FPS = 30;
 const SNAP_THRESHOLD = 14;
 const VIDEO_SNAP_THRESHOLD = 18;
-
-const TRANSITION_LABELS = {
-  fade: 'Fundido',
-  fadeblack: 'A negro',
-  fadewhite: 'A blanco',
-  wipeleft: 'Barrido ←',
-  wiperight: 'Barrido →',
-  slideleft: 'Deslizar ←',
-  slideright: 'Deslizar →',
-  circleopen: 'Círculo ⊕',
-  circleclose: 'Círculo ⊖',
-};
+const EMPTY_TEXTS = [];
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+function paintBackgroundFrame(canvas, video, clip) {
+  if (!canvas || !video || video.readyState < 2) return;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const crop = normalizeCrop(clip?.crop);
+  const sx = (vw * crop.left) / 100;
+  const sy = (vh * crop.top) / 100;
+  const sw = Math.max(1, vw * (1 - (crop.left + crop.right) / 100));
+  const sh = Math.max(1, vh * (1 - (crop.top + crop.bottom) / 100));
+  const scale = Math.max(canvas.width / sw, canvas.height / sh);
+  const dw = sw * scale;
+  const dh = sh * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  try {
+    ctx.drawImage(video, sx, sy, sw, sh, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+  } catch (_) {
+    // The frame may not be decoded yet.
+  }
+}
+
+function clipAudioGain(audio, sourceOffset, clip) {
+  const speed = Number(clip?.speed) || 1;
+  const outputDuration = Math.max(0, ((Number(clip?.sourceEnd) || 0) - (Number(clip?.sourceStart) || 0)) / speed);
+  const outputTime = Math.max(0, Number(sourceOffset) || 0) / speed;
+  const fadeIn = Math.min(Math.max(0, Number(audio?.fadeIn) || 0), outputDuration / 2);
+  const fadeOut = Math.min(Math.max(0, Number(audio?.fadeOut) || 0), outputDuration / 2);
+  let gain = 1;
+  if (fadeIn > 0) gain *= clamp(outputTime / fadeIn, 0, 1);
+  if (fadeOut > 0) gain *= clamp((outputDuration - outputTime) / fadeOut, 0, 1);
+  return gain;
+}
 
 const CORNERS = ['nw', 'ne', 'sw', 'se'];
 const CORNER_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
@@ -58,7 +74,7 @@ const VideoPreview = forwardRef(function VideoPreview(
   ref
 ) {
   const videoRef = useRef(null);
-  const bgVideoRef = useRef(null);
+  const bgCanvasRef = useRef(null);
   const cardRef = useRef(null);
   const containerRef = useRef(null);
   const dragRef = useRef(null);
@@ -70,11 +86,12 @@ const VideoPreview = forwardRef(function VideoPreview(
   const seekTargetRef = useRef(null);
   const pipVideoRef = useRef(null);
   const inVideoRef = useRef(null);
-  const inBgRef = useRef(null);
+  const inBgCanvasRef = useRef(null);
   const inPipRef = useRef(null);
   const inlineInputRef = useRef(null);
   const offsetRef = useRef(currentOffset);
   const clipIdRef = useRef(clip?.id);
+  const lastBgPaintRef = useRef(0);
   offsetRef.current = currentOffset;
   isPlayingRef.current = isPlaying;
   clipIdRef.current = clip?.id;
@@ -112,12 +129,12 @@ const VideoPreview = forwardRef(function VideoPreview(
   }, [editingTextId]);
 
   const t = clip?.transform || { x: 0, y: 0, scale: 1 };
-  const texts = clip?.texts || [];
+  const texts = clip?.texts || EMPTY_TEXTS;
   const editingText = editingTextId ? texts.find((item) => item.id === editingTextId) || null : null;
 
   const throttledTimeUpdate = useThrottledCallback((offset, clipId) => {
     if (clipId !== clipIdRef.current) return;
-    onTimeUpdate?.(offset);
+    onTimeUpdate?.(offset, clipId);
   }, 33);
 
   useEffect(() => {
@@ -127,40 +144,36 @@ const VideoPreview = forwardRef(function VideoPreview(
   useImperativeHandle(ref, () => ({
     seekTo: (offsetWithinClip) => {
       const v = videoRef.current;
-      const bg = bgVideoRef.current;
       const tt = clip ? clip.sourceStart + Math.max(0, offsetWithinClip) : 0;
       seekTargetRef.current = tt;
       if (v) v.currentTime = tt;
-      if (bg) bg.currentTime = tt;
       if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, offsetWithinClip);
+      lastBgPaintRef.current = 0;
     },
     stepFrame: (direction) => {
       const v = videoRef.current;
-      const bg = bgVideoRef.current;
       if (!v || !clip) return;
       const frameDuration = 1 / OUTPUT_FPS;
       const newTime = Math.max(clip.sourceStart, Math.min(clip.sourceEnd - 0.01, v.currentTime + direction * frameDuration));
       seekTargetRef.current = newTime;
       v.currentTime = newTime;
-      if (bg) bg.currentTime = newTime;
       if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, newTime - clip.sourceStart);
-      onTimeUpdate?.(Math.max(0, newTime - clip.sourceStart));
+      onTimeUpdate?.(Math.max(0, newTime - clip.sourceStart), clip.id);
+      lastBgPaintRef.current = 0;
     },
     startRewind: (speedMultiplier = 1) => {
       if (rewindRef.current) clearInterval(rewindRef.current);
       const v = videoRef.current;
-      const bg = bgVideoRef.current;
       if (!v || !clip) return;
       v.pause();
-      if (bg) bg.pause();
       const frameDuration = 1 / OUTPUT_FPS;
       const step = frameDuration * 4 * speedMultiplier;
       rewindRef.current = setInterval(() => {
         if (!v) return;
         const newTime = Math.max(clip.sourceStart, v.currentTime - step);
         v.currentTime = newTime;
-        if (bg) bg.currentTime = newTime;
-        onTimeUpdate?.(Math.max(0, newTime - clip.sourceStart));
+        onTimeUpdate?.(Math.max(0, newTime - clip.sourceStart), clip.id);
+        lastBgPaintRef.current = 0;
         if (newTime <= clip.sourceStart + 0.01) {
           clearInterval(rewindRef.current);
           rewindRef.current = null;
@@ -175,11 +188,9 @@ const VideoPreview = forwardRef(function VideoPreview(
     },
     setPlaybackSpeed: (rate) => {
       const v = videoRef.current;
-      const bg = bgVideoRef.current;
       if (!v) return;
       const safeRate = Math.max(0.0625, Math.min(16, rate));
       v.playbackRate = safeRate;
-      if (bg) bg.playbackRate = safeRate;
       if (pipVideoRef.current) pipVideoRef.current.playbackRate = safeRate;
     },
   }), [clip, onTimeUpdate]);
@@ -188,62 +199,74 @@ const VideoPreview = forwardRef(function VideoPreview(
     endedRef.current = false;
     isEndingRef.current = false;
     const v = videoRef.current;
-    const bg = bgVideoRef.current;
     if (!v || !clip) return undefined;
     if (rewindRef.current) {
       clearInterval(rewindRef.current);
       rewindRef.current = null;
     }
+    const paint = () => paintBackgroundFrame(bgCanvasRef.current, v, clip);
     const playIfNeeded = () => {
       if (!isPlayingRef.current) return;
       v.play().catch(() => {
         if (isPlayingRef.current) v.play().catch(() => {});
       });
-      if (bg) bg.play().catch(() => {});
       pipVideoRef.current?.play?.().catch(() => {});
     };
     const applySeek = () => {
       const tt = clip.sourceStart + Math.max(0, offsetRef.current || 0);
       seekTargetRef.current = tt;
       v.currentTime = tt;
-      if (bg) bg.currentTime = tt;
       if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, offsetRef.current || 0);
+      paint();
       playIfNeeded();
     };
+    v.addEventListener('loadeddata', paint);
+    v.addEventListener('seeked', paint);
     if (v.readyState >= 1) {
       applySeek();
-      return undefined;
+      return () => {
+        v.removeEventListener('loadeddata', paint);
+        v.removeEventListener('seeked', paint);
+      };
     }
     v.addEventListener('loadedmetadata', applySeek, { once: true });
-    return () => v.removeEventListener('loadedmetadata', applySeek);
+    return () => {
+      v.removeEventListener('loadedmetadata', applySeek);
+      v.removeEventListener('loadeddata', paint);
+      v.removeEventListener('seeked', paint);
+    };
   }, [clip?.id, clip?.sourceStart]);
 
   useEffect(() => {
     const v = videoRef.current;
-    const bg = bgVideoRef.current;
+    if (!v || !clip) return;
+    paintBackgroundFrame(bgCanvasRef.current, v, clip);
+  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled]);
+
+  useEffect(() => {
+    const v = videoRef.current;
     if (!v || !clip) return;
     const rate = clip.speed || 1;
     const safeRate = Math.max(0.0625, Math.min(16, rate));
     if (v.playbackRate !== safeRate) v.playbackRate = safeRate;
-    if (bg && bg.playbackRate !== safeRate) bg.playbackRate = safeRate;
     if (pipVideoRef.current && pipVideoRef.current.playbackRate !== safeRate) {
       pipVideoRef.current.playbackRate = safeRate;
     }
   }, [clip?.speed, clip?.id]);
 
-  const transStyles = incoming
-    ? getPreviewTransitionStyles(incoming.type, incoming.progress)
-    : null;
-
+  const transStyles = useMemo(
+    () => (incoming ? getPreviewTransitionStyles(incoming.type, incoming.progress) : null),
+    [incoming]
+  );
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !clip) return;
     const audio = clip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioOut : 1;
     v.muted = audio.mute || false;
-    const volume = Math.max(0, Math.min(1, (audio.volume || 1) * gain));
+    const volume = Math.max(0, Math.min(1, (audio.volume ?? 1) * clipAudioGain(audio, currentOffset, clip) * gain));
     v.volume = audio.mute ? 0 : volume;
-  }, [clip?.audio?.volume, clip?.audio?.mute, transStyles, clip]);
+  }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles]);
 
   useEffect(() => {
     if (!nextClipFileUrl || nextClipFileUrl === fileUrl) return undefined;
@@ -265,7 +288,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       isEndingRef.current = true;
       throttledTimeUpdate.cancel?.();
       try { v.pause(); } catch (_) { /* ignore */ }
-      onClipEnded?.();
+      onClipEnded?.(clip.id);
     };
     const onTime = () => {
       if (endedRef.current) return;
@@ -274,9 +297,10 @@ const VideoPreview = forwardRef(function VideoPreview(
         if (diff > 0.05) return;
         seekTargetRef.current = null;
       }
-      const bg = bgVideoRef.current;
-      if (bg && bg.readyState >= 2 && Math.abs(bg.currentTime - v.currentTime) > 0.16) {
-        bg.currentTime = v.currentTime;
+      const now = performance.now();
+      if (now - lastBgPaintRef.current > 33) {
+        lastBgPaintRef.current = now;
+        paintBackgroundFrame(bgCanvasRef.current, v, clip);
       }
       const offset = v.currentTime - clip.sourceStart;
       if (offset >= 0) throttledTimeUpdate(offset, clip.id);
@@ -304,14 +328,12 @@ const VideoPreview = forwardRef(function VideoPreview(
 
   useEffect(() => {
     const v = videoRef.current;
-    const bg = bgVideoRef.current;
     if (!v || !clip) return;
     if (isPlaying && v.paused) {
       const seeking = seekTargetRef.current !== null
         && Math.abs(v.currentTime - seekTargetRef.current) > 0.05;
       if (seeking) {
         v.play().catch(() => {});
-        if (bg) bg.play().catch(() => {});
         pipVideoRef.current?.play?.().catch(() => {});
       } else if (v.currentTime >= clip.sourceEnd - (1 / OUTPUT_FPS)) {
         if (!endedRef.current) {
@@ -321,24 +343,19 @@ const VideoPreview = forwardRef(function VideoPreview(
         }
       } else {
         v.play().catch(() => {});
-        if (bg) bg.play().catch(() => {});
         pipVideoRef.current?.play?.().catch(() => {});
       }
     } else if (!isPlaying && !v.paused) {
       v.pause();
-      if (bg) bg.pause();
       pipVideoRef.current?.pause?.();
     }
     const iv = inVideoRef.current;
-    const ib = inBgRef.current;
     if (incoming && iv) {
       if (isPlaying) {
         iv.play().catch(() => {});
-        ib?.play?.().catch(() => {});
         inPipRef.current?.play?.().catch(() => {});
       } else {
         iv.pause();
-        ib?.pause?.();
         inPipRef.current?.pause?.();
       }
     }
@@ -346,7 +363,6 @@ const VideoPreview = forwardRef(function VideoPreview(
 
   useEffect(() => {
     const iv = inVideoRef.current;
-    const ib = inBgRef.current;
     if (!incoming?.clip || !iv) return undefined;
     const inClip = incoming.clip;
     const tt = inClip.sourceStart + Math.max(0, incoming.sourceOffset || 0);
@@ -354,31 +370,39 @@ const VideoPreview = forwardRef(function VideoPreview(
     const audio = inClip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioIn : 1;
     const syncTolerance = isPlayingRef.current ? 0.12 : 0.03;
+    const paint = () => paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
 
     const syncIncoming = () => {
       if (Math.abs(iv.currentTime - tt) > syncTolerance) {
         iv.currentTime = tt;
-        if (ib) ib.currentTime = tt;
         if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
       }
       iv.playbackRate = rate;
-      if (ib) ib.playbackRate = rate;
       if (inPipRef.current) inPipRef.current.playbackRate = rate;
       iv.muted = audio.mute || false;
-      iv.volume = audio.mute ? 0 : Math.max(0, Math.min(1, (audio.volume || 1) * gain));
+      iv.volume = audio.mute ? 0 : Math.max(0, Math.min(1, (audio.volume ?? 1) * clipAudioGain(audio, incoming.sourceOffset, inClip) * gain));
+      paint();
       if (isPlayingRef.current && iv.paused) {
         iv.play().catch(() => {});
-        ib?.play?.().catch(() => {});
         inPipRef.current?.play?.().catch(() => {});
       }
     };
 
+    iv.addEventListener('loadeddata', paint);
+    iv.addEventListener('seeked', paint);
     if (iv.readyState >= 1) {
       syncIncoming();
-      return undefined;
+      return () => {
+        iv.removeEventListener('loadeddata', paint);
+        iv.removeEventListener('seeked', paint);
+      };
     }
     iv.addEventListener('loadedmetadata', syncIncoming, { once: true });
-    return () => iv.removeEventListener('loadedmetadata', syncIncoming);
+    return () => {
+      iv.removeEventListener('loadedmetadata', syncIncoming);
+      iv.removeEventListener('loadeddata', paint);
+      iv.removeEventListener('seeked', paint);
+    };
   }, [incoming, transStyles]);
 
   useEffect(() => {
@@ -426,7 +450,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       }
       return next;
     });
-  }, [selectedTextId, currentOffset, texts, cardH]);
+  }, [selectedTextId, texts, cardH, clip?.id]);
 
   const startVideoDrag = (e) => {
     if (e.target.closest('[data-inline-editor]')) return;
@@ -534,14 +558,6 @@ const VideoPreview = forwardRef(function VideoPreview(
     setSnapGuides(null);
   };
 
-  const clipSourceDur = clip ? Math.max(0, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0)) : 0;
-  const clipSpeed = clip?.speed || 1;
-  const displayCurSec = Math.max(0, (Number(currentOffset) || 0) / clipSpeed);
-  const displayDurSec = clipSourceDur / clipSpeed;
-  const isIntroClip = clip?.templatePhase === 'intro' || clip?.videoLayout === 'cover';
-  const isCropped = hasCrop(clip?.crop);
-  const isMuted = Boolean(clip?.audio?.mute);
-
   return (
     <div ref={containerRef} className="flex items-center justify-center w-full h-full p-4">
       <div
@@ -570,7 +586,7 @@ const VideoPreview = forwardRef(function VideoPreview(
                   clip={clip}
                   fileUrl={fileUrl}
                   videoRef={videoRef}
-                  bgRef={bgVideoRef}
+                  bgCanvasRef={bgCanvasRef}
                   pipRef={pipVideoRef}
                   meta={meta}
                   displayScale={DISPLAY_SCALE}
@@ -601,7 +617,7 @@ const VideoPreview = forwardRef(function VideoPreview(
                   clip={incoming.clip}
                   fileUrl={incoming.fileUrl}
                   videoRef={inVideoRef}
-                  bgRef={inBgRef}
+                  bgCanvasRef={inBgCanvasRef}
                   pipRef={inPipRef}
                   meta={meta}
                   displayScale={DISPLAY_SCALE}
@@ -771,42 +787,6 @@ const VideoPreview = forwardRef(function VideoPreview(
               <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: 'rgba(34,211,238,0.2)' }} />
             </div>
           </>
-        )}
-
-        {/* HUD discreto superior */}
-        {clip && (
-          <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5 pointer-events-none z-[52]">
-            <div className="flex items-center gap-1 min-w-0">
-              <span className="text-[10px] font-mono text-neutral-100 bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded-md border border-white/10">
-                {formatTime(displayCurSec)} / {formatTime(displayDurSec)}
-              </span>
-              {isIntroClip && (
-                <span className="text-[9px] font-mono font-bold text-signal bg-black/65 backdrop-blur-sm px-1.5 py-0.5 rounded-md border border-signal/35">
-                  INTRO
-                </span>
-              )}
-              {isCropped && (
-                <span className="text-[9px] font-mono text-emerald-300 bg-black/65 backdrop-blur-sm px-1.5 py-0.5 rounded-md border border-emerald-400/35">
-                  Recorte
-                </span>
-              )}
-              {isMuted && (
-                <span className="text-[9px] font-mono text-red-300 bg-black/65 backdrop-blur-sm px-1.5 py-0.5 rounded-md border border-red-400/35">
-                  Silencio
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {incoming && (
-                <span className="text-[9px] font-semibold text-white bg-accent/85 backdrop-blur-sm px-1.5 py-0.5 rounded-md border border-signal/50">
-                  {TRANSITION_LABELS[incoming.type] || incoming.type}
-                </span>
-              )}
-              <span className="px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-sm text-[9px] font-mono font-semibold text-neutral-300 border border-white/10">
-                9:16
-              </span>
-            </div>
-          </div>
         )}
       </div>
     </div>

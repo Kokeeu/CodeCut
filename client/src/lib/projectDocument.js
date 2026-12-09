@@ -3,6 +3,16 @@ import { sanitizeTransition } from './transitions.js';
 import { normalizeCrop } from './crop.js';
 import { applyThemeToDocument } from './templateThemes.js';
 import { getCollaborativeFields, syncCollaborativeDocument, updateCollaborativeDocument } from './collaborativeProject.js';
+import { resequenceTemplateClips } from './clipTemplates.js';
+
+const RESEQUENCE_ACTIONS = new Set([
+  'clip/first-added',
+  'clip/added',
+  'clip/deleted',
+  'clip/duplicated',
+  'clips/reordered',
+  'clip/split',
+]);
 
 function alignTextsToTrim(texts, oldDuration, newDuration) {
   if (!Array.isArray(texts) || texts.length === 0) return texts;
@@ -46,6 +56,10 @@ function updateClip(clips, clipId, update) {
 
 export function reduceProjectDocument(document, action) {
   let next = reduceDocumentAction(document, action);
+  if (RESEQUENCE_ACTIONS.has(action.type) && next.clips !== document.clips) {
+    const resequenced = resequenceTemplateClips(next.clips);
+    if (resequenced !== next.clips) next = { ...next, clips: resequenced };
+  }
   if (action.type === 'text/updated' && typeof action.patch.text === 'string' && next.meta?.collaborativeRanking?.enabled) {
     const clip = document.clips.find((item) => item.id === action.clipId);
     const fields = clip ? getCollaborativeFields(clip) : {};
@@ -188,17 +202,45 @@ function reduceDocumentAction(document, action) {
     case 'text/updated':
       return {
         ...document,
-        clips: document.clips.map((clip) => (
-          clip.id === action.clipId
-            ? {
-                ...clip,
-                texts: (clip.texts || []).map((text) => (
-                  text.id === action.textId ? { ...text, ...action.patch } : text
-                )),
-              }
-            : clip
-        )),
+        clips: document.clips.map((clip) => {
+          if (clip.id !== action.clipId) return clip;
+          return {
+            ...clip,
+            texts: (clip.texts || []).map((text) => {
+              if (text.id !== action.textId) return text;
+              if (typeof action.patch.text !== 'string') return { ...text, ...action.patch };
+              const { autoRank: _autoRank, autoLabel: _autoLabel, ...rest } = text;
+              return { ...rest, ...action.patch };
+            }),
+          };
+        }),
       };
+
+    case 'texts/reordered': {
+      const order = new Map((action.textIds || []).map((id, index) => [id, index]));
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== action.clipId) return clip;
+          const texts = [...(clip.texts || [])]
+            .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+          return { ...clip, texts };
+        }),
+      };
+    }
+
+    case 'texts/style-applied': {
+      if (!action.dataKey || !action.style) return document;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => ({
+          ...clip,
+          texts: (clip.texts || []).map((text) => (
+            text.dataKey === action.dataKey ? { ...text, ...action.style } : text
+          )),
+        })),
+      };
+    }
 
     case 'text/deleted':
       return {

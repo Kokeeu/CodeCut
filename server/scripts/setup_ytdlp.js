@@ -1,8 +1,11 @@
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
+
+const execFileAsync = promisify(execFile);
 
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download';
 const BIN_DIR = path.join(__dirname, '..', 'bin');
@@ -79,10 +82,13 @@ function verifyChecksum(filePath, expected) {
   return true;
 }
 
-function readInstalledVersion(filePath) {
-  const result = spawnSync(filePath, ['--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
-  if (result.error || result.status !== 0) return null;
-  return String(result.stdout || '').trim() || null;
+async function readInstalledVersion(filePath) {
+  try {
+    const { stdout } = await execFileAsync(filePath, ['--version'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+    return String(stdout || '').trim() || null;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function install({ force = false } = {}) {
@@ -100,7 +106,7 @@ async function install({ force = false } = {}) {
   if (!force && fs.existsSync(targetPath) && fs.existsSync(MARKER_PATH)) {
     try {
       const marker = JSON.parse(fs.readFileSync(MARKER_PATH, 'utf8'));
-      const installedVersion = readInstalledVersion(targetPath);
+      const installedVersion = await readInstalledVersion(targetPath);
       if (installedVersion && marker.version !== installedVersion) {
         fs.writeFileSync(MARKER_PATH, JSON.stringify({ ...marker, version: installedVersion }, null, 2));
       }
@@ -127,7 +133,7 @@ async function install({ force = false } = {}) {
   if (process.platform !== 'win32') fs.chmodSync(targetPath, 0o755);
 
   const versionMatch = binary.finalUrl.match(/\/releases\/download\/([^/]+)\//);
-  const installedVersion = readInstalledVersion(targetPath);
+  const installedVersion = await readInstalledVersion(targetPath);
   fs.writeFileSync(MARKER_PATH, JSON.stringify({
     asset,
     channel: 'nightly',

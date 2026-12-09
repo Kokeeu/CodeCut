@@ -6,6 +6,7 @@ const { normalizeCrop, hasCrop, buildFfmpegCropFilter } = require('./crop.js');
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const OUTPUT_W = 1080;
 const OUTPUT_H = 1920;
@@ -77,7 +78,8 @@ const FONT_PICKER_OPTIONS = [
 ];
 
 const INPUT_READ_PAD_SEC = 0.5;
-const MULTI_CLIP_DECODER_THREADS = 2;
+const CPU_COUNT = Math.max(1, os.cpus()?.length || 1);
+const MULTI_CLIP_DECODER_THREADS = Math.max(2, Math.min(4, Math.floor(CPU_COUNT / 4)));
 const UNLINK_RETRY_DELAYS_MS = [250, 1000, 2500];
 
 function safeUnlink(file) {
@@ -204,10 +206,11 @@ function resolveClipTextWindow(clip, t) {
   return { startOff, endOff, totalDur: Math.max(0, endOff - startOff) };
 }
 
-function writeTextFiles(clips, runId) {
+function writeTextFiles(clips, runId, textOverlayInputIndexByKey = {}) {
   const map = {};
   clips.forEach((clip, ci) => {
     (clip.texts || []).forEach((t, ti) => {
+      if (Number.isInteger(textOverlayInputIndexByKey[`${ci}:${ti}`])) return;
       const content = t && t.text != null ? String(t.text) : '';
       if (!content.trim()) return;
 
@@ -283,7 +286,85 @@ function cleanupTextFiles(map) {
   Object.values(map).forEach((p) => { if (p) safeUnlink(p); });
 }
 
-function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFactor) {
+function appendBadgeOverlayFilter(filters, prevLabel, overlayIdx, t, ci, ti, {
+  tx,
+  ty,
+  align,
+  enableStart,
+  enableEnd,
+  scaleFactor,
+  outputFps,
+}) {
+  const defaultAnchorX = align === 'center' ? 0.5 : align === 'right' ? 1 : 0;
+  const anchorX = Number.isFinite(Number(t.overlayAnchorX))
+    ? Math.max(0, Math.min(1, Number(t.overlayAnchorX)))
+    : defaultAnchorX;
+  const anchorY = Number.isFinite(Number(t.overlayAnchorY))
+    ? Math.max(0, Math.min(1, Number(t.overlayAnchorY)))
+    : 0;
+  const baseXExpr = anchorX === 0 ? String(tx) : `${tx}-overlay_w*${anchorX}`;
+  const baseYExpr = anchorY === 0 ? String(ty) : `${ty}-overlay_h*${anchorY}`;
+  const animType = t.animation && t.animation.type;
+  const animDur = Math.max(0.05, Number(t.animation && t.animation.duration) || 0.5);
+  const animDurStr = animDur.toFixed(3);
+  const ovLabel = `tb${ci}_${ti}`;
+  const outLabel = `vt${ci}_${ti}`;
+  const enableExpr = `between(t,${enableStart},${enableEnd})`;
+
+  if (animType === 'fade-in') {
+    filters.push(
+      `[${overlayIdx}:v]loop=loop=-1:size=1:start=0,fps=${outputFps},setpts=PTS-STARTPTS,format=rgba,fade=t=in:st=${enableStart}:d=${animDurStr}:alpha=1[${ovLabel}]`
+    );
+    filters.push(
+      `[${prevLabel}][${ovLabel}]overlay=x='${baseXExpr}':y='${baseYExpr}':format=auto:shortest=1:enable='${enableExpr}'[${outLabel}]`
+    );
+    return outLabel;
+  }
+
+  if (animType === 'scale-in' || animType === 'bounce') {
+    const p1 = (animDur * 0.6).toFixed(3);
+    const p2 = (animDur * 0.8).toFixed(3);
+    const p2Span = (animDur * 0.2).toFixed(3);
+    const scaleExpr = animType === 'bounce'
+      ? `if(lt(t-${enableStart},${p1}),max(0.05,((t-${enableStart})/${p1})*1.2),if(lt(t-${enableStart},${p2}),1.2-((t-${enableStart}-${p1})/${p2Span})*0.2,1))`
+      : `max(0.05,min(1,(t-${enableStart})/${animDurStr}))`;
+    filters.push(
+      `[${overlayIdx}:v]loop=loop=-1:size=1:start=0,fps=${outputFps},setpts=PTS-STARTPTS,format=rgba,scale=w='max(2,round(iw*${scaleExpr}))':h='max(2,round(ih*${scaleExpr}))':eval=frame:flags=lanczos[${ovLabel}]`
+    );
+    filters.push(
+      `[${prevLabel}][${ovLabel}]overlay=x='${baseXExpr}':y='${baseYExpr}':format=auto:shortest=1:enable='${enableExpr}'[${outLabel}]`
+    );
+    return outLabel;
+  }
+
+  if (animType === 'slide-up') {
+    const dist = Math.round(80 * scaleFactor);
+    const yExpr = `${baseYExpr}+${dist}*(1-min(1,max(0,(t-${enableStart})/${animDurStr})))`;
+    filters.push(`[${overlayIdx}:v]format=rgba[${ovLabel}]`);
+    filters.push(
+      `[${prevLabel}][${ovLabel}]overlay=x='${baseXExpr}':y='${yExpr}':format=auto:eof_action=repeat:enable='${enableExpr}'[${outLabel}]`
+    );
+    return outLabel;
+  }
+
+  if (animType === 'slide-left') {
+    const dist = Math.round(120 * scaleFactor);
+    const xExpr = `${baseXExpr}+${dist}*(1-min(1,max(0,(t-${enableStart})/${animDurStr})))`;
+    filters.push(`[${overlayIdx}:v]format=rgba[${ovLabel}]`);
+    filters.push(
+      `[${prevLabel}][${ovLabel}]overlay=x='${xExpr}':y='${baseYExpr}':format=auto:eof_action=repeat:enable='${enableExpr}'[${outLabel}]`
+    );
+    return outLabel;
+  }
+
+  filters.push(`[${overlayIdx}:v]format=rgba[${ovLabel}]`);
+  filters.push(
+    `[${prevLabel}][${ovLabel}]overlay=x='${baseXExpr}':y='${baseYExpr}':format=auto:eof_action=repeat:enable='${enableExpr}'[${outLabel}]`
+  );
+  return outLabel;
+}
+
+function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFactor, textOverlayInputIndexByKey = {}, outputFps = 30) {
   let prevLabel = startLabel;
   let ti = 0;
 
@@ -298,10 +379,28 @@ function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFa
     const enableEnd = endOff.toFixed(3);
     const size = Math.max(8, Math.min(400, Number(t.size) || 60)) * scaleFactor;
     const tx = Math.round((Number(t.x) || 0) * scaleFactor);
-    const ty = Math.round((Number(t.y) || 0) * scaleFactor);
+    const rawTy = Math.round((Number(t.y) || 0) * scaleFactor);
+    const align = t.align || 'left';
+
+    const badgeOverlayIdx = textOverlayInputIndexByKey && textOverlayInputIndexByKey[`${ci}:${ti}`];
+    if (Number.isInteger(badgeOverlayIdx)) {
+      prevLabel = appendBadgeOverlayFilter(filters, prevLabel, badgeOverlayIdx, t, ci, ti, {
+        tx,
+        ty: rawTy,
+        align,
+        enableStart,
+        enableEnd,
+        scaleFactor,
+        outputFps,
+      });
+      ti++;
+      return;
+    }
+
+    const bgPaddingScaled = t.bgEnabled ? Math.round(Math.max(0, Number(t.bgPadding ?? 12)) * scaleFactor) : 0;
+    const ty = t.bgEnabled ? rawTy + bgPaddingScaled : rawTy;
     const fcolor = colorToHex(t.color);
     const ffile = escapeFilterPathQuoted(resolveFont(t.font));
-    const align = t.align || 'left';
 
     let xExpr = getDrawtextX(align, tx);
     let yExpr = String(ty);
@@ -327,15 +426,14 @@ function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFa
     const appendDrawtextStyle = (opts, { includeBox = true } = {}) => {
       if (t.strokeEnabled && t.strokeWidth > 0) {
         opts += `:borderw=${Math.round((Number(t.strokeWidth) || 2) * scaleFactor)}:bordercolor=${colorToHex(t.strokeColor)}`;
-      } else {
+      } else if (!t.bgEnabled) {
         opts += `:shadowcolor=black@0.75:shadowx=${Math.round(3 * scaleFactor)}:shadowy=${Math.round(3 * scaleFactor)}`;
       }
       if (includeBox && t.bgEnabled) {
-        const bgPadding = Math.round((Number(t.bgPadding) || 12) * scaleFactor);
         const bgOpacity = Number(t.bgOpacity ?? 0.7);
         const bgColorHex = colorToHex(t.bgColor).replace('0x', '');
         const bgAlpha = Math.round(bgOpacity * 255).toString(16).padStart(2, '0');
-        opts += `:box=1:boxborderw=${bgPadding}:boxcolor=0x${bgColorHex}${bgAlpha}`;
+        opts += `:y_align=font:box=1:boxborderw=${bgPaddingScaled}:boxcolor=0x${bgColorHex}${bgAlpha}`;
       }
       return opts;
     };
@@ -419,7 +517,7 @@ function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFa
   return prevLabel;
 }
 
-function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pipInputIndexByClip, ratingOverlayInputIndexByClip, inputSeekOffsets = []) {
+function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pipInputIndexByClip, ratingOverlayInputIndexByClip, inputSeekOffsets = [], textOverlayInputIndexByKey = {}) {
   const filters = [];
   const outV = 'vout';
   const outA = 'aout';
@@ -471,8 +569,9 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     if (audio.mute) {
       audioFilter += `,volume=0`;
     } else {
-      if (audio.volume !== 1) {
-        const safeVolume = Math.max(0, Math.min(1, audio.volume));
+      const rawVolume = Number(audio.volume);
+      const safeVolume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 1;
+      if (safeVolume !== 1) {
         audioFilter += `,volume=${safeVolume}`;
       }
       if (audio.fadeIn > 0) {
@@ -489,37 +588,50 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     filters.push(audioFilter);
 
     const tr = normalizeTransform(c.transform);
-    const introDuration = c.videoLayout === 'cover' ? clipDur : Number.isFinite(c.introEnd)
-      ? Math.max(0, Math.min(clipDur, (c.introEnd - Number(c.sourceStart)) / speed))
-      : 0;
-    if (introDuration > 0) {
-      filters.push(`[s${i}raw]split=2[s${i}card][s${i}intro]`);
-      filters.push(`[s${i}intro]scale=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUTPUT_W_DYN}:${OUTPUT_H_DYN},setsar=1[intro${i}]`);
-    }
-    const cardInput = introDuration > 0 ? `s${i}card` : `s${i}raw`;
-    const mainW = Math.max(2, Math.round(MAIN_MAX_W * tr.scale));
-    const xExpr = `(W-w)/2${fmtSigned(tr.x * scaleFactor)}`;
-    const yExpr = cropActive
-      ? `${MAIN_Y_DYN}+max(0,(${MAIN_SLOT_H_DYN}-h)/2)${fmtSigned(tr.y * scaleFactor)}`
-      : `${MAIN_Y_DYN}${fmtSigned(tr.y * scaleFactor)}`;
-    if (blurEnabled) {
-      filters.push(`[${cardInput}]split=2[m${i}][bgr${i}]`);
-      filters.push(`[m${i}]scale=${mainW}:-2:flags=lanczos,setsar=1[m${i}f]`);
-      const bgBlur = blurSigma > 0 ? `,gblur=sigma=${blurSigma}` : '';
+    const isCover = c.videoLayout === 'cover';
+    const introDuration = isCover
+      ? clipDur
+      : Number.isFinite(c.introEnd)
+        ? Math.max(0, Math.min(clipDur, (c.introEnd - Number(c.sourceStart)) / speed))
+        : 0;
+
+    if (isCover) {
       filters.push(
-        `[bgr${i}]scale=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}${bgBlur},eq=brightness=${BG_BRIGHTNESS}:saturation=${BG_SATURATION}[bg${i}]`
+        `[s${i}raw]scale=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUTPUT_W_DYN}:${OUTPUT_H_DYN},setsar=1[c${i}pre]`
       );
     } else {
-      filters.push(`[${cardInput}]scale=${mainW}:-2:flags=lanczos,setsar=1[m${i}f]`);
-      filters.push(
-        `color=c=black:s=${OUTPUT_W_DYN}x${OUTPUT_H_DYN}:r=${outputFps}:d=${clipDur.toFixed(3)}[bg${i}]`
-      );
-    }
-    const cardOutput = introDuration > 0 ? `c${i}card` : `c${i}pre`;
-    const yOverlayOpt = cropActive ? `'${yExpr}'` : yExpr;
-    filters.push(`[bg${i}][m${i}f]overlay=x=${xExpr}:y=${yOverlayOpt},setsar=1[${cardOutput}]`);
-    if (introDuration > 0) {
-      filters.push(`[c${i}card][intro${i}]overlay=x=0:y=0:enable='lt(t,${introDuration.toFixed(3)})',setsar=1[c${i}pre]`);
+      if (introDuration > 0) {
+        filters.push(`[s${i}raw]split=2[s${i}card][s${i}intro]`);
+        filters.push(`[s${i}intro]scale=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUTPUT_W_DYN}:${OUTPUT_H_DYN},setsar=1[intro${i}]`);
+      }
+      const cardInput = introDuration > 0 ? `s${i}card` : `s${i}raw`;
+      const mainW = Math.max(2, Math.round(MAIN_MAX_W * tr.scale));
+      const xExpr = `(W-w)/2${fmtSigned(tr.x * scaleFactor)}`;
+      const yExpr = cropActive
+        ? `${MAIN_Y_DYN}+max(0,(${MAIN_SLOT_H_DYN}-h)/2)${fmtSigned(tr.y * scaleFactor)}`
+        : `${MAIN_Y_DYN}${fmtSigned(tr.y * scaleFactor)}`;
+      if (blurEnabled) {
+        filters.push(`[${cardInput}]split=2[m${i}][bgr${i}]`);
+        filters.push(`[m${i}]scale=${mainW}:-2:flags=lanczos,setsar=1[m${i}f]`);
+        const bgW = Math.max(2, Math.round(OUTPUT_W_DYN / 4));
+        const bgH = Math.max(2, Math.round(OUTPUT_H_DYN / 4));
+        const bgSigma = blurSigma > 0 ? blurSigma * (bgW / OUTPUT_W) : 0;
+        const bgBlur = bgSigma > 0 ? `,gblur=sigma=${bgSigma.toFixed(2)}` : '';
+        filters.push(
+          `[bgr${i}]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase:flags=bilinear,crop=${bgW}:${bgH}${bgBlur},eq=brightness=${BG_BRIGHTNESS}:saturation=${BG_SATURATION},scale=${OUTPUT_W_DYN}:${OUTPUT_H_DYN}:flags=bilinear[bg${i}]`
+        );
+      } else {
+        filters.push(`[${cardInput}]scale=${mainW}:-2:flags=lanczos,setsar=1[m${i}f]`);
+        filters.push(
+          `color=c=black:s=${OUTPUT_W_DYN}x${OUTPUT_H_DYN}:r=${outputFps}:d=${clipDur.toFixed(3)}[bg${i}]`
+        );
+      }
+      const cardOutput = introDuration > 0 ? `c${i}card` : `c${i}pre`;
+      const yOverlayOpt = cropActive ? `'${yExpr}'` : yExpr;
+      filters.push(`[bg${i}][m${i}f]overlay=x=${xExpr}:y=${yOverlayOpt},setsar=1[${cardOutput}]`);
+      if (introDuration > 0) {
+        filters.push(`[c${i}card][intro${i}]overlay=x=0:y=0:enable='lt(t,${introDuration.toFixed(3)})',setsar=1[c${i}pre]`);
+      }
     }
 
     const pipIdx = pipInputIndexByClip && pipInputIndexByClip[i];
@@ -552,7 +664,16 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     }
 
     // Compose clip texts before concat/xfade so transitions move and blend texts with their clip.
-    composedClipLabel = appendClipTextFilters(filters, composedClipLabel, c, i, textFiles, scaleFactor);
+    composedClipLabel = appendClipTextFilters(
+      filters,
+      composedClipLabel,
+      c,
+      i,
+      textFiles,
+      scaleFactor,
+      textOverlayInputIndexByKey,
+      outputFps
+    );
     filters.push(`[${composedClipLabel}]null[c${i}]`);
   }
 
@@ -562,50 +683,70 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     filters.push(`[c0]null[vc]`);
     filters.push(`[a0]anull[ac]`);
   } else {
-    let curV = 'c0';
-    let curA = 'a0';
+    const links = clips.slice(0, -1).map((clip, i) => resolveXfade(
+      transitions && transitions[`${clip.id}|${clips[i + 1].id}`],
+      clipDurations[i],
+      clipDurations[i + 1]
+    ));
+
+    const groups = [];
+    let currentGroup = [0];
+    links.forEach((link, i) => {
+      if (link.type) {
+        groups.push(currentGroup);
+        currentGroup = [i + 1];
+      } else {
+        currentGroup.push(i + 1);
+      }
+    });
+    groups.push(currentGroup);
+
+    const groupLabels = groups.map((indices, g) => {
+      if (indices.length === 1) return { v: `c${indices[0]}`, a: `a${indices[0]}` };
+      const v = `g${g}v`;
+      const a = `g${g}a`;
+      const inputs = indices.map((idx) => `[c${idx}][a${idx}]`).join('');
+      filters.push(`${inputs}concat=n=${indices.length}:v=1:a=1[${v}][${a}]`);
+      return { v, a };
+    });
+
+    let curV = groupLabels[0].v;
+    let curA = groupLabels[0].a;
     let cumDuration = 0;
 
-    for (let i = 0; i < clips.length - 1; i++) {
-      const nextV = `c${i + 1}`;
-      const nextA = `a${i + 1}`;
-      const t = resolveXfade(
-        transitions && transitions[`${clips[i].id}|${clips[i + 1].id}`],
-        clipDurations[i],
-        clipDurations[i + 1]
+    for (let g = 0; g < groups.length - 1; g++) {
+      const indices = groups[g];
+      const t = links[indices[indices.length - 1]];
+      const groupDuration = indices.reduce((sum, idx) => sum + clipDurations[idx], 0);
+      const next = groupLabels[g + 1];
+      const isLast = g === groups.length - 2;
+      const vLabel = isLast ? 'vc' : `gv${g}`;
+      const aLabel = isLast ? 'ac' : `ga${g}`;
+      const dur = t.duration.toFixed(3);
+      const offset = Math.max(0, cumDuration + groupDuration - t.duration).toFixed(3);
+      const xfA = `xf${g}a`;
+      const xfB = `xf${g}b`;
+      filters.push(
+        `[${curV}]settb=AVTB,fps=${outputFps},format=yuv420p,setsar=1[${xfA}]`
       );
-      const isLast = i === clips.length - 2;
-      const vLabel = isLast ? 'vc' : `vc${i}`;
-      const aLabel = isLast ? 'ac' : `ac${i}`;
-      const hasTransition = Boolean(t.type);
-
-      if (!hasTransition) {
-        filters.push(
-          `[${curV}][${curA}][${nextV}][${nextA}]concat=n=2:v=1:a=1[${vLabel}][${aLabel}]`
-        );
-      } else {
-        const dur = t.duration.toFixed(3);
-        const offset = Math.max(0, cumDuration + clipDurations[i] - t.duration).toFixed(3);
-        const xfA = `xf${i}a`;
-        const xfB = `xf${i}b`;
-        filters.push(
-          `[${curV}]settb=AVTB,fps=${outputFps},format=yuv420p,setsar=1[${xfA}]`
-        );
-        filters.push(
-          `[${nextV}]settb=AVTB,fps=${outputFps},format=yuv420p,setsar=1[${xfB}]`
-        );
-        filters.push(
-          `[${xfA}][${xfB}]xfade=transition=${t.type}:duration=${dur}:offset=${offset}[${vLabel}]`
-        );
-        filters.push(
-          `[${curA}][${nextA}]acrossfade=d=${dur}:c1=tri:c2=tri[${aLabel}]`
-        );
-      }
+      filters.push(
+        `[${next.v}]settb=AVTB,fps=${outputFps},format=yuv420p,setsar=1[${xfB}]`
+      );
+      filters.push(
+        `[${xfA}][${xfB}]xfade=transition=${t.type}:duration=${dur}:offset=${offset}[${vLabel}]`
+      );
+      filters.push(
+        `[${curA}][${next.a}]acrossfade=d=${dur}:c1=tri:c2=tri[${aLabel}]`
+      );
 
       curV = vLabel;
       curA = aLabel;
-      cumDuration += clipDurations[i];
-      if (hasTransition) cumDuration -= t.duration;
+      cumDuration += groupDuration - t.duration;
+    }
+
+    if (groups.length === 1) {
+      filters.push(`[${curV}]null[vc]`);
+      filters.push(`[${curA}]anull[ac]`);
     }
   }
 
@@ -615,9 +756,9 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
   return filters.join(';');
 }
 
-function runPipeline({ inputPaths, clips, transitions, meta, outputPath, onLog, onProgress, exportConfig, pipInputIndexByClip, ratingOverlayInputIndexByClip }) {
+function runPipeline({ inputPaths, clips, transitions, meta, outputPath, onLog, onProgress, exportConfig, pipInputIndexByClip, ratingOverlayInputIndexByClip, textOverlayInputIndexByKey = {} }) {
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const textFiles = writeTextFiles(clips, runId);
+  const textFiles = writeTextFiles(clips, runId, textOverlayInputIndexByKey);
   const encoding = getEncodingSettings(exportConfig);
   const { inputOptions, inputSeekOffsets } = buildClipInputOptions(clips, inputPaths, pipInputIndexByClip);
   const filterGraph = buildFilterGraph(
@@ -628,7 +769,8 @@ function runPipeline({ inputPaths, clips, transitions, meta, outputPath, onLog, 
     encoding,
     pipInputIndexByClip,
     ratingOverlayInputIndexByClip,
-    inputSeekOffsets
+    inputSeekOffsets,
+    textOverlayInputIndexByKey
   );
 
   const clipDurations = clips.map((c) => (Number(c.sourceEnd) - Number(c.sourceStart)) / (Number(c.speed) || 1));

@@ -1,5 +1,5 @@
 import { useRef, useEffect } from 'react';
-import { FONT_CSS } from './CardMetadata.jsx';
+import { FONT_CSS } from '../lib/fonts.js';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.jsx';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../lib/projectDefaults.js';
 
@@ -17,6 +17,7 @@ function hexToRgba(hex, alpha) {
 
 export default function CardTemplate({
   videoUrl,
+  previewImage,
   texts,
   headerText,
   animeTitle,
@@ -84,6 +85,15 @@ export default function CardTemplate({
           style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
+      {!videoUrl && previewImage && blurEnabled !== false && (
+        <img
+          src={previewImage}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
+        />
+      )}
       {(!videoUrl || blurEnabled === false) && (
         <div
           className="absolute inset-0 pointer-events-none"
@@ -97,7 +107,7 @@ export default function CardTemplate({
 
       {!videoUrl && videoPlaceholder && (
         <div
-          className="absolute left-0 w-full pointer-events-none"
+          className="absolute left-0 w-full pointer-events-none overflow-hidden"
           style={videoPlaceholder === 'cover'
             ? {
                 top: 0,
@@ -111,7 +121,16 @@ export default function CardTemplate({
                 borderTop: '1px solid rgba(255,255,255,0.14)',
                 borderBottom: '1px solid rgba(255,255,255,0.14)',
               }}
-        />
+        >
+          {previewImage && (
+            <img
+              src={previewImage}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover"
+            />
+          )}
+        </div>
       )}
 
       {headerText && (
@@ -179,13 +198,13 @@ export default function CardTemplate({
         if (tx.strokeEnabled && tx.strokeWidth > 0) {
           style.WebkitTextStroke = `${Math.max(0.5, (tx.strokeWidth || 2) * ds * 2)}px ${tx.strokeColor || '#000000'}`;
           style.paintOrder = 'stroke fill';
-        } else {
+        } else if (!tx.bgEnabled) {
           style.textShadow = '0 2px 8px rgba(0,0,0,0.75)';
         }
         if (tx.bgEnabled) {
           style.backgroundColor = hexToRgba(tx.bgColor || '#000000', tx.bgOpacity ?? 0.7);
-          style.padding = `${(tx.bgPadding || 12) * ds}px`;
-          style.borderRadius = `${(tx.bgRadius || 8) * ds}px`;
+          style.padding = `${(tx.bgPadding ?? 12) * ds}px`;
+          style.borderRadius = `${(tx.bgRadius ?? 8) * ds}px`;
         }
         return (
           <div key={tx.id} className="pointer-events-none" style={style}>

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { memo, useEffect, useRef, useState, useCallback } from 'react';
 import { getEffectivePxPerSec, getPlayheadLeft } from '../lib/timelineScale.js';
+import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.js';
 
 function useSyncedScroll(scrollContainer) {
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -30,10 +31,35 @@ function formatHoverTime(seconds) {
   return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
 }
 
+const RulerPlayhead = memo(function RulerPlayhead({ clips, transitions, timelineZoom, scrollLeft }) {
+  const currentGlobalTime = usePlaybackGlobalTime(clips, transitions);
+  const playheadLeft = clips && transitions
+    ? getPlayheadLeft(clips, transitions, currentGlobalTime, timelineZoom) - scrollLeft
+    : currentGlobalTime * getEffectivePxPerSec(timelineZoom) - scrollLeft;
+  return (
+    <>
+      <div
+        className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-20"
+        style={{
+          left: playheadLeft,
+          boxShadow: '0 0 8px rgba(34, 211, 238, 0.85)',
+        }}
+      />
+      <div
+        className="absolute top-0 w-3 h-2.5 bg-signal rounded-b-sm pointer-events-none z-20 -ml-[5px]"
+        style={{
+          left: playheadLeft,
+          clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)',
+          boxShadow: '0 0 12px rgba(22, 136, 255, 0.9)',
+        }}
+      />
+    </>
+  );
+});
+
 export default function TimelineRuler({
   totalDuration,
   onSeek,
-  currentGlobalTime,
   timelineZoom,
   trackWidth,
   scrollContainer,
@@ -88,10 +114,6 @@ export default function TimelineRuler({
     setDragging(false);
     setHoverInfo(null);
   }, []);
-
-  const playheadLeft = clips && transitions
-    ? getPlayheadLeft(clips, transitions, currentGlobalTime || 0, timelineZoom) - scrollLeft
-    : (currentGlobalTime || 0) * effectivePxPerSec - scrollLeft;
 
   const tickInterval = (() => {
     const targetPx = 80;
@@ -162,20 +184,11 @@ export default function TimelineRuler({
         </div>
       )}
 
-      <div
-        className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-20"
-        style={{
-          left: playheadLeft,
-          boxShadow: '0 0 8px rgba(34, 211, 238, 0.85)',
-        }}
-      />
-      <div
-        className="absolute top-0 w-3 h-2.5 bg-signal rounded-b-sm pointer-events-none z-20 -ml-[5px]"
-        style={{
-          left: playheadLeft,
-          clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)',
-          boxShadow: '0 0 12px rgba(22, 136, 255, 0.9)',
-        }}
+      <RulerPlayhead
+        clips={clips}
+        transitions={transitions}
+        timelineZoom={timelineZoom}
+        scrollLeft={scrollLeft}
       />
     </div>
   );

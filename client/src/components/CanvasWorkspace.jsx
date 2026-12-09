@@ -18,6 +18,39 @@ function SafeZoneIcon() {
   );
 }
 
+const TRANSITION_LABELS = {
+  fade: 'Fundido',
+  fadeblack: 'A negro',
+  fadewhite: 'A blanco',
+  wipeleft: 'Barrido ←',
+  wiperight: 'Barrido →',
+  slideleft: 'Deslizar ←',
+  slideright: 'Deslizar →',
+  circleopen: 'Círculo ⊕',
+  circleclose: 'Círculo ⊖',
+};
+
+function formatClipTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function StatusPill({ tone = 'neutral', children }) {
+  const tones = {
+    neutral: 'border-glass-border bg-glass-panel text-neutral-300',
+    signal: 'border-signal/35 bg-signal/[0.08] text-signal',
+    accent: 'border-accent/35 bg-accent/[0.14] text-neutral-100',
+    flare: 'border-flare/35 bg-flare/[0.1] text-flare-soft',
+  };
+  return (
+    <span className={['h-6 px-2 rounded-md inline-flex items-center border text-[9px] font-mono font-semibold whitespace-nowrap', tones[tone] || tones.neutral].join(' ')}>
+      {children}
+    </span>
+  );
+}
+
 export default function CanvasWorkspace({
   children,
   activeFileName,
@@ -28,8 +61,12 @@ export default function CanvasWorkspace({
   showSafeZone = false,
   onToggleSafeZone,
   resolutionLabel = '1080 × 1920',
+  clipStatus = null,
 }) {
   const clipLabel = activeClipIndex >= 0 ? `Clip ${activeClipIndex + 1} de ${clipsCount}` : 'Sin clip seleccionado';
+  const transitionLabel = clipStatus?.transitionType
+    ? TRANSITION_LABELS[clipStatus.transitionType] || clipStatus.transitionType
+    : null;
 
   return (
     <section className="flex-1 min-h-0 flex flex-col bg-editor-bg overflow-hidden">
@@ -41,6 +78,17 @@ export default function CanvasWorkspace({
           <span className="text-[11px] text-neutral-300 truncate max-w-[26vw]" title={activeFileName || ''}>{activeFileName || 'Proyecto sin título'}</span>
         </div>
         <div className="flex-1" />
+        {clipStatus && (
+          <div className="hidden sm:flex items-center gap-1 min-w-0" aria-live="off">
+            <StatusPill>
+              <span className="tabular-nums">{formatClipTime(clipStatus.current)} / {formatClipTime(clipStatus.duration)}</span>
+            </StatusPill>
+            {clipStatus.isIntro && <StatusPill tone="signal">INTRO</StatusPill>}
+            {clipStatus.isCropped && <StatusPill tone="signal">Recorte</StatusPill>}
+            {clipStatus.isMuted && <StatusPill tone="flare">Silencio</StatusPill>}
+            {transitionLabel && <StatusPill tone="accent">{transitionLabel}</StatusPill>}
+          </div>
+        )}
         <span className="hidden md:inline text-[10px] font-mono text-neutral-500">{clipLabel}</span>
         {onToggleSafeZone && (
           <button

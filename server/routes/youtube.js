@@ -28,8 +28,8 @@ function createYouTubeRouter({
 } = {}) {
   const router = express.Router();
 
-  router.get('/health', (_req, res) => {
-    const health = getHealth();
+  router.get('/health', async (_req, res) => {
+    const health = await getHealth();
     res.status(health.available ? 200 : 503).json({
       available: health.available,
       version: health.version || null,
@@ -37,8 +37,8 @@ function createYouTubeRouter({
     });
   });
 
-  router.post('/imports', (req, res) => {
-    const health = getHealth();
+  router.post('/imports', async (req, res) => {
+    const health = await getHealth();
     if (!health.available || !health.path) {
       return res.status(503).json({ error: health.error || 'yt-dlp is not available. Run npm run setup:ytdlp in the server directory.' });
     }

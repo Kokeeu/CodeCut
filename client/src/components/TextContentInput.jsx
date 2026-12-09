@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import useDebouncedCallback from '../hooks/useDebouncedCallback.js';
 
-export default function TextContentInput({ value, onChange, className = '', rows = 2, ...props }) {
+export default function TextContentInput({ value, onChange, onBlur, className = '', rows = 2, ...props }) {
   const [localValue, setLocalValue] = useState(value);
 
   useEffect(() => {
@@ -18,11 +18,17 @@ export default function TextContentInput({ value, onChange, className = '', rows
     debouncedOnChange(newValue);
   };
 
+  const handleBlur = (e) => {
+    debouncedOnChange.flush();
+    onBlur?.(e);
+  };
+
   return (
     <textarea
       rows={rows}
       value={localValue}
       onChange={handleChange}
+      onBlur={handleBlur}
       className={`resize-none overflow-y-auto ${className}`}
       {...props}
     />

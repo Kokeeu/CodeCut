@@ -1,3 +1,5 @@
+import RangeSlider from './RangeSlider.jsx';
+
 export default function AudioPanel({ audio, onChange }) {
   const vol = audio?.volume ?? 1;
   const mute = audio?.mute ?? false;
@@ -7,65 +9,59 @@ export default function AudioPanel({ audio, onChange }) {
   const set = (key, val) => onChange({ ...audio, [key]: val });
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-2">
         <button
+          type="button"
           onClick={() => set('mute', !mute)}
-        className={[
-          'px-2 py-1 rounded text-[10px] font-medium transition-colors',
-          mute ? 'bg-red-600 text-white' : 'bg-editor-surface text-neutral-400 hover:bg-editor-hover border border-editor-border',
-        ].join(' ')}
+          aria-pressed={mute}
+          className={[
+            'h-7 px-2.5 rounded-lg border text-[10px] font-semibold transition-colors focus-ring shrink-0',
+            mute
+              ? 'bg-flare/[0.12] border-flare/35 text-flare'
+              : 'bg-glass-panel border-glass-border text-neutral-400 hover:text-neutral-200',
+          ].join(' ')}
         >
-          {mute ? 'SILENCIADO' : 'AUDIO'}
+          {mute ? 'Silenciado' : 'Audio activo'}
         </button>
-        <div className="flex items-center gap-1 flex-1">
-          <span className="text-[9px] text-neutral-500 shrink-0">vol.</span>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={vol}
-            onChange={(e) => set('volume', Number(e.target.value))}
-            disabled={mute}
-            className="flex-1 h-1 disabled:opacity-40"
-          />
-          <span className="text-[9px] font-mono text-neutral-400 w-8 text-right">
-            {Math.round(vol * 100)}%
-          </span>
-        </div>
+        <span className="control-label shrink-0">Volumen</span>
+        <RangeSlider
+          min="0"
+          max="1"
+          step="0.05"
+          value={vol}
+          onChange={(e) => set('volume', Number(e.target.value))}
+          disabled={mute}
+          className="flex-1 min-w-0 disabled:opacity-40"
+          aria-label="Volumen del clip"
+        />
+        <span className="control-value">{Math.round(vol * 100)}%</span>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="flex items-center gap-1">
-          <span className="text-[9px] text-neutral-500 shrink-0">entrada</span>
-          <input
-            type="range"
-            min="0"
-            max="5"
-            step="0.1"
-            value={fadeIn}
-            onChange={(e) => set('fadeIn', Number(e.target.value))}
-            className="flex-1 h-1"
-          />
-          <span className="text-[9px] font-mono text-neutral-400 w-7 text-right">
-            {fadeIn.toFixed(1)}s
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="text-[9px] text-neutral-500 shrink-0">salida</span>
-          <input
-            type="range"
-            min="0"
-            max="5"
-            step="0.1"
-            value={fadeOut}
-            onChange={(e) => set('fadeOut', Number(e.target.value))}
-            className="flex-1 h-1"
-          />
-          <span className="text-[9px] font-mono text-neutral-400 w-7 text-right">
-            {fadeOut.toFixed(1)}s
-          </span>
-        </div>
+      <div className="flex items-center gap-2">
+        <span className="control-label w-14 shrink-0">Entrada</span>
+        <RangeSlider
+          min="0"
+          max="5"
+          step="0.1"
+          value={fadeIn}
+          onChange={(e) => set('fadeIn', Number(e.target.value))}
+          className="flex-1 min-w-0"
+          aria-label="Fundido de entrada"
+        />
+        <span className="control-value">{fadeIn.toFixed(1)} s</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="control-label w-14 shrink-0">Salida</span>
+        <RangeSlider
+          min="0"
+          max="5"
+          step="0.1"
+          value={fadeOut}
+          onChange={(e) => set('fadeOut', Number(e.target.value))}
+          className="flex-1 min-w-0"
+          aria-label="Fundido de salida"
+        />
+        <span className="control-value">{fadeOut.toFixed(1)} s</span>
       </div>
     </div>
   );

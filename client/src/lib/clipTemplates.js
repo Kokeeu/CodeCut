@@ -21,7 +21,7 @@ function pickTextStyle(text) {
   return style;
 }
 
-function resolveAutoText(text, options = {}) {
+export function resolveAutoText(text, options = {}) {
   const mainIndex = Number.isInteger(options.mainIndex) ? options.mainIndex : 0;
   const mainCount = Math.max(1, Number.isInteger(options.mainCount) ? options.mainCount : 1);
   if (text.autoRank === 'descending') {
@@ -37,6 +37,32 @@ function resolveAutoText(text, options = {}) {
     return `${String(mainIndex + 1).padStart(2, '0')}  •  ESCENA`;
   }
   return text.text;
+}
+
+export function resequenceTemplateClips(clips) {
+  if (!Array.isArray(clips) || clips.length === 0) return clips;
+  const mainCount = clips.filter((clip) => clip.templatePhase !== 'intro').length || clips.length;
+  let mainIndex = 0;
+  let changed = false;
+
+  const next = clips.map((clip) => {
+    if (clip.templatePhase === 'intro') return clip;
+    const index = mainIndex;
+    mainIndex += 1;
+    let clipChanged = false;
+    const texts = (clip.texts || []).map((text) => {
+      if (!text.autoRank && !text.autoLabel) return text;
+      const value = resolveAutoText(text, { mainIndex: index, mainCount });
+      if (value === text.text) return text;
+      clipChanged = true;
+      return { ...text, text: value };
+    });
+    if (!clipChanged) return clip;
+    changed = true;
+    return { ...clip, texts };
+  });
+
+  return changed ? next : clips;
 }
 
 function resolveTextAnimation(animation, availableOutputSec) {
@@ -96,6 +122,10 @@ export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants
           resolvedText = previousFields[text.collaborativeField]?.text ?? resolvedText;
         }
       }
+      if (!template.collaborativeRanking && text.dataKey && !text.autoRank && !text.autoLabel) {
+        const previousValue = options.previousData?.[text.dataKey];
+        if (typeof previousValue === 'string' && previousValue.trim()) resolvedText = previousValue;
+      }
 
       return {
         ...pickTextStyle(text),
@@ -103,6 +133,10 @@ export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants
         text: resolvedText,
         ...(text.collaborativeField ? { collaborativeField: text.collaborativeField } : {}),
         ...(text.themeRole ? { themeRole: text.themeRole } : {}),
+        ...(text.dataKey ? { dataKey: text.dataKey } : {}),
+        ...(text.dataLabel ? { dataLabel: text.dataLabel } : {}),
+        ...(text.autoRank ? { autoRank: text.autoRank } : {}),
+        ...(text.autoLabel ? { autoLabel: text.autoLabel } : {}),
         x: text.x,
         y: text.y,
         size: text.size,

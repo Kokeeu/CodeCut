@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useLayoutEffect, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
+import RangeSlider from './RangeSlider.jsx';
 
 export const TRANSITION_TYPES = [
   { value: 'none', label: 'Corte (ninguna)' },
@@ -351,8 +352,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             <label className="text-[10px] font-medium text-neutral-400">Duración</label>
             <span className="text-[10px] font-mono text-signal font-semibold">{dur.toFixed(1)}s</span>
           </div>
-          <input
-            type="range"
+          <RangeSlider
             aria-label="Duración de la transición"
             min="0.05"
             max={Math.max(0.05, maxDuration).toFixed(2)}

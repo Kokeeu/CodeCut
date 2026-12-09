@@ -3,6 +3,8 @@ const DB_VERSION = 1;
 const STORE = 'files';
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
+let dbPromise = null;
+
 function openDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -17,9 +19,26 @@ function openDb() {
         os.createIndex('name', 'name', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
+}
+
+function getDb() {
+  if (!dbPromise) {
+    dbPromise = openDb().catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
+  }
+  return dbPromise;
 }
 
 function txDone(tx) {
@@ -34,7 +53,7 @@ export async function putMediaFile(id, file) {
   if (!id || !file) return false;
   if (file.size > MAX_FILE_BYTES) return false;
   try {
-    const db = await openDb();
+    const db = await getDb();
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).put({
       id,
@@ -45,7 +64,6 @@ export async function putMediaFile(id, file) {
       savedAt: Date.now(),
     });
     await txDone(tx);
-    db.close();
     return true;
   } catch (err) {
     console.warn('[mediaStore] put failed:', err?.message || err);
@@ -56,14 +74,13 @@ export async function putMediaFile(id, file) {
 export async function getMediaFile(id) {
   if (!id) return null;
   try {
-    const db = await openDb();
+    const db = await getDb();
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).get(id);
     const row = await new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return row;
   } catch {
     return null;
@@ -73,14 +90,13 @@ export async function getMediaFile(id) {
 export async function getMediaFileByName(name) {
   if (!name) return null;
   try {
-    const db = await openDb();
+    const db = await getDb();
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).index('name').getAll(name);
     const rows = await new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     if (!rows.length) return null;
     rows.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
     return rows[0];
@@ -92,11 +108,10 @@ export async function getMediaFileByName(name) {
 export async function deleteMediaFile(id) {
   if (!id) return;
   try {
-    const db = await openDb();
+    const db = await getDb();
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).delete(id);
     await txDone(tx);
-    db.close();
   } catch {
     // ignore
   }
@@ -104,11 +119,10 @@ export async function deleteMediaFile(id) {
 
 export async function clearMediaStore() {
   try {
-    const db = await openDb();
+    const db = await getDb();
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).clear();
     await txDone(tx);
-    db.close();
   } catch {
     // ignore
   }

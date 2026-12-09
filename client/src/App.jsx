@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import VideoUploader from './components/VideoUploader.jsx';
 import YouTubeImporter from './components/YouTubeImporter.jsx';
-import VideoPreview from './components/VideoPreview.jsx';
+import PreviewStage from './components/PreviewStage.jsx';
 import MediaPreviewModal from './components/MediaPreviewModal.jsx';
 import CollaborativeTopDialog from './components/CollaborativeTopDialog.jsx';
 import TopBar from './components/TopBar.jsx';
 import LeftSidebar from './components/LeftSidebar.jsx';
 import PropertiesPanel from './components/PropertiesPanel.jsx';
 import ToolRail from './components/ToolRail.jsx';
-import CanvasWorkspace from './components/CanvasWorkspace.jsx';
 import EditorShell from './components/EditorShell.jsx';
 import TimelineDock from './components/TimelineDock.jsx';
 import RestoreBanner from './components/RestoreBanner.jsx';
@@ -25,22 +24,26 @@ import useProjectState from './hooks/useProjectState.js';
 import useWorkspaceLayout from './hooks/useWorkspaceLayout.js';
 import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.js';
 import { TEMPLATES } from './lib/projectDefaults.js';
+import { getPlaybackClock } from './lib/playbackClock.js';
 import { resolvePlayback, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.js';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.js';
 import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.js';
+
 
 export default function App() {
   const project = useProjectState();
   const {
     files, clips, transitions, meta, setMeta,
-    activeClipId, currentOffset, setCurrentOffset, selectedTextId, setSelectedTextId,
+    activeClipId, setCurrentOffset, selectedTextId, setSelectedTextId,
     fileById, activeClip, activeFile, pendingFiles, undo,
     handleFilesAdded, handleAddClip, handleDeleteClip, handleDuplicateClip, handleReorder,
     handleTrimChange, handleTrimClipById, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange, handleAudioChange, handlePipChange,
     handleCollaborativeRatingChange,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
-    handleAddText, handleUpdateText, handleDeleteText, handleSplit, handleTransitionChange, handleApplyTransitionToAll,
+    handleDeleteFile,
+    handleAddText, handleUpdateText, handleDeleteText, handleDuplicateText, handleReorderText, handleApplyTextStyleToAll,
+    handleSplit, handleTransitionChange, handleApplyTransitionToAll,
     handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
     handleRestore,
   } = project;
@@ -63,6 +66,7 @@ export default function App() {
   const previewRef = useRef(null);
   const shuttleRef = useRef({ direction: 0, level: 0 });
   const advancingRef = useRef(false);
+  const textAnimationTimerRef = useRef(null);
 
   const handleOpenMediaPreview = useCallback((fileId) => {
     if (!fileById[fileId]?.url || fileById[fileId]._pending) return;
@@ -92,44 +96,31 @@ export default function App() {
     if (template?.collaborativeRanking && clips.length) handleOpenTopData();
   }, [handleApplyTemplate, handleOpenTopData, clips.length]);
 
-  const { totalDuration, snapPoints, currentGlobalTime: getGlobalTime } = useEditor(clips, transitions);
+  const { totalDuration, snapPoints } = useEditor(clips, transitions);
 
   const trackWidth = useMemo(
     () => getTrackWidth(clips, transitions, timelineZoom),
     [clips, transitions, timelineZoom]
   );
 
-  const currentGlobalTime = useMemo(() => {
-    return getGlobalTime(activeClipId, currentOffset);
-  }, [getGlobalTime, activeClipId, currentOffset]);
-
-  const playback = useMemo(
-    () => resolvePlayback(clips, transitions, currentGlobalTime),
-    [clips, transitions, currentGlobalTime]
-  );
-
-  const previewClip = playback.index >= 0 ? clips[playback.index] : activeClip;
-  const previewFile = previewClip ? fileById[previewClip.fileId] : activeFile;
-  const incoming = playback.incoming && clips[playback.incoming.index]
-    ? {
-        clip: clips[playback.incoming.index],
-        fileUrl: fileById[clips[playback.incoming.index].fileId]?.url || null,
-        progress: playback.incoming.progress,
-        type: playback.incoming.type,
-        sourceOffset: playback.incoming.sourceOffset,
-      }
-    : null;
-
   const activeClipIndex = useMemo(
     () => clips.findIndex((clip) => clip.id === activeClipId),
     [clips, activeClipId]
   );
 
-  const nextClipFileUrl = useMemo(() => {
-    const nextIdx = (playback.index >= 0 ? playback.index : activeClipIndex) + 1;
-    if (nextIdx < 0 || nextIdx >= clips.length) return null;
-    return fileById[clips[nextIdx].fileId]?.url || null;
-  }, [playback.index, activeClipIndex, clips, fileById]);
+  const fileUsage = useMemo(() => {
+    const usage = Object.fromEntries(files.map((file) => [file.id, { clips: 0, pip: 0 }]));
+    clips.forEach((clip) => {
+      if (usage[clip.fileId]) usage[clip.fileId].clips += 1;
+      if (clip.pip?.fileId && usage[clip.pip.fileId]) usage[clip.pip.fileId].pip += 1;
+    });
+    return usage;
+  }, [files, clips]);
+
+  const previewPoster = useMemo(
+    () => activeFile?.thumbnail || files.find((file) => file.thumbnail && !file._pending)?.thumbnail || null,
+    [activeFile, files]
+  );
 
   const exportSummary = useMemo(
     () => getExportEncodingSummary(exportConfig),
@@ -138,6 +129,14 @@ export default function App() {
 
   const handleTimelineZoomChange = useCallback((zoom) => {
     setTimelineZoom(clampZoom(zoom));
+  }, []);
+
+  const handleToggleGuides = useCallback(() => {
+    setShowGuides((guides) => !guides);
+  }, []);
+
+  const handleToggleSafeZone = useCallback(() => {
+    setShowSafeZone((safe) => !safe);
   }, []);
 
   const handleFitZoom = useCallback(() => {
@@ -161,6 +160,37 @@ export default function App() {
     setCurrentOffset(offsetWithinClip);
   }, [setCurrentOffset]);
 
+  const handlePlayTextAnimation = useCallback((text) => {
+    if (!text || !activeClip) return;
+    const clipDuration = Math.max(0, activeClip.sourceEnd - activeClip.sourceStart);
+    const speed = Math.max(0.25, Number(activeClip.speed) || 1);
+    const start = Math.max(0, Number(text.startOffset) || 0);
+    const end = text.endOffset == null
+      ? clipDuration
+      : Math.min(clipDuration, Math.max(start, Number(text.endOffset)));
+    const visibleOutputSec = Math.max(0, (end - start) / speed);
+    shuttleRef.current = { direction: 0, level: 0 };
+    previewRef.current?.stopRewind();
+    previewRef.current?.setPlaybackSpeed(1);
+    handleSeek(start);
+    setIsPlaying(true);
+    if (textAnimationTimerRef.current) window.clearTimeout(textAnimationTimerRef.current);
+    textAnimationTimerRef.current = window.setTimeout(() => {
+      setIsPlaying(false);
+      textAnimationTimerRef.current = null;
+    }, Math.max(600, Math.min(1500, visibleOutputSec * 1000)));
+  }, [activeClip, handleSeek]);
+
+  useEffect(() => () => {
+    if (textAnimationTimerRef.current) window.clearTimeout(textAnimationTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!textAnimationTimerRef.current) return;
+    window.clearTimeout(textAnimationTimerRef.current);
+    textAnimationTimerRef.current = null;
+  }, [activeClipId]);
+
   const handleGlobalSeek = useCallback((globalTime) => {
     const hit = resolvePlayback(clips, transitions, globalTime);
     if (hit.index < 0) return;
@@ -173,10 +203,8 @@ export default function App() {
     }
   }, [clips, transitions, activeClipId, handleSelectClip, setCurrentOffset]);
 
-  const handleClipEnded = useCallback(() => {
-    const idx = playback.index >= 0
-      ? playback.index
-      : clips.findIndex((c) => c.id === activeClipId);
+  const handleClipEnded = useCallback((clipId) => {
+    const idx = clips.findIndex((c) => c.id === (clipId || activeClipId));
     if (idx >= 0 && idx < clips.length - 1) {
       advancingRef.current = true;
       handleSelectClip(clips[idx + 1].id, clipAdvanceSourceOffset(clips, transitions, idx + 1));
@@ -192,7 +220,7 @@ export default function App() {
         handleSelectClip(first.id, 0);
       }
     }
-  }, [clips, transitions, activeClipId, playback.index, handleSelectClip, setCurrentOffset]);
+  }, [clips, transitions, activeClipId, handleSelectClip, setCurrentOffset]);
 
   const handleTimelineSelect = useCallback((clipId) => {
     const idx = clips.findIndex((c) => c.id === clipId);
@@ -207,47 +235,111 @@ export default function App() {
     handleSelectClip(clipId, sourceOffset);
   }, [clips, transitions, activeClipId, handleSelectClip, setSelectedTextId, setCurrentOffset]);
 
-  const handlePreviewTime = useCallback((sourceOffset) => {
+  const handlePreviewTime = useCallback((sourceOffset, clipId) => {
     if (advancingRef.current) return;
-    const playClip = playback.index >= 0 ? clips[playback.index] : null;
-    if (!playClip) return;
-    if (playClip.id !== activeClipId) {
+    const playClipId = clipId || activeClipId;
+    if (!playClipId) return;
+    if (playClipId !== activeClipId) {
       const activeIdx = clips.findIndex((c) => c.id === activeClipId);
-      if (isPlaying && playback.index < activeIdx) return;
-      handleSelectClip(playClip.id, sourceOffset);
+      const playIdx = clips.findIndex((c) => c.id === playClipId);
+      if (isPlaying && activeIdx >= 0 && playIdx >= 0 && playIdx < activeIdx) return;
+      handleSelectClip(playClipId, sourceOffset);
       return;
     }
-    setCurrentOffset(sourceOffset);
-  }, [playback.index, clips, activeClipId, isPlaying, handleSelectClip, setCurrentOffset]);
+    setCurrentOffset(sourceOffset, playClipId);
+  }, [clips, activeClipId, isPlaying, handleSelectClip, setCurrentOffset]);
 
   useEffect(() => {
     advancingRef.current = false;
   }, [activeClipId]);
 
+  const requestDeleteClip = useCallback(() => {
+    if (!activeClip || clips.length <= 1) return;
+    setConfirmAction({
+      title: 'Eliminar clip',
+      message: `¿Quieres eliminar el clip ${activeClipIndex + 1}?`,
+      onConfirm: () => {
+        handleDeleteClip(activeClip.id);
+        setConfirmAction(null);
+      },
+    });
+  }, [activeClip, activeClipIndex, clips.length, handleDeleteClip]);
+
   useEffect(() => {
     const onKey = (e) => {
-      if (mediaPreviewFile || (showTopData && meta.collaborativeRanking?.enabled)) return;
+      if (mediaPreviewFile || confirmAction) return;
+      if (showTopData && meta.collaborativeRanking?.enabled) return;
+      if (showShortcuts && e.key !== '?' && e.key !== 'Escape') return;
       if (e.target && e.target.closest && e.target.closest('input,select,textarea,[contenteditable]')) return;
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      const selected = (activeClip?.texts || []).find((text) => text.id === selectedTextId) || null;
+      const withCtrl = e.ctrlKey || e.metaKey;
+      if (withCtrl && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo.undo();
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+      } else if (withCtrl && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
         e.preventDefault();
         undo.redo();
+      } else if (withCtrl && (e.key === 'd' || e.key === 'D')) {
+        e.preventDefault();
+        if (selected) handleDuplicateText(selected.id);
+        else if (activeClip) handleDuplicateClip(activeClip.id);
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        if (selected) handleDeleteText(selected.id);
+        else if (activeClip) requestDeleteClip();
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         handleSplit();
       } else if (e.key === ' ') {
         e.preventDefault();
+        if (textAnimationTimerRef.current) {
+          window.clearTimeout(textAnimationTimerRef.current);
+          textAnimationTimerRef.current = null;
+        }
         shuttleRef.current = { direction: 0, level: 0 };
         previewRef.current?.stopRewind();
         setIsPlaying((p) => !p);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === '[' || e.key === ']') {
         e.preventDefault();
-        if (!isPlaying) previewRef.current?.stepFrame(-1);
-      } else if (e.key === 'ArrowRight') {
+        const direction = e.key === ']' ? 1 : -1;
+        const target = activeClipIndex + direction;
+        if (target >= 0 && target < clips.length) handleSelectClip(clips[target].id, 0);
+      } else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
-        if (!isPlaying) previewRef.current?.stepFrame(1);
+        if (selected) {
+          const step = e.shiftKey ? 20 : 2;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          handleUpdateText(selected.id, {
+            x: Math.round((Number(selected.x) || 0) + dx),
+            y: Math.round((Number(selected.y) || 0) + dy),
+          });
+        } else if (!isPlaying && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
+          const frames = e.shiftKey ? 10 : 1;
+          previewRef.current?.stepFrame(e.key === 'ArrowLeft' ? -frames : frames);
+        }
+      } else if (e.key === 'i' || e.key === 'I') {
+        if (!activeClip) return;
+        e.preventDefault();
+        const clock = getPlaybackClock();
+        const offset = clock.clipId === activeClip.id ? clock.offset : 0;
+        const playhead = activeClip.sourceStart + offset;
+        if (playhead >= activeClip.sourceEnd - 0.1) return;
+        handleTrimClipById(activeClip.id, { sourceStart: playhead, sourceEnd: activeClip.sourceEnd });
+        handleSeek(0);
+      } else if (e.key === 'o' || e.key === 'O') {
+        if (!activeClip) return;
+        e.preventDefault();
+        const clock = getPlaybackClock();
+        const offset = clock.clipId === activeClip.id ? clock.offset : 0;
+        const playhead = activeClip.sourceStart + offset;
+        if (playhead <= activeClip.sourceStart + 0.1) return;
+        handleTrimClipById(activeClip.id, { sourceStart: activeClip.sourceStart, sourceEnd: playhead });
+      } else if (e.key === 'm' || e.key === 'M') {
+        if (!activeClip) return;
+        e.preventDefault();
+        const audio = activeClip.audio || {};
+        handleAudioChange({ volume: 1, fadeIn: 0, fadeOut: 0, ...audio, mute: !audio.mute });
       } else if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         const s = shuttleRef.current;
@@ -288,19 +380,29 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleSplit, undo, isPlaying, mediaPreviewFile, showTopData, meta.collaborativeRanking?.enabled]);
+  }, [
+    handleSplit, undo, isPlaying, mediaPreviewFile, showTopData,
+    showShortcuts, confirmAction, meta.collaborativeRanking?.enabled, activeClip, activeClipIndex,
+    clips, selectedTextId, handleDeleteText, handleDuplicateText, handleDuplicateClip,
+    handleUpdateText, handleAudioChange, handleTrimClipById, handleSeek, handleSelectClip,
+    requestDeleteClip,
+  ]);
 
   const hasFiles = files.length > 0;
   const { showConfirm, confirmExit, cancelExit } = useExitConfirmation(hasFiles);
 
+  const autosaveFiles = useMemo(() => files.map((f) => ({
+    id: f.id,
+    name: f.name,
+    duration: f.duration,
+    waveform: Array.isArray(f.waveform)
+      ? f.waveform.map((peak) => Math.round((Number(peak) || 0) * 100) / 100)
+      : null,
+    filmstripBase64: f.filmstripBase64,
+  })), [files]);
+
   const autosaveState = useProjectAutosave({
-    files: files.map((f) => ({
-      id: f.id,
-      name: f.name,
-      duration: f.duration,
-      waveform: f.waveform,
-      filmstripBase64: f.filmstripBase64,
-    })),
+    files: autosaveFiles,
     clips,
     transitions,
     meta,
@@ -331,21 +433,21 @@ export default function App() {
     setMobileLeftOpen(true);
   }, [activeTool, isDesktopWorkspace, workspaceLayout]);
 
-  const handleOpenMedia = useCallback(() => {
+  const handleToggleMedia = useCallback(() => {
     if (isDesktopWorkspace()) {
-      workspaceLayout.setLeftOpen(true);
+      workspaceLayout.toggleLeft();
     } else {
       setMobileRightOpen(false);
-      setMobileLeftOpen(true);
+      setMobileLeftOpen((open) => !open);
     }
   }, [isDesktopWorkspace, workspaceLayout]);
 
-  const handleOpenProperties = useCallback(() => {
+  const handleToggleProperties = useCallback(() => {
     if (isDesktopWorkspace()) {
-      workspaceLayout.setRightOpen(true);
+      workspaceLayout.toggleRight();
     } else {
       setMobileLeftOpen(false);
-      setMobileRightOpen(true);
+      setMobileRightOpen((open) => !open);
     }
   }, [isDesktopWorkspace, workspaceLayout]);
 
@@ -366,22 +468,14 @@ export default function App() {
   }, [isDesktopWorkspace, workspaceLayout]);
 
   const handlePlayPause = useCallback(() => {
+    if (textAnimationTimerRef.current) {
+      window.clearTimeout(textAnimationTimerRef.current);
+      textAnimationTimerRef.current = null;
+    }
     shuttleRef.current = { direction: 0, level: 0 };
     previewRef.current?.stopRewind();
     setIsPlaying((playing) => !playing);
   }, []);
-
-  const requestDeleteClip = useCallback(() => {
-    if (!activeClip || clips.length <= 1) return;
-    setConfirmAction({
-      title: 'Eliminar clip',
-      message: `¿Quieres eliminar el clip ${activeClipIndex + 1}?`,
-      onConfirm: () => {
-        handleDeleteClip(activeClip.id);
-        setConfirmAction(null);
-      },
-    });
-  }, [activeClip, activeClipIndex, clips.length, handleDeleteClip]);
 
   const requestResetProject = useCallback(() => {
     setConfirmAction({
@@ -413,12 +507,10 @@ export default function App() {
         canRedo={undo.canRedo}
         onUndo={undo.undo}
         onRedo={undo.redo}
-        onToggleLeftSidebar={handleOpenMedia}
-        onToggleRightSidebar={handleOpenProperties}
-        onToggleLeftCollapse={workspaceLayout.toggleLeft}
-        onToggleRightCollapse={workspaceLayout.toggleRight}
-        leftCollapsed={!workspaceLayout.leftOpen}
-        rightCollapsed={!workspaceLayout.rightOpen}
+        onToggleLeftPanel={handleToggleMedia}
+        onToggleRightPanel={handleToggleProperties}
+        leftPanelOpen={isDesktopWorkspace() ? workspaceLayout.leftOpen : mobileLeftOpen}
+        rightPanelOpen={isDesktopWorkspace() ? workspaceLayout.rightOpen : mobileRightOpen}
         hasFiles={hasFiles}
         autosaveStatus={autosaveState.status}
       />
@@ -491,6 +583,12 @@ export default function App() {
               hasClips={clips.length > 0}
               onAddText={handleAddText}
               activeClip={activeClip}
+              selectedTextId={selectedTextId}
+              onSelectText={setSelectedTextId}
+              onReorderText={handleReorderText}
+              previewPoster={previewPoster}
+              onDeleteFile={handleDeleteFile}
+              fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
               showTabs={false}
@@ -498,37 +596,29 @@ export default function App() {
             />
           )}
           canvas={(
-            <CanvasWorkspace
-              activeFileName={previewFile?.name || activeFile?.name}
-              activeClipIndex={playback.index >= 0 ? playback.index : activeClipIndex}
-              clipsCount={clips.length}
-              showGuides={showGuides}
-              onToggleGuides={() => setShowGuides((guides) => !guides)}
-              showSafeZone={showSafeZone}
-              onToggleSafeZone={() => setShowSafeZone((safe) => !safe)}
+            <PreviewStage
+              previewRef={previewRef}
+              clips={clips}
+              transitions={transitions}
+              fileById={fileById}
+              files={files}
+              activeClip={activeClip}
+              activeClipIndex={activeClipIndex}
+              meta={meta}
               resolutionLabel={`${exportSummary.width} × ${exportSummary.height} · ${exportSummary.fps} fps`}
-            >
-              <VideoPreview
-                ref={previewRef}
-                clip={previewClip}
-                fileUrl={previewFile ? previewFile.url : null}
-                nextClipFileUrl={nextClipFileUrl}
-                isPlaying={isPlaying}
-                onTimeUpdate={handlePreviewTime}
-                onClipEnded={handleClipEnded}
-                onPlayStateChange={setIsPlaying}
-                meta={meta}
-                onTransformChange={handleTransformChange}
-                selectedTextId={selectedTextId}
-                onSelectText={setSelectedTextId}
-                onUpdateText={handleUpdateText}
-                currentOffset={playback.index >= 0 ? playback.sourceOffset : currentOffset}
-                files={files}
-                showGuides={showGuides}
-                showSafeZone={showSafeZone}
-                incoming={incoming}
-              />
-            </CanvasWorkspace>
+              showGuides={showGuides}
+              onToggleGuides={handleToggleGuides}
+              showSafeZone={showSafeZone}
+              onToggleSafeZone={handleToggleSafeZone}
+              selectedTextId={selectedTextId}
+              onSelectText={setSelectedTextId}
+              onUpdateText={handleUpdateText}
+              onTransformChange={handleTransformChange}
+              isPlaying={isPlaying}
+              onTimeUpdate={handlePreviewTime}
+              onClipEnded={handleClipEnded}
+              onPlayStateChange={setIsPlaying}
+            />
           )}
           timeline={(
             <TimelineDock
@@ -544,9 +634,8 @@ export default function App() {
                 onDelete: requestDeleteClip,
                 onReset: requestResetProject,
                 onFitZoom: handleFitZoom,
-                onOpenProperties: handleOpenProperties,
-                onOpenMedia: handleOpenMedia,
-                currentOffset: currentGlobalTime,
+                clips,
+                transitions,
                 totalDuration,
                 clipsCount: clips.length,
                 canDelete: clips.length > 1,
@@ -556,7 +645,6 @@ export default function App() {
               ruler={{
                 totalDuration,
                 onSeek: handleGlobalSeek,
-                currentGlobalTime,
                 timelineZoom,
                 trackWidth,
                 scrollContainer: timelineContainer,
@@ -568,7 +656,6 @@ export default function App() {
                 ref: setTimelineContainer,
                 clips,
                 activeClipId,
-                incomingClipId: incoming?.clip?.id,
                 selectedTextId,
                 transitions,
                 fileById,
@@ -581,7 +668,6 @@ export default function App() {
                 onApplyTransitionToAll: handleApplyTransitionToAll,
                 timelineZoom,
                 trackWidth,
-                currentGlobalTime,
                 isPlaying,
               }}
             />
@@ -598,6 +684,9 @@ export default function App() {
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
               onDeleteText={handleDeleteText}
+              onDuplicateText={handleDuplicateText}
+              onPlayTextAnimation={handlePlayTextAnimation}
+              onApplyTextStyleToAll={handleApplyTextStyleToAll}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
               onPipChange={handlePipChange}
@@ -611,7 +700,6 @@ export default function App() {
               clips={clips}
               fileById={fileById}
               files={files}
-              currentOffset={currentOffset}
               onClose={handleCloseProperties}
             />
           )}
@@ -650,6 +738,12 @@ export default function App() {
               hasClips={clips.length > 0}
               onAddText={handleAddText}
               activeClip={activeClip}
+              selectedTextId={selectedTextId}
+              onSelectText={setSelectedTextId}
+              onReorderText={handleReorderText}
+              previewPoster={previewPoster}
+              onDeleteFile={handleDeleteFile}
+              fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
               embedded
@@ -672,6 +766,9 @@ export default function App() {
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
               onDeleteText={handleDeleteText}
+              onDuplicateText={handleDuplicateText}
+              onPlayTextAnimation={handlePlayTextAnimation}
+              onApplyTextStyleToAll={handleApplyTextStyleToAll}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
               onPipChange={handlePipChange}
@@ -685,7 +782,6 @@ export default function App() {
               clips={clips}
               fileById={fileById}
               files={files}
-              currentOffset={currentOffset}
               embedded
             />
           </BottomSheet>

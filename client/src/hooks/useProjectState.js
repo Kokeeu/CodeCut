@@ -16,19 +16,29 @@ import { normalizeCrop } from '../lib/crop.js';
 import { DEFAULT_THEME_ID, resolveTemplateWithTheme } from '../lib/templateThemes.js';
 import { applyClipTemplate, sliceClipTexts } from '../lib/clipTemplates.js';
 import { copyCollaborativeStyle, getCollaborativeFields } from '../lib/collaborativeProject.js';
+import { collectClipData, isPlaceholderDataText } from '../lib/templateData.js';
 import {
   createEmptyDocument,
   normalizeTransitions,
   reduceProjectDocument,
 } from '../lib/projectDocument.js';
-import { MAX_MEDIA_FILES } from '../lib/mediaImport.js';
+import { MAX_MEDIA_FILES, PERSISTENT_MEDIA_MAX_BYTES } from '../lib/mediaImport.js';
+import { extractWaveform } from '../lib/waveform.js';
+import { getPlaybackClock, setPlaybackClock } from '../lib/playbackClock.js';
 import {
   blobToFile,
   clearMediaStore,
+  deleteMediaFile,
   getMediaFile,
   getMediaFileByName,
   putMediaFile,
 } from '../lib/mediaStore.js';
+
+const TEXT_STYLE_KEYS = [
+  'x', 'y', 'size', 'font', 'color', 'align', 'animation',
+  'bgEnabled', 'bgColor', 'bgPadding', 'bgRadius', 'bgOpacity',
+  'strokeEnabled', 'strokeColor', 'strokeWidth', 'rotation',
+];
 
 function base64ToBlobUrl(base64) {
   if (!base64) return null;
@@ -90,8 +100,18 @@ export default function useProjectState() {
   const [doc, setDoc, undo] = useUndoableState(createEmptyDocument());
   const { clips, transitions, meta } = doc;
   const [activeClipId, setActiveClipId] = useState(null);
-  const [currentOffset, setCurrentOffset] = useState(0);
   const [selectedTextId, setSelectedTextId] = useState(null);
+
+  const setActiveClip = useCallback((clipId, offset = 0) => {
+    const nextId = clipId || null;
+    setActiveClipId(nextId);
+    setPlaybackClock(nextId, offset);
+  }, []);
+
+  const setCurrentOffset = useCallback((offset, clipId) => {
+    const target = clipId === undefined ? activeClipId : clipId;
+    setPlaybackClock(target, offset);
+  }, [activeClipId]);
 
   const fileById = useMemo(() => {
     const m = {};
@@ -111,6 +131,12 @@ export default function useProjectState() {
   }, [activeClip]);
 
   const pendingFiles = useMemo(() => files.filter((f) => f._pending || !f.file), [files]);
+
+  const activeTemplate = useMemo(() => {
+    const templateId = meta.templateId
+      || (meta.collaborativeRanking?.enabled ? 'tpl-top-musical-colaborativo' : null);
+    return TEMPLATES.find((template) => template.id === templateId) || null;
+  }, [meta.templateId, meta.collaborativeRanking?.enabled]);
 
   const dispatchDocument = useCallback((action, tag) => {
     setDoc((previous) => reduceProjectDocument(previous, typeof action === 'function' ? action(previous) : action), tag);
@@ -135,21 +161,24 @@ export default function useProjectState() {
       if (m.url) URL.revokeObjectURL(m.url);
     });
 
-    const newFiles = acceptedMetas.map((m) => ({
-      id: nextId('file'),
-      file: m.file,
-      url: m.url,
-      name: m.file.name,
-      duration: m.duration || 0,
-      thumbnail: m.thumbnail || null,
-      waveform: m.waveform || null,
-      filmstrip: m.filmstrip ? base64ToBlobUrl(m.filmstrip) : null,
-      filmstripBase64: m.filmstrip || null,
-    }));
+    const newFiles = acceptedMetas.map((m) => {
+      const previous = currentFiles.find((f) => f.name === m.file?.name);
+      return {
+        id: nextId('file'),
+        file: m.file,
+        url: m.url,
+        name: m.file.name,
+        duration: m.duration || 0,
+        thumbnail: m.thumbnail || null,
+        waveform: m.waveform || previous?.waveform || null,
+        filmstrip: m.filmstrip ? base64ToBlobUrl(m.filmstrip) : null,
+        filmstripBase64: m.filmstrip || null,
+      };
+    });
     if (newFiles.length === 0) return { added: 0, rejected: rejectedMetas.length };
 
     newFiles.forEach((f) => {
-      if (f.file) putMediaFile(f.id, f.file);
+      if (f.file && !pendingNames.has(f.name)) putMediaFile(f.id, f.file);
     });
 
     const pending = currentFiles.filter((f) => f._pending);
@@ -172,10 +201,31 @@ export default function useProjectState() {
     if (clips.length === 0 && first) {
       const clip = makeClip(first.id, first.duration);
       dispatchDocument({ type: 'clip/first-added', clip }, 'add-first-clip');
-      setActiveClipId(clip.id);
+      setActiveClip(clip.id, 0);
     }
+
+    const newNames = new Set(newFiles.map((file) => file.name));
+    const waveformTargets = nextFiles.filter((file) => newNames.has(file.name)
+      && file.url
+      && !file.waveform
+      && file.file
+      && file.file.size <= PERSISTENT_MEDIA_MAX_BYTES);
+    if (waveformTargets.length > 0) {
+      void (async () => {
+        for (const target of waveformTargets) {
+          const waveform = await extractWaveform(target.url, 200);
+          if (!waveform) continue;
+          setFiles((current) => {
+            const next = current.map((file) => (file.id === target.id ? { ...file, waveform } : file));
+            filesRef.current = next;
+            return next;
+          });
+        }
+      })();
+    }
+
     return { added: newFiles.length, rejected: rejectedMetas.length };
-  }, [clips.length, dispatchDocument]);
+  }, [clips.length, dispatchDocument, setActiveClip]);
 
   const prepareCollaborativeClip = useCallback((clip) => {
     const ranking = meta.collaborativeRanking;
@@ -196,11 +246,23 @@ export default function useProjectState() {
   const handleAddClip = useCallback((fileId) => {
     const f = fileById[fileId];
     if (!f || !f.duration || f._pending) return;
-    const clip = prepareCollaborativeClip(makeClip(fileId, f.duration - 0.01));
+    const base = makeClip(fileId, f.duration - 0.01);
+    let clip = base;
+    if (activeTemplate?.collaborativeRanking) {
+      clip = prepareCollaborativeClip(base);
+    } else if (activeTemplate) {
+      const mainCount = clips.filter((candidate) => candidate.templatePhase !== 'intro').length + 1;
+      clip = applyClipTemplate(base, activeTemplate, 0, [], {
+        includeIntro: false,
+        mainIndex: mainCount - 1,
+        mainCount,
+        themeId: meta.themeId,
+        fileName: f.name,
+      });
+    }
     dispatchDocument({ type: 'clip/added', clip }, 'add-clip');
-    setActiveClipId(clip.id);
-    setCurrentOffset(0);
-  }, [fileById, prepareCollaborativeClip, dispatchDocument]);
+    setActiveClip(clip.id, 0);
+  }, [fileById, meta.themeId, activeTemplate, clips, prepareCollaborativeClip, dispatchDocument, setActiveClip]);
 
   const handlePrepareCollaborativeClips = useCallback(() => {
     if (!meta.collaborativeRanking?.enabled) return;
@@ -216,9 +278,8 @@ export default function useProjectState() {
     const nextClips = clips.filter((clip) => clip.id !== clipId);
     const nextActive = nextClips[Math.min(index, nextClips.length - 1)] || null;
     dispatchDocument({ type: 'clip/deleted', clipId }, 'delete-clip');
-    setActiveClipId(nextActive?.id || null);
-    setCurrentOffset(0);
-  }, [clips, dispatchDocument]);
+    setActiveClip(nextActive?.id || null, 0);
+  }, [clips, dispatchDocument, setActiveClip]);
 
   const handleDuplicateClip = useCallback((clipId) => {
     const source = clips.find((clip) => clip.id === clipId);
@@ -236,8 +297,8 @@ export default function useProjectState() {
         : null,
     };
     dispatchDocument({ type: 'clip/duplicated', sourceClipId: clipId, clip: duplicate }, 'duplicate-clip');
-    setActiveClipId(duplicate.id);
-  }, [clips, dispatchDocument]);
+    setActiveClip(duplicate.id, getPlaybackClock().offset);
+  }, [clips, dispatchDocument, setActiveClip]);
 
   const handleReorder = useCallback((newClips) => {
     dispatchDocument({ type: 'clips/reordered', clips: newClips }, 'reorder');
@@ -294,20 +355,70 @@ export default function useProjectState() {
     }, 'collaborative-rating');
   }, [activeClipId, dispatchDocument]);
 
-  const handleAddText = useCallback(() => {
+  const handleAddText = useCallback((preset) => {
     if (!activeClipId) return;
+    const validPreset = preset && typeof preset === 'object' && !preset.nativeEvent && !preset.type ? preset : null;
+    const { id: _presetId, label: _label, text: presetText, ...styleOverrides } = validPreset || {};
     const id = nextId('text');
     const t = {
-      id, text: 'New text', x: 540, y: 920, size: 60,
-      font: 'inter', color: '#ffffff', align: 'center',
+      id,
+      text: presetText || 'Nuevo texto',
+      x: 540,
+      y: 920,
+      size: 60,
+      font: 'inter',
+      color: '#ffffff',
+      align: 'center',
       startOffset: 0,
       endOffset: activeClipDuration,
       animation: null,
       ...DEFAULT_TEXT_STYLE,
+      ...styleOverrides,
     };
     dispatchDocument({ type: 'text/added', clipId: activeClipId, text: t }, 'add-text');
     setSelectedTextId(id);
   }, [activeClipId, activeClipDuration, dispatchDocument]);
+
+  const handleDuplicateText = useCallback((textId) => {
+    if (!activeClipId) return;
+    const source = (activeClip?.texts || []).find((text) => text.id === textId);
+    if (!source) return;
+    const { autoRank: _autoRank, autoLabel: _autoLabel, dataKey: _dataKey, dataLabel: _dataLabel, collaborativeField: _collaborativeField, ...rest } = source;
+    const duplicate = {
+      ...rest,
+      id: nextId('text'),
+      x: (Number(source.x) || 0) + 24,
+      y: (Number(source.y) || 0) + 24,
+      animation: source.animation ? { ...source.animation } : null,
+    };
+    dispatchDocument({ type: 'text/added', clipId: activeClipId, text: duplicate }, 'duplicate-text');
+    setSelectedTextId(duplicate.id);
+  }, [activeClipId, activeClip, dispatchDocument]);
+
+  const handleReorderText = useCallback((textId, direction) => {
+    if (!activeClipId || !activeClip) return;
+    const texts = activeClip.texts || [];
+    const index = texts.findIndex((text) => text.id === textId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= texts.length) return;
+    const textIds = texts.map((text) => text.id);
+    [textIds[index], textIds[target]] = [textIds[target], textIds[index]];
+    dispatchDocument({ type: 'texts/reordered', clipId: activeClipId, textIds }, 'reorder-text-layer');
+  }, [activeClipId, activeClip, dispatchDocument]);
+
+  const handleApplyTextStyleToAll = useCallback((textId) => {
+    if (!activeClip) return;
+    const source = (activeClip.texts || []).find((text) => text.id === textId);
+    if (!source?.dataKey) return;
+    const style = Object.fromEntries(TEXT_STYLE_KEYS
+      .filter((key) => source[key] !== undefined)
+      .map((key) => [key, source[key] && typeof source[key] === 'object' ? { ...source[key] } : source[key]]));
+    dispatchDocument({
+      type: 'texts/style-applied',
+      dataKey: source.dataKey,
+      style,
+    }, 'apply-text-style');
+  }, [activeClip, dispatchDocument]);
 
   const handleUpdateText = useCallback((id, partial) => {
     dispatchDocument({
@@ -325,6 +436,8 @@ export default function useProjectState() {
 
   const handleSplit = useCallback(() => {
     if (!activeClip) return;
+    const clock = getPlaybackClock();
+    const currentOffset = clock.clipId === activeClip.id ? clock.offset : 0;
     const clipDur = activeClip.sourceEnd - activeClip.sourceStart;
     if (currentOffset <= 0.05 || currentOffset >= clipDur - 0.05) return;
     const cut = activeClip.sourceStart + Math.min(currentOffset, clipDur - 0.1);
@@ -358,9 +471,8 @@ export default function useProjectState() {
       leftClip,
       rightClip,
     }, 'split');
-    setActiveClipId(rightClip.id);
-    setCurrentOffset(0);
-  }, [activeClip, currentOffset, dispatchDocument]);
+    setActiveClip(rightClip.id, 0);
+  }, [activeClip, dispatchDocument, setActiveClip]);
 
   const handleTransitionChange = useCallback((index, value) => {
     dispatchDocument({ type: 'transition/updated', index, transition: value }, 'transition');
@@ -371,10 +483,9 @@ export default function useProjectState() {
   }, [dispatchDocument]);
 
   const handleSelectClip = useCallback((clipId, sourceOffset = 0) => {
-    setActiveClipId(clipId);
-    setCurrentOffset(typeof sourceOffset === 'number' ? Math.max(0, sourceOffset) : 0);
+    setActiveClip(clipId, typeof sourceOffset === 'number' ? Math.max(0, sourceOffset) : 0);
     setSelectedTextId(null);
-  }, []);
+  }, [setActiveClip]);
 
   const handleApplyTemplate = useCallback((template, options = {}) => {
     if (!template) return;
@@ -403,17 +514,25 @@ export default function useProjectState() {
       : meta?.collaborativeRanking
         ? { ...meta.collaborativeRanking, enabled: false }
         : undefined;
-    const nextClips = clips.map((clip, index) => applyClipTemplate(clip, themedTemplate, index, participants, {
-      includeIntro: useIntro,
-      mainIndex: useIntro ? Math.max(0, index - 1) : index,
-      mainCount,
-      title: collaborativeRanking?.title,
-      fileName: fileById[clip.fileId]?.name,
-      filenameFormat: collaborativeRanking?.filenameFormat,
-      defaultArtist: collaborativeRanking?.defaultArtist,
-    }));
+    const nextClips = clips.map((clip, index) => {
+      const previousData = {};
+      for (const [key, value] of Object.entries(collectClipData(clip))) {
+        if (!isPlaceholderDataText(key, value)) previousData[key] = value;
+      }
+      return applyClipTemplate(clip, themedTemplate, index, participants, {
+        includeIntro: useIntro,
+        mainIndex: useIntro ? Math.max(0, index - 1) : index,
+        mainCount,
+        title: collaborativeRanking?.title,
+        fileName: fileById[clip.fileId]?.name,
+        filenameFormat: collaborativeRanking?.filenameFormat,
+        defaultArtist: collaborativeRanking?.defaultArtist,
+        previousData,
+      });
+    });
     const nextMeta = {
       ...meta,
+      templateId: themedTemplate.id,
       themeId,
       blur: themedTemplate.blur,
       blurEnabled: themedTemplate.blurEnabled,
@@ -442,15 +561,26 @@ export default function useProjectState() {
     dispatchDocument({ type: 'ranking/updated', patch }, tag);
   }, [dispatchDocument]);
 
+  const handleDeleteFile = useCallback((fileId) => {
+    const file = filesRef.current.find((candidate) => candidate.id === fileId);
+    if (!file) return false;
+    if (clips.some((clip) => clip.fileId === fileId || clip.pip?.fileId === fileId)) return false;
+    if (file.url) URL.revokeObjectURL(file.url);
+    const next = filesRef.current.filter((candidate) => candidate.id !== fileId);
+    filesRef.current = next;
+    setFiles(next);
+    void deleteMediaFile(fileId);
+    return true;
+  }, [clips]);
+
   const handleReset = useCallback(() => {
     files.forEach((f) => { if (f.url) URL.revokeObjectURL(f.url); });
     setFiles([]);
     undo.reset(createEmptyDocument());
-    setActiveClipId(null);
-    setCurrentOffset(0);
+    setActiveClip(null, 0);
     setSelectedTextId(null);
     clearMediaStore();
-  }, [files, undo]);
+  }, [files, undo, setActiveClip]);
 
   const handleSaveProject = useCallback(() => {
     const fileNames = {};
@@ -477,6 +607,11 @@ export default function useProjectState() {
           text: t.text,
           ...(t.collaborativeField ? { collaborativeField: t.collaborativeField } : {}),
           ...(t.themeRole ? { themeRole: t.themeRole } : {}),
+          ...(t.dataKey ? { dataKey: t.dataKey } : {}),
+          ...(t.dataLabel ? { dataLabel: t.dataLabel } : {}),
+          ...(t.autoRank ? { autoRank: t.autoRank } : {}),
+          ...(t.autoLabel ? { autoLabel: t.autoLabel } : {}),
+          ...(t.hidden ? { hidden: true } : {}),
           x: t.x,
           y: t.y,
           size: t.size,
@@ -531,6 +666,11 @@ export default function useProjectState() {
           text: t.text,
           ...(t.collaborativeField ? { collaborativeField: t.collaborativeField } : {}),
           ...(t.themeRole ? { themeRole: t.themeRole } : {}),
+          ...(t.dataKey ? { dataKey: t.dataKey } : {}),
+          ...(t.dataLabel ? { dataLabel: t.dataLabel } : {}),
+          ...(t.autoRank ? { autoRank: t.autoRank } : {}),
+          ...(t.autoLabel ? { autoLabel: t.autoLabel } : {}),
+          ...(t.hidden ? { hidden: true } : {}),
           x: t.x,
           y: t.y,
           size: t.size,
@@ -559,11 +699,9 @@ export default function useProjectState() {
       transitions: newTransitions,
       meta: data.meta || { ...DEFAULT_META },
     } }));
-    if (newClips.length > 0) setActiveClipId(newClips[0].id);
-    else setActiveClipId(null);
-    setCurrentOffset(0);
+    setActiveClip(newClips.length > 0 ? newClips[0].id : null, 0);
     setSelectedTextId(null);
-  }, [undo]);
+  }, [undo, setActiveClip]);
 
   const handleLoadProject = useCallback(async (data) => {
     if (!data || !data.clips) return;
@@ -648,10 +786,9 @@ export default function useProjectState() {
       transitions: restoredTransitions,
       meta: data.meta || { ...DEFAULT_META },
     } }));
-    if ((data.clips || []).length > 0) setActiveClipId(data.clips[0].id);
-    setCurrentOffset(0);
+    setActiveClip((data.clips || []).length > 0 ? data.clips[0].id : null, 0);
     setSelectedTextId(null);
-  }, [files, undo]);
+  }, [files, undo, setActiveClip]);
 
   return {
     files,
@@ -661,7 +798,6 @@ export default function useProjectState() {
     setMeta,
     activeClipId,
     setActiveClipId,
-    currentOffset,
     setCurrentOffset,
     selectedTextId,
     setSelectedTextId,
@@ -669,6 +805,7 @@ export default function useProjectState() {
     activeClip,
     activeFile,
     activeClipDuration,
+    activeTemplate,
     pendingFiles,
     undo,
     handleFilesAdded,
@@ -688,6 +825,9 @@ export default function useProjectState() {
     handleAddText,
     handleUpdateText,
     handleDeleteText,
+    handleDuplicateText,
+    handleReorderText,
+    handleApplyTextStyleToAll,
     handleSplit,
     handleTransitionChange,
     handleApplyTransitionToAll,
@@ -696,6 +836,7 @@ export default function useProjectState() {
     handleApplyTheme,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
+    handleDeleteFile,
     handleReset,
     handleSaveProject,
     handleLoadProject,

@@ -1,6 +1,10 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const { promisify } = require('util');
+
+const execFileAsync = promisify(execFile);
+const YT_DLP_HEALTH_TTL_MS = 60 * 1000;
 
 const MAX_YOUTUBE_URLS = 10;
 const MAX_YOUTUBE_FILE_BYTES = 1024 * 1024 * 1024;
@@ -107,18 +111,45 @@ function resolveYtDlpPath() {
   return fs.existsSync(local) ? local : null;
 }
 
-function getYtDlpHealth() {
+const ytDlpHealthCache = { key: null, at: 0, value: null };
+
+async function getYtDlpHealth({ force = false } = {}) {
   const binaryPath = resolveYtDlpPath();
   if (!binaryPath) return { available: false, version: null };
-  const result = spawnSync(binaryPath, ['--version'], {
-    encoding: 'utf8',
-    timeout: 5000,
-    windowsHide: true,
-  });
-  if (result.error || result.status !== 0) {
-    return { available: false, version: null, error: result.error?.message || String(result.stderr || '').trim() };
+
+  if (!force && ytDlpHealthCache.key === binaryPath && Date.now() - ytDlpHealthCache.at < YT_DLP_HEALTH_TTL_MS) {
+    return ytDlpHealthCache.value;
   }
-  return { available: true, version: String(result.stdout || '').trim(), path: binaryPath };
+
+  let value;
+  try {
+    const { stdout } = await execFileAsync(binaryPath, ['--version'], {
+      encoding: 'utf8',
+      timeout: 15000,
+      windowsHide: true,
+    });
+    value = { available: true, version: String(stdout || '').trim(), path: binaryPath };
+  } catch (error) {
+    console.warn('[yt-dlp] Health check failed:', error.message);
+    value = {
+      available: false,
+      version: null,
+      error: error.killed
+        ? 'yt-dlp did not respond within 15 seconds.'
+        : 'yt-dlp could not be executed. Run npm run setup:ytdlp in the server directory.',
+    };
+  }
+
+  ytDlpHealthCache.key = binaryPath;
+  ytDlpHealthCache.at = Date.now();
+  ytDlpHealthCache.value = value;
+  return value;
+}
+
+function invalidateYtDlpHealth() {
+  ytDlpHealthCache.key = null;
+  ytDlpHealthCache.at = 0;
+  ytDlpHealthCache.value = null;
 }
 
 // ffmpeg-static omits libdav1d, so prefer H.264 up to 1080p and non-AV1 (VP9) above 1080p.
@@ -308,6 +339,7 @@ module.exports = {
   parseTaggedJson,
   resolveYtDlpPath,
   getYtDlpHealth,
+  invalidateYtDlpHealth,
   buildYtDlpFormat,
   buildYtDlpArgs,
   sanitizeFileName,

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 const BATCH_WINDOW_MS = 500;
+const MAX_HISTORY = 80;
 
 export default function useUndoableState(initialValue) {
   const [store, setStore] = useState({
@@ -23,7 +24,7 @@ export default function useUndoableState(initialValue) {
       if (shouldBatch) {
         return { present: next, past: s.past, future: [] };
       }
-      return { present: next, past: [...s.past, s.present], future: [] };
+      return { present: next, past: [...s.past, s.present].slice(-MAX_HISTORY), future: [] };
     });
   }, []);
 

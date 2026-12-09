@@ -5,6 +5,7 @@ const fs = require('fs');
 const { safeUnlinkAll, OUTPUT_W, OUTPUT_H } = require('../lib/ffmpegPipeline');
 const {
   MAX_VIDEO_FILES,
+  MAX_TEXT_OVERLAY_FILES,
   acceptUpload,
   getUploadLimits,
   validateUploadSet,
@@ -36,24 +37,26 @@ const upload = multer({
 router.post('/', upload.fields([
   { name: 'videos', maxCount: MAX_VIDEO_FILES },
   { name: 'ratingOverlays', maxCount: MAX_VIDEO_FILES },
+  { name: 'textOverlays', maxCount: MAX_TEXT_OVERLAY_FILES },
 ]), async (req, res) => {
   const files = req.files?.videos || [];
   const ratingOverlayFiles = req.files?.ratingOverlays || [];
-  const uploadedFiles = [...files, ...ratingOverlayFiles];
+  const textOverlayFiles = req.files?.textOverlays || [];
+  const uploadedFiles = [...files, ...ratingOverlayFiles, ...textOverlayFiles];
   if (files.length === 0) {
     safeUnlinkAll(uploadedFiles.map((f) => f.path));
     return res.status(400).json({ error: 'No video files uploaded under field "videos".' });
   }
 
-  const uploadError = await validateUploadSet(files, ratingOverlayFiles);
+  const uploadError = await validateUploadSet(files, ratingOverlayFiles, textOverlayFiles);
   if (uploadError) {
     safeUnlinkAll(uploadedFiles.map((file) => file.path));
     return res.status(uploadError.status).json({ error: uploadError.error });
   }
 
   try {
-    const request = parseExportRequest(req.body, files.length, ratingOverlayFiles.length);
-    const result = await startExport({ files, ratingOverlayFiles, request });
+    const request = parseExportRequest(req.body, files.length, ratingOverlayFiles.length, textOverlayFiles.length);
+    const result = await startExport({ files, ratingOverlayFiles, textOverlayFiles, request });
     return res.status(202).json(result);
   } catch (error) {
     safeUnlinkAll(uploadedFiles.map((f) => f.path));

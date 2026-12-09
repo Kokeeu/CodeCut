@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.js';
-
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00.0';
-  const minutes = Math.floor(seconds / 60);
-  const wholeSeconds = Math.floor(seconds % 60);
-  const tenths = Math.floor((seconds % 1) * 10);
-  return `${minutes.toString().padStart(2, '0')}:${wholeSeconds.toString().padStart(2, '0')}.${tenths}`;
-}
+import RangeSlider from './RangeSlider.jsx';
+import PlaybackTime from './PlaybackTime.jsx';
 
 function PlayIcon({ paused }) {
   return paused ? (
@@ -68,15 +62,6 @@ function FitZoomIcon() {
   );
 }
 
-function PanelIcon({ side }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <rect x="1.5" y="2" width="11" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
-      <path d={side === 'left' ? 'M5 2v10' : 'M9 2v10'} stroke="currentColor" strokeWidth="1.2" />
-    </svg>
-  );
-}
-
 function ToolButton({ onClick, disabled, title, children, danger = false }) {
   return (
     <button
@@ -105,12 +90,11 @@ export default function TransportBar({
   onDelete,
   onReset,
   onFitZoom,
-  currentOffset,
+  clips,
+  transitions,
   totalDuration,
   clipsCount,
   canDelete,
-  onOpenProperties,
-  onOpenMedia,
   timelineZoom,
   onTimelineZoomChange,
 }) {
@@ -129,7 +113,6 @@ export default function TransportBar({
   return (
     <div className="h-12 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
       <div className="flex items-center gap-1 min-w-0">
-        <ToolButton onClick={onOpenMedia} title="Abrir medios"><PanelIcon side="left" /></ToolButton>
         <div className="hidden sm:block min-w-16 mr-1">
           <div className="text-[9px] font-bold uppercase tracking-[0.15em] text-neutral-500">Línea de tiempo</div>
           <div className="text-[9px] font-mono text-neutral-600">{clipsCount} {clipsCount === 1 ? 'clip' : 'clips'}</div>
@@ -162,18 +145,13 @@ export default function TransportBar({
             <StepFrameIcon direction={1} />
           </ToolButton>
         )}
-        <div className="hidden sm:flex items-baseline gap-1.5 font-mono tabular-nums whitespace-nowrap ml-1">
-          <span className="text-[12px] font-semibold text-signal">{formatTime(currentOffset)}</span>
-          <span className="text-[9px] text-neutral-700">/</span>
-          <span className="text-[10px] text-neutral-500">{formatTime(totalDuration)}</span>
-        </div>
+        <PlaybackTime clips={clips} transitions={transitions} totalDuration={totalDuration} />
       </div>
 
       <div className="flex items-center justify-end gap-1 min-w-0">
         <div className="hidden md:flex items-center gap-1.5 w-36 lg:w-44">
           <span className="text-[9px] font-mono text-neutral-600">−</span>
-          <input
-            type="range"
+          <RangeSlider
             min={MIN_ZOOM}
             max={MAX_ZOOM}
             step={ZOOM_STEP}
@@ -190,7 +168,6 @@ export default function TransportBar({
             </ToolButton>
           )}
         </div>
-        <ToolButton onClick={onOpenProperties} title="Abrir inspector"><PanelIcon side="right" /></ToolButton>
         <div ref={moreRef} className="relative">
           <ToolButton onClick={() => setShowMore((open) => !open)} title="Más acciones">•••</ToolButton>
           {showMore && (

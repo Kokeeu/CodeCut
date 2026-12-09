@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import ExportButton from './ExportButton.jsx';
 import ProjectIO from './ProjectIO.jsx';
 import UndoRedoButtons from './UndoRedoButtons.jsx';
@@ -26,28 +27,22 @@ function LogoMark({ size = 22 }) {
   );
 }
 
-function IconButton({ onClick, title, children, className = '' }) {
+function IconButton({ onClick, title, children, pressed, className = '' }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
       aria-label={title}
+      aria-pressed={pressed}
       className={[
-        'inline-flex items-center justify-center rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5',
-        'transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed',
+        pressed ? 'text-signal bg-accent/[0.1] hover:bg-accent/[0.16]' : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/5',
         className,
       ].join(' ')}
     >
       {children}
     </button>
-  );
-}
-
-function HamburgerIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-      <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
   );
 }
 
@@ -69,23 +64,23 @@ function PanelRightIcon() {
   );
 }
 
-export default function TopBar({
+export default memo(function TopBar({
   files, clips, transitions, meta, totalDuration, onSave, onLoad,
   exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
-  onToggleLeftSidebar, onToggleRightSidebar,
-  onToggleLeftCollapse, onToggleRightCollapse,
-  leftCollapsed, rightCollapsed, hasFiles, autosaveStatus,
+  onToggleLeftPanel, onToggleRightPanel, leftPanelOpen, rightPanelOpen,
+  hasFiles, autosaveStatus,
 }) {
   return (
     <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-3 sm:px-5 gap-2 sm:gap-3 shrink-0 relative z-30">
       {hasFiles && (
-        <button
-          onClick={onToggleLeftSidebar}
-          className="xl:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-300 hover:text-neutral-100 hover:bg-white/5 transition-colors"
-          aria-label="Abrir biblioteca"
+        <IconButton
+          onClick={onToggleLeftPanel}
+          title={leftPanelOpen ? 'Cerrar biblioteca' : 'Abrir biblioteca'}
+          pressed={leftPanelOpen}
+          className="w-9 h-9"
         >
-          <HamburgerIcon />
-        </button>
+          <PanelLeftIcon />
+        </IconButton>
       )}
 
       <div className="flex items-center gap-2.5">
@@ -93,7 +88,7 @@ export default function TopBar({
           <LogoMark size={28} />
           <span className="absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full bg-signal border-2 border-editor-panel shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
         </div>
-        <div className="hidden xs:flex sm:flex flex-col leading-none">
+        <div className="hidden sm:flex flex-col leading-none">
           <div className="flex items-baseline gap-1.5">
             <span className="display-font text-[13px] font-extrabold tracking-[0.08em] text-neutral-100">CODECUT</span>
             <span className="text-[9px] text-signal/80 font-mono tracking-[0.16em]">9:16</span>
@@ -137,47 +132,24 @@ export default function TopBar({
         </div>
       )}
 
-      {hasFiles && (
-        <div className="hidden xl:flex items-center gap-1">
-          <IconButton
-            onClick={onToggleLeftCollapse}
-            title={leftCollapsed ? 'Abrir biblioteca' : 'Cerrar biblioteca'}
-            className="w-8 h-8"
-          >
-            <PanelLeftIcon />
-          </IconButton>
-        </div>
-      )}
-
       <div className="hidden sm:block">
         <ProjectIO onSave={onSave} onLoad={onLoad} compact />
       </div>
 
-      {hasFiles && (
-        <div className="hidden xl:flex items-center gap-1">
-          <IconButton
-            onClick={onToggleRightCollapse}
-            title={rightCollapsed ? 'Abrir inspector' : 'Cerrar inspector'}
-            className="w-8 h-8"
-          >
-            <PanelRightIcon />
-          </IconButton>
-        </div>
-      )}
-
-      <div className="vdivider hidden xl:block" />
+      <div className="vdivider hidden sm:block" />
 
       <ExportButton files={files} clips={clips} transitions={transitions} meta={meta} exportConfig={exportConfig} onExportConfigChange={onExportConfigChange} compact />
 
       {hasFiles && (
-        <button
-          onClick={onToggleRightSidebar}
-          className="xl:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-300 hover:text-neutral-100 hover:bg-white/5 transition-colors ml-1"
-          aria-label="Abrir inspector"
+        <IconButton
+          onClick={onToggleRightPanel}
+          title={rightPanelOpen ? 'Cerrar inspector' : 'Abrir inspector'}
+          pressed={rightPanelOpen}
+          className="w-9 h-9"
         >
           <PanelRightIcon />
-        </button>
+        </IconButton>
       )}
     </header>
   );
-}
+});

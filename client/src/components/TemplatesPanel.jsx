@@ -17,7 +17,7 @@ const SAMPLE_RATING = {
   scores: { 'sample-1': '8.5', 'sample-2': '9.0' },
 };
 
-function TemplatePreview({ template, height, includeIntro, themeId }) {
+function TemplatePreview({ template, height, includeIntro, themeId, previewImage }) {
   const resolved = resolveTemplateWithTheme(template, themeId);
   const sequence = resolved.clipSequence;
   const phases = sequence
@@ -41,6 +41,7 @@ function TemplatePreview({ template, height, includeIntro, themeId }) {
           <div key={phase || 'card'} className="flex flex-col items-center gap-1">
             <CardTemplate
               texts={phase ? resolved.texts.filter((text) => text.phase === phase) : resolved.texts}
+              previewImage={previewImage}
               font={resolved.font}
               color={resolved.color}
               blur={resolved.blur}
@@ -85,6 +86,7 @@ export default function TemplatesPanel({
   onApplyTheme,
   activeThemeId = DEFAULT_THEME_ID,
   hasClips,
+  previewPoster,
   vertical,
 }) {
   const [includeIntro, setIncludeIntro] = useState(true);
@@ -184,7 +186,7 @@ export default function TemplatesPanel({
             className="group rounded-xl bg-glass-panel border border-glass-border overflow-hidden card-hover"
           >
             <div className="pointer-events-none flex justify-center py-2.5 px-2 bg-gradient-to-b from-white/[0.03] to-transparent">
-              <TemplatePreview template={tpl} height={156} includeIntro={includeIntro} themeId={selectedThemeId} />
+              <TemplatePreview template={tpl} height={156} includeIntro={includeIntro} themeId={selectedThemeId} previewImage={previewPoster} />
             </div>
             <div className="px-2.5 pb-2">
               <div className="flex items-center justify-between gap-2 mb-1">
@@ -232,7 +234,7 @@ export default function TemplatesPanel({
         {templates.map((tpl) => (
           <div key={tpl.id} className="flex flex-col items-center gap-1.5 shrink-0">
             <div className="pointer-events-none rounded-xl overflow-hidden ring-1 ring-glass-border hover:ring-white/20 transition-all p-1.5 bg-black/20">
-              <TemplatePreview template={tpl} height={210} includeIntro={includeIntro} themeId={selectedThemeId} />
+              <TemplatePreview template={tpl} height={210} includeIntro={includeIntro} themeId={selectedThemeId} previewImage={previewPoster} />
             </div>
             {tpl.description && <p className="text-[10px] text-neutral-400 max-w-[220px] text-center">{tpl.description}</p>}
             <div className="flex items-center gap-1.5">

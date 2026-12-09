@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CROP_PRESETS, DEFAULT_CROP, cropsEqual, hasCrop, normalizeCrop } from '../lib/crop.js';
 import { detectClipBlackBars } from '../lib/letterboxDetect.js';
 import useToast from '../hooks/useToast.js';
+import RangeSlider from './RangeSlider.jsx';
 
 const SIDE_FIELDS = [
   { key: 'top', label: 'Arriba' },
@@ -166,8 +167,7 @@ export default function ClipCropControls({
         {SIDE_FIELDS.map(({ key, label }) => (
           <div key={key} className="flex items-center gap-2">
             <span className="control-label w-14 shrink-0">{label}</span>
-            <input
-              type="range"
+            <RangeSlider
               aria-label={`Recorte ${label.toLowerCase()}`}
               min="0"
               max="40"

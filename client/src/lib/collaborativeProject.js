@@ -42,12 +42,12 @@ export function copyCollaborativeStyle(clip, source) {
 export function parseSongFilename(name, format = 'artist-song') {
   const base = String(name || '').replace(/\.(mp4|mov|webm|mkv|m4v|avi|mpg|mpeg|ogv|3gp|mts|m2ts)$/i, '')
     .replace(/^\d{1,3}\s*[-.)_]\s*/, '').replace(/_/g, ' ').trim();
-  if (format === 'song') return { song: base, artist: '' };
+  if (format === 'song') return { song: base, artist: '', subject: base };
   const parts = base.split(/\s+[-–—]\s+/);
-  if (parts.length < 2) return { song: base, artist: '' };
+  if (parts.length < 2) return { song: base, artist: '', subject: base };
   return format === 'song-artist'
-    ? { song: parts.slice(0, -1).join(' - '), artist: parts.at(-1) }
-    : { artist: parts[0], song: parts.slice(1).join(' - ') };
+    ? { song: parts.slice(0, -1).join(' - '), artist: parts.at(-1), subject: parts[0] }
+    : { artist: parts[0], song: parts.slice(1).join(' - '), subject: parts[0] };
 }
 
 export function isEmptySongField(field, value) {
@@ -144,7 +144,7 @@ export function updateCollaborativeDocument(document, { settings = {}, rows = []
   return syncCollaborativeDocument({ ...document, clips, meta: { ...document.meta, collaborativeRanking: ranking } });
 }
 
-function readTsv(value) {
+export function parseTsvRows(value) {
   const rows = [];
   let row = [];
   let cell = '';
@@ -169,7 +169,7 @@ function readTsv(value) {
 }
 
 export function parseCollaborativePaste(value, clips, participants) {
-  const rows = readTsv(value);
+  const rows = parseTsvRows(value);
   if (/^(canción|cancion|song|título|titulo)$/i.test(rows[0]?.[0] || '') && /^(artista|artist)$/i.test(rows[0]?.[1] || '')) rows.shift();
   if (!rows.length) throw new Error('Pega al menos una fila con datos.');
   if (rows.length > clips.length) throw new Error(`Hay ${rows.length} filas y solo ${clips.length} canciones en el Top.`);

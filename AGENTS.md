@@ -37,7 +37,7 @@ Estas parejas deben permanecer alineadas. Un valor nuevo en un solo lado rompe p
 | Tipos `xfade` | `client/src/lib/transitions.js` | `server/lib/ffmpegPipeline.js` |
 | Resolución, fps, CRF, techos de bitrate | `client/src/lib/exportSettings.js` | `server/lib/exportConfig.js` |
 | Brillo y saturación del fondo | `BG_BRIGHTNESS`, `BG_SATURATION` en `projectDefaults.js` | Las mismas constantes en `ffmpegPipeline.js` |
-| Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `CardMetadata.jsx`, import en `index.css` | TTF en `server/assets/fonts/` y `FONT_REGISTRY` |
+| Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `client/src/lib/fonts.js`, import en `index.css` | TTF en `server/assets/fonts/` y `FONT_REGISTRY` |
 | Cupo de medios | 10 archivos, 1 GB c/u (`mediaImport.js`) | `uploadPolicy.js` (`MAX_UPLOAD_*`) |
 | Alturas de YouTube | `720`, `1080`, `1440`, `2160` | `youtubeDownloader.js` |
 | Recorte de bordes (`crop`) | `client/src/lib/crop.js` (`top`/`bottom`/`left`/`right` en %) | `server/lib/crop.js` + `ffmpegPipeline.js` (`crop=`) |
@@ -51,7 +51,7 @@ Resoluciones de salida: `720`, `1080`, `1440`, `2160`, `2304`. FPS: `24`, `30`, 
 
 El documento con undo vive en `useProjectState` y solo cambia por `reduceProjectDocument`:
 
-`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clips/crops-updated`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `text/deleted`, `clip/split`, `transition/updated`, `transitions/all-updated`, `template/applied`, `theme/applied`, `document/replaced`.
+`meta/replaced`, `clip/first-added`, `clip/added`, `clip/deleted`, `clip/duplicated`, `clips/reordered`, `clip/updated`, `clip/trimmed`, `clips/crops-updated`, `clip/rating-updated`, `ranking/updated`, `text/added`, `text/updated`, `texts/reordered`, `texts/style-applied`, `text/deleted`, `clip/split`, `transition/updated`, `transitions/all-updated`, `template/applied`, `theme/applied`, `document/replaced`.
 
 Fuera del undo: archivos e IndexedDB, reproducción, clip activo, texto seleccionado, zoom del timeline, `exportConfig` y layout del workspace.
 
@@ -60,7 +60,7 @@ Invariantes:
 - Siempre hay al menos un clip para poder borrar.
 - Borrar, duplicar, reordenar o dividir mantiene una transición entre cada par de clips vecinos. Reordenar clips que no eran vecinos reinicia esa transición.
 - El reducer no crea ids ni archivos. Quien despacha la acción prepara el clip.
-- `PROJECT_VERSION` en `projectDefaults.js` es la versión del documento (`0.14`: campos vinculados y configuración del Top). La versión de producto del README (`v0.14`, importación YouTube) es independiente. No las subas juntas salvo que cambie el esquema guardado.
+- `PROJECT_VERSION` en `projectDefaults.js` es la versión del documento (`0.15`: datos de plantilla y renumeración automática). La versión de producto del README (`v0.14`, importación YouTube) es independiente. No las subas juntas salvo que cambie el esquema guardado.
 - Un `.json` de proyecto no incluye los binarios. La restauración usa IndexedDB (`codecut-media`) para archivos de hasta 200 MB. Por encima de eso hay preview y export, sin waveform.
 - Autoguardado: `localStorage` `codecut-autosave`. Layout: `codecut-workspace-layout-v1`.
 
@@ -76,6 +76,7 @@ client/src/
   lib/projectDocument.js      reducer puro
   lib/projectDefaults.js      defaults, plantillas, nextId
   lib/clipTemplates.js        fases de plantilla por clip
+  lib/templateData.js         conservación de datos entre plantillas
   lib/exportRequest.js        FormData de export
   components/                 shell, lienzo, timeline, inspector
 server/
@@ -93,15 +94,17 @@ La especificación visual está en `DESIGN.md`. El shell separa regiones (`Edito
 
 Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` (Clip 1 a pantalla completa opcional desde el panel de plantillas), estilos de texto completos (`bgEnabled`, `strokeEnabled`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`), transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa) y temas intercambiables (`templateThemes.js`, aplicables al elegir plantilla o sobre los clips actuales sin borrar textos).
 
+`meta.templateId` recuerda la plantilla activa. Al elegir una plantilla general se aplica directamente sobre los clips para editarla en el lienzo y el inspector (sin abrir un diálogo de tabla). Los clips añadidos heredan su estructura, tema y layout; los textos principales llevan `dataKey`/`dataLabel` y los contadores automáticos `autoRank`/`autoLabel`, que se recalculan al añadir, borrar, duplicar, reordenar o dividir. Editar el contenido de un texto automático lo convierte en manual. `lib/templateData.js` conserva los datos reconocibles (canción, artista, título…) al cambiar de plantilla y descarta los marcadores de posición.
+
 Top Colaborativo tiene un editor «Datos del Top»: título y participantes compartidos, formato de archivos, artista predeterminado, tabla por canción y pegado TSV. `collaborativeProject.js` concentra autocompletado, campos vinculados y puestos dinámicos. Los textos guardan `collaborativeField` (`heading`, `position`, `song`, `artist`); el export elimina esa clave y las preferencias editoriales, enviando textos ya resueltos. Los proyectos anteriores se vinculan por las posiciones reconocibles de la plantilla, conservando contenido y puestos manuales.
 
-Capas de cada clip (compuestas antes del `xfade` para que las transiciones afecten también a textos y overlays): recorte `crop` opcional de bordes negros, fondo con blur (`gblur` + brillo/saturación), video principal con `transform`, PIP, overlay PNG del ranking colaborativo (si aplica) y textos `drawtext` vía `textfile=` con `enable=`.
+Capas de cada clip (compuestas antes del `xfade` para que las transiciones afecten también a textos y overlays): recorte `crop` opcional de bordes negros, fondo con blur (`gblur` + brillo/saturación), video principal con `transform`, PIP, overlay PNG del ranking colaborativo (si aplica), badges de texto con fondo (`bgEnabled`) renderizados como overlays PNG con bordes redondeados (`textOverlays`) y textos `drawtext` vía `textfile=` con `enable=`.
 
 ## API
 
 Export:
 
-1. `POST /api/trim` — campos `videos`, `ratingOverlays`, `clips`, `transitions`, `meta`, `exportConfig` → `{ jobId }` (202).
+1. `POST /api/trim` — campos `videos`, `ratingOverlays`, `textOverlays`, `clips`, `transitions`, `meta`, `exportConfig` → `{ jobId }` (202).
 2. `GET /api/trim/progress/:jobId` — SSE. No comprimir esta ruta.
 3. `GET /api/trim/download/:jobId` — MP4 cuando `status` es `ready`.
 4. `DELETE /api/trim/:jobId` — cancela.
@@ -136,7 +139,7 @@ Tampoco abre un navegador ni lanza automatización para comprobar el cambio. Eso
 
 ## Atajos del editor
 
-`Espacio` play/pausa. `S` divide el clip activo. `Ctrl+Z` deshace y `Ctrl+Y` o `Ctrl+Shift+Z` rehace el documento completo. `←` `→` avanzan un frame en pausa. `J` `K` `L` hacen shuttle. `?` abre la ayuda.
+`Espacio` play/pausa. `S` divide el clip activo. `Ctrl+Z` deshace y `Ctrl+Y` o `Ctrl+Shift+Z` rehace el documento completo. `←` `→` avanzan un frame en pausa; con `Shift` saltan 10 frames. `[` `]` van al clip anterior/siguiente. `J` `K` `L` hacen shuttle. `Supr`/`Backspace` borra el texto seleccionado o pide confirmación para el clip activo. `Ctrl+D` duplica el texto o el clip. `I`/`O` marcan inicio/fin del clip en el cabezal. `M` silencia el clip activo. Con un texto seleccionado, las flechas lo mueven 2 px y `Shift+flechas` 20 px. `?` abre la ayuda.
 
 `Alt + rueda` (Windows) / `Option ⌥ + rueda` (Mac) cambia el zoom horizontal sobre el panel del timeline: arriba amplía, abajo reduce. Usa el mismo estado y límites que el slider y conserva la posición bajo el cursor hasta donde permite el scroll.
 

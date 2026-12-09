@@ -8,12 +8,25 @@ const SHORTCUTS = [
     { keys: ['L'], action: 'Reproducir más rápido' },
     { keys: ['←'], action: 'Retroceder 1 fotograma' },
     { keys: ['→'], action: 'Avanzar 1 fotograma' },
+    { keys: ['Shift', '← / →'], action: 'Saltar 10 fotogramas' },
+    { keys: ['[ / ]'], action: 'Clip anterior / siguiente' },
   ]},
   { category: 'Edición', shortcuts: [
     { keys: ['S'], action: 'Dividir en el cabezal' },
+    { keys: ['I'], action: 'Marcar inicio del clip' },
+    { keys: ['O'], action: 'Marcar fin del clip' },
+    { keys: ['Supr'], action: 'Eliminar texto o clip activo' },
+    { keys: ['Ctrl', 'D'], action: 'Duplicar texto o clip' },
+    { keys: ['M'], action: 'Silenciar / activar audio' },
     { keys: ['Ctrl', 'Z'], action: 'Deshacer' },
     { keys: ['Ctrl', 'Y'], action: 'Rehacer' },
     { keys: ['Ctrl', 'Shift', 'Z'], action: 'Rehacer' },
+  ]},
+  { category: 'Texto seleccionado', shortcuts: [
+    { keys: ['← ↑ → ↓'], action: 'Mover 2 px' },
+    { keys: ['Shift', '← ↑ → ↓'], action: 'Mover 20 px' },
+    { keys: ['Supr'], action: 'Eliminar el texto' },
+    { keys: ['Ctrl', 'D'], action: 'Duplicar el texto' },
   ]},
   { category: 'Otros', shortcuts: [
     { keys: ['Alt / ⌥', 'Rueda ↑'], action: 'Ampliar timeline' },
@@ -77,7 +90,7 @@ const ShortcutOverlay = memo(function ShortcutOverlay({ isOpen, onClose }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {SHORTCUTS.map((category) => (
             <div key={category.category}>
               <h3 className="text-[10px] font-semibold text-gradient-accent uppercase tracking-wider mb-2.5">

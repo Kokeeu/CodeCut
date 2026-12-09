@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.js';
+import { renderClipTextBadgeOverlays } from '../lib/textBadgeOverlay.js';
 import useExportJob from '../hooks/useExportJob.js';
 import { createExportFormData } from '../lib/exportRequest.js';
 import {
@@ -70,9 +71,10 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
     }
 
     await start(async () => {
-      const ratingOverlayBlobs = await Promise.all(
-        clips.map((clip) => renderCollaborativeOverlay(meta, clip))
-      );
+      const [ratingOverlayBlobs, textOverlaysByClip] = await Promise.all([
+        Promise.all(clips.map((clip) => renderCollaborativeOverlay(meta, clip))),
+        renderClipTextBadgeOverlays(clips, config),
+      ]);
       return createExportFormData({
         files,
         clips,
@@ -80,6 +82,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
         meta,
         exportConfig: config,
         ratingOverlayBlobs,
+        textOverlaysByClip,
       });
     });
   };
@@ -94,7 +97,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
 
   const renderProgressBar = (showLabel = true) => (
     <div className="w-full">
-      <div className="relative h-2 bg-editor-border rounded-full overflow-hidden">
+      <div className="relative h-2 bg-glass-strong rounded-full overflow-hidden">
         <div
           className="absolute left-0 top-0 h-full bg-gradient-to-r from-accent-dim to-accent transition-all duration-200"
           style={{ width: `${progress * 100}%` }}
@@ -118,14 +121,14 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
           className={[
             'px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
             'bg-gradient-to-r from-accent-dim via-accent to-signal text-white shadow-glow-accent-sm hover:shadow-glow-accent',
-            'disabled:bg-editor-surface disabled:text-neutral-500 disabled:cursor-not-allowed',
+            'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none',
           ].join(' ')}
         >
           {(status === 'uploading' || status === 'processing') ? progressLabel : labels[status] || labels.idle}
         </button>
 
         {showSettings && status === 'idle' && (
-          <div className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl bg-editor-panel border border-editor-border shadow-2xl z-50">
+          <div className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl glass-floating z-50">
             <div className="text-[11px] font-semibold text-neutral-200 mb-2">Ajustes de exportación</div>
 
             <div className="mb-2">
@@ -139,7 +142,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
                       'px-1.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors border',
                       config.platform === key
                         ? 'border-accent bg-accent/10 text-accent'
-                        : 'border-editor-border bg-editor-surface text-neutral-400 hover:border-neutral-600',
+                        : 'border-glass-border bg-glass-panel text-neutral-400 hover:text-neutral-200 hover:border-glass-border-strong',
                     ].join(' ')}
                   >
                     <div className="text-base">{preset.icon}</div>
@@ -213,7 +216,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
         )}
 
         {(status === 'uploading' || status === 'processing') && (
-          <div className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl bg-editor-panel border border-editor-border shadow-2xl z-50">
+          <div className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl glass-floating z-50">
             <div className="flex items-center justify-between mb-1.5">
               <div className="text-[11px] font-semibold text-neutral-200">
                 {status === 'uploading' ? 'Subiendo' : 'Procesando'}
@@ -222,7 +225,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
                 {progressLabel}
               </div>
             </div>
-            <div className="relative h-1.5 bg-editor-border rounded-full overflow-hidden">
+            <div className="relative h-1.5 bg-glass-strong rounded-full overflow-hidden">
               <div
                 className="absolute left-0 top-0 h-full bg-gradient-to-r from-accent-dim to-accent transition-all duration-200"
                 style={{ width: `${progress * 100}%` }}
@@ -255,14 +258,14 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
         className={[
           'px-6 py-3 rounded-xl font-semibold transition-all',
           'bg-gradient-to-r from-accent-dim via-accent to-signal text-white shadow-lg shadow-accent/20',
-          'disabled:bg-editor-surface disabled:text-neutral-500 disabled:cursor-not-allowed disabled:shadow-none',
+          'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none',
         ].join(' ')}
       >
         {labels[status] || labels.idle}
       </button>
 
       {showSettings && status === 'idle' && (
-        <div className="w-full max-w-md p-4 rounded-xl bg-editor-panel border border-editor-border">
+        <div className="w-full max-w-md p-4 rounded-xl bg-glass-panel border border-glass-border shadow-inset-glass">
           <div className="text-xs font-semibold text-neutral-200 mb-3">Ajustes de exportación</div>
 
           <div className="mb-3">
@@ -276,7 +279,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
                     'px-2 py-2 rounded-lg text-xs font-medium transition-colors border',
                     config.platform === key
                       ? 'border-accent bg-accent/10 text-accent'
-                      : 'border-editor-border bg-editor-surface text-neutral-400 hover:border-neutral-600',
+                      : 'border-glass-border bg-glass-panel text-neutral-400 hover:text-neutral-200 hover:border-glass-border-strong',
                   ].join(' ')}
                 >
                   <div className="text-lg">{preset.icon}</div>
@@ -330,7 +333,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
               ))}
             </select>
             <div className="mt-1.5 text-[10px] leading-relaxed text-neutral-500">
-              H.264 constrained VBR · CRF {encodingSummary.crf} · up to {encodingSummary.maxVideoBitrateMbps} Mbps
+              H.264 VBR limitado · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps
               {' · '}AAC {encodingSummary.audioBitrateKbps} kbps
               {' · '}≤~{encodingSummary.maxMegabytesPerMinute} MB/min
             </div>

@@ -14,11 +14,13 @@ const { ExportRequestError } = require('../lib/exportRequest');
 
 const TEMP_DIR = path.join(__dirname, '..', 'temp');
 
-function buildPipelineInputs(clips, files, ratingOverlayFiles) {
+function buildPipelineInputs(clips, files, ratingOverlayFiles = [], textOverlayFiles = []) {
   const clipPaths = clips.map((clip) => files[clip.fileIndex].path);
   const { extraPaths, pipInputIndexByClip } = collectPipInputs(clips, files);
   const ratingOverlayInputIndexByClip = {};
   const ratingOverlayPaths = [];
+  const textOverlayInputIndexByKey = {};
+  const textOverlayPaths = [];
   let nextInputIndex = clipPaths.length + extraPaths.length;
 
   clips.forEach((clip, index) => {
@@ -30,10 +32,22 @@ function buildPipelineInputs(clips, files, ratingOverlayFiles) {
     nextInputIndex += 1;
   });
 
+  clips.forEach((clip, clipIndex) => {
+    (clip.texts || []).forEach((text, textIndex) => {
+      if (!text || !Number.isInteger(text.overlayFileIndex)) return;
+      const overlay = textOverlayFiles[text.overlayFileIndex];
+      if (!overlay) return;
+      textOverlayInputIndexByKey[`${clipIndex}:${textIndex}`] = nextInputIndex;
+      textOverlayPaths.push(overlay.path);
+      nextInputIndex += 1;
+    });
+  });
+
   return {
-    inputPaths: [...clipPaths, ...extraPaths, ...ratingOverlayPaths],
+    inputPaths: [...clipPaths, ...extraPaths, ...ratingOverlayPaths, ...textOverlayPaths],
     pipInputIndexByClip,
     ratingOverlayInputIndexByClip,
+    textOverlayInputIndexByKey,
   };
 }
 
@@ -70,7 +84,7 @@ function enqueuePipeline(jobId, pipelineConfig) {
   });
 }
 
-async function startExport({ files, ratingOverlayFiles, request }) {
+async function startExport({ files, ratingOverlayFiles = [], textOverlayFiles = [], request }) {
   const normalizedClips = request.clips.map((clip) => ({
     ...clip,
     duration: (clip.sourceEnd - clip.sourceStart) / (clip.speed || 1),
@@ -87,7 +101,7 @@ async function startExport({ files, ratingOverlayFiles, request }) {
     ...clip,
     hasAudio: validation.infoByFileIndex?.[clip.fileIndex]?.hasAudio !== false,
   }));
-  const inputs = buildPipelineInputs(clips, files, ratingOverlayFiles);
+  const inputs = buildPipelineInputs(clips, files, ratingOverlayFiles, textOverlayFiles);
   const uniqueId = crypto.randomUUID();
   const jobId = `job-${uniqueId}`;
   const outputName = `composed-${uniqueId}.mp4`;
@@ -95,6 +109,7 @@ async function startExport({ files, ratingOverlayFiles, request }) {
   const cleanupPaths = [
     ...files.map((file) => file.path),
     ...ratingOverlayFiles.map((file) => file.path),
+    ...textOverlayFiles.map((file) => file.path),
     outputPath,
   ];
 
@@ -119,6 +134,7 @@ async function startExport({ files, ratingOverlayFiles, request }) {
     exportConfig: request.exportConfig,
     pipInputIndexByClip: inputs.pipInputIndexByClip,
     ratingOverlayInputIndexByClip: inputs.ratingOverlayInputIndexByClip,
+    textOverlayInputIndexByKey: inputs.textOverlayInputIndexByKey,
   });
 
   return { jobId, status: 'queued' };

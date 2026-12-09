@@ -36,7 +36,7 @@ Estados de job: en curso, `ready`, `error`, `cancelled`. Al reiniciar, un job a 
 
 ## Pipeline
 
-Por clip: trim, recorte `crop` opcional (antes del `split`), video principal escalado, fondo cover + `gblur` + `eq`, PIP, overlay PNG del ranking colaborativo y textos `drawtext` con `textfile=` y `enable='between(t,...)'` en tiempo local del clip. Entre clips: `xfade` de video y `acrossfade` de audio (moviendo y fundiendo cada clip ya compuesto con sus textos). Audio de salida: AAC estéreo, 48 kHz, faststart, `yuv420p`, H.264 high, `avc1`.
+Por clip: trim, recorte `crop` opcional (antes del `split`), video principal escalado, fondo cover + `gblur` + `eq`, PIP, overlay PNG del ranking colaborativo y textos `drawtext` con `textfile=` y `enable='between(t,...)'` en tiempo local del clip. Entre clips: las cadenas consecutivas sin transición se agrupan en un solo `concat=n=k`; los límites de grupo usan `xfade` de video y `acrossfade` de audio (moviendo y fundiendo cada clip ya compuesto con sus textos). Audio de salida: AAC estéreo, 48 kHz, faststart, `yuv420p`, H.264 high, `avc1`.
 
 `OUTPUT_W = 1080` y `OUTPUT_H = 1920` son la base de diseño. `exportConfig` produce el tamaño real (`OUTPUT_W_DYN`). Escala posiciones, PIP y grosor de borde con `OUTPUT_W_DYN / OUTPUT_W`. No sustituyas esa base por la resolución del request.
 

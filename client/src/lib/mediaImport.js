@@ -1,5 +1,3 @@
-import { extractWaveform } from './waveform.js';
-
 export const MAX_MEDIA_FILES = 10;
 export const MAX_MEDIA_FILE_MB = 1024;
 export const MAX_MEDIA_FILE_BYTES = MAX_MEDIA_FILE_MB * 1024 * 1024;
@@ -31,21 +29,14 @@ export function extractMediaMetadata(file) {
     video.src = url;
 
     let done = false;
-    const finish = async (duration, thumbnail) => {
+    const finish = (duration, thumbnail) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
 
-      let waveform = null;
-      if (file.size <= PERSISTENT_MEDIA_MAX_BYTES) {
-        try {
-          waveform = await extractWaveform(url, 200);
-        } catch (_) {}
-      }
-
       video.removeAttribute('src');
       video.load();
-      resolve({ file, url, duration, thumbnail, waveform, filmstrip: null });
+      resolve({ file, url, duration, thumbnail, waveform: null, filmstrip: null });
     };
 
     const timer = setTimeout(() => finish(0, null), 6000);

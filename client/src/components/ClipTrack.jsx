@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { forwardRef, memo, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import ClipBlock from './ClipBlock.jsx';
@@ -8,13 +8,51 @@ import {
   getPlayheadLeft,
   MIN_CLIP_WIDTH,
 } from '../lib/timelineScale.js';
-import { clipOutputDuration, transitionDuration } from '../lib/transitions.js';
+import { clipOutputDuration, globalTimeFromClipOffset, resolvePlayback, transitionDuration } from '../lib/transitions.js';
+import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.js';
+import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.js';
+
+const EMPTY_TRANSITION = { type: 'none', durationSec: 0 };
+
+const TrackPlayhead = memo(function TrackPlayhead({ clips, transitions, timelineZoom }) {
+  const currentGlobalTime = usePlaybackGlobalTime(clips, transitions);
+  const playheadX = getPlayheadLeft(clips, transitions || [], currentGlobalTime, timelineZoom);
+  return (
+    <div
+      className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-30"
+      style={{
+        left: `${playheadX}px`,
+        boxShadow: '0 0 10px rgba(34, 211, 238, 0.85), 0 0 4px rgba(22, 136, 255, 0.9)',
+      }}
+    />
+  );
+});
+
+const ClipSeam = memo(function ClipSeam({
+  index,
+  value,
+  maxDuration,
+  canApplyAll,
+  onChange,
+  onApplyAll,
+}) {
+  const handleChange = useCallback((next) => onChange(index, next), [index, onChange]);
+  const handleApplyAll = useCallback((next) => onApplyAll?.(next), [onApplyAll]);
+  return (
+    <TransitionPicker
+      value={value}
+      maxDuration={maxDuration}
+      onChange={handleChange}
+      onApplyAll={handleApplyAll}
+      canApplyAll={canApplyAll}
+    />
+  );
+});
 
 const ClipTrack = forwardRef(function ClipTrack(
   {
     clips,
     activeClipId,
-    incomingClipId,
     selectedTextId,
     transitions,
     fileById,
@@ -26,13 +64,14 @@ const ClipTrack = forwardRef(function ClipTrack(
     onTransitionChange,
     onApplyTransitionToAll,
     timelineZoom = 1,
-    currentGlobalTime = 0,
     isPlaying = false,
   },
   forwardedRef
 ) {
   const containerRef = useRef(null);
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: clips.length });
+  const [incomingClipId, setIncomingClipId] = useState(null);
+  const incomingIdRef = useRef(null);
   const dragAutoScrollRef = useRef({ rafId: null, dir: 0, speed: 0 });
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -121,19 +160,44 @@ const ClipTrack = forwardRef(function ClipTrack(
   }, [clips.length]);
 
   useEffect(() => {
-    if (!isPlaying) return;
-    const container = containerRef.current;
-    if (!container || !clips.length) return;
-    const playheadX = getPlayheadLeft(clips, transitions || [], currentGlobalTime, timelineZoom);
-    const clientWidth = container.clientWidth;
-    const buffer = 80;
+    const updateIncoming = () => {
+      const clock = getPlaybackClock();
+      let nextId = null;
+      if (clock.clipId && clips.length) {
+        const time = globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset);
+        const hit = resolvePlayback(clips, transitions || [], time);
+        nextId = hit.incoming ? clips[hit.incoming.index]?.id || null : null;
+      }
+      if (incomingIdRef.current === nextId) return;
+      incomingIdRef.current = nextId;
+      setIncomingClipId(nextId);
+    };
+    updateIncoming();
+    return subscribePlaybackClock(updateIncoming);
+  }, [clips, transitions]);
 
-    if (playheadX < container.scrollLeft + buffer) {
-      container.scrollLeft = Math.max(0, playheadX - buffer);
-    } else if (playheadX > container.scrollLeft + clientWidth - buffer) {
-      container.scrollLeft = playheadX - clientWidth + buffer;
-    }
-  }, [currentGlobalTime, isPlaying, clips, transitions, timelineZoom]);
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const container = containerRef.current;
+    if (!container || !clips.length) return undefined;
+    const scrollToPlayhead = () => {
+      const clock = getPlaybackClock();
+      const time = clock.clipId
+        ? globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset)
+        : 0;
+      const playheadX = getPlayheadLeft(clips, transitions || [], time, timelineZoom);
+      const clientWidth = container.clientWidth;
+      const buffer = 80;
+
+      if (playheadX < container.scrollLeft + buffer) {
+        container.scrollLeft = Math.max(0, playheadX - buffer);
+      } else if (playheadX > container.scrollLeft + clientWidth - buffer) {
+        container.scrollLeft = playheadX - clientWidth + buffer;
+      }
+    };
+    scrollToPlayhead();
+    return subscribePlaybackClock(scrollToPlayhead);
+  }, [isPlaying, clips, transitions, timelineZoom]);
 
   const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
 
@@ -211,7 +275,10 @@ const ClipTrack = forwardRef(function ClipTrack(
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <div className="text-2xl mb-1.5 opacity-30">📽</div>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" className="mx-auto mb-2 text-neutral-600" aria-hidden="true">
+            <rect x="2.5" y="6.5" width="19" height="11" rx="2" stroke="currentColor" strokeWidth="1.2" />
+            <path d="M6.5 6.5v11M17.5 6.5v11M2.5 10.5h4M2.5 13.5h4M17.5 10.5h4M17.5 13.5h4" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
           <p className="text-xs text-neutral-500">La línea de tiempo está vacía</p>
           <p className="text-[10px] text-neutral-600 mt-0.5">Añade un clip desde la biblioteca</p>
         </div>
@@ -225,7 +292,6 @@ const ClipTrack = forwardRef(function ClipTrack(
   const leadingOffsetPx = startIndex > 0 && clipMetrics[startIndex]
     ? Math.max(0, clipMetrics[startIndex].startX)
     : 0;
-  const playheadX = getPlayheadLeft(clips, transitions || [], currentGlobalTime, timelineZoom);
 
   return (
     <div className="h-full">
@@ -274,9 +340,9 @@ const ClipTrack = forwardRef(function ClipTrack(
                       isActive={clip.id === activeClipId || clip.id === incomingClipId}
                       selectedTextId={selectedTextId}
                       canDelete={clips.length > 1}
-                      onSelect={() => onSelect(clip.id)}
-                      onDelete={() => onDelete(clip.id)}
-                      onDuplicate={() => onDuplicate?.(clip.id)}
+                      onSelect={onSelect}
+                      onDelete={onDelete}
+                      onDuplicate={onDuplicate}
                       onTrim={onTrimClip}
                       effectivePxPerSec={effectivePxPerSec}
                       overlapLeft={overlapInPx}
@@ -291,10 +357,11 @@ const ClipTrack = forwardRef(function ClipTrack(
                           className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
                           style={{ left: overlapOutPx > 0 ? -overlapOutPx / 2 : 0 }}
                         >
-                          <TransitionPicker
-                            value={transitions[i] || { type: 'none', durationSec: 0 }}
+                          <ClipSeam
+                            index={i}
+                            value={transitions[i] || EMPTY_TRANSITION}
                             maxDuration={seamMaxDur}
-                            onChange={(v) => onTransitionChange(i, v)}
+                            onChange={onTransitionChange}
                             onApplyAll={onApplyTransitionToAll}
                             canApplyAll={clips.length > 2}
                           />
@@ -306,12 +373,10 @@ const ClipTrack = forwardRef(function ClipTrack(
               })}
 
               {/* Cabezal vertical continuo sobre los clips */}
-              <div
-                className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-30"
-                style={{
-                  left: `${playheadX}px`,
-                  boxShadow: '0 0 10px rgba(34, 211, 238, 0.85), 0 0 4px rgba(22, 136, 255, 0.9)',
-                }}
+              <TrackPlayhead
+                clips={clips}
+                transitions={transitions}
+                timelineZoom={timelineZoom}
               />
             </div>
           </div>

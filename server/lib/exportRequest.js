@@ -51,7 +51,7 @@ function validateClips(clips) {
   });
 }
 
-function validateFileReferences(clips, fileCount, ratingOverlayFileCount = 0) {
+function validateFileReferences(clips, fileCount, ratingOverlayFileCount = 0, textOverlayFileCount = 0) {
   clips.forEach((clip) => {
     if (!Number.isInteger(clip.fileIndex) || clip.fileIndex < 0 || clip.fileIndex >= fileCount) {
       throw new ExportRequestError(`Invalid fileIndex ${clip.fileIndex} for clip ${clip.id}.`);
@@ -68,16 +68,25 @@ function validateFileReferences(clips, fileCount, ratingOverlayFileCount = 0) {
         throw new ExportRequestError(`Invalid rating overlay fileIndex ${clip.ratingOverlayFileIndex} for clip ${clip.id}.`);
       }
     }
+    (clip.texts || []).forEach((text) => {
+      if (text && text.overlayFileIndex != null) {
+        if (!Number.isInteger(text.overlayFileIndex)
+          || text.overlayFileIndex < 0
+          || text.overlayFileIndex >= textOverlayFileCount) {
+          throw new ExportRequestError(`Invalid text overlay fileIndex ${text.overlayFileIndex} for clip ${clip.id}.`);
+        }
+      }
+    });
   });
 }
 
-function parseExportRequest(body, fileCount, ratingOverlayFileCount = 0) {
+function parseExportRequest(body, fileCount, ratingOverlayFileCount = 0, textOverlayFileCount = 0) {
   const clips = parseField(body, 'clips', []);
   const transitions = parseField(body, 'transitions', {});
   const meta = { blur: 30, blurEnabled: true, ...parseField(body, 'meta', {}) };
   const exportConfig = parseField(body, 'exportConfig', {});
   validateClips(clips);
-  validateFileReferences(clips, fileCount, ratingOverlayFileCount);
+  validateFileReferences(clips, fileCount, ratingOverlayFileCount, textOverlayFileCount);
   if (!transitions || typeof transitions !== 'object' || Array.isArray(transitions)) {
     throw new ExportRequestError('Transitions must be an object keyed by adjacent clip IDs.');
   }

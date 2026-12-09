@@ -221,9 +221,9 @@ const ClipBlock = memo(function ClipBlock({
     window.addEventListener('pointercancel', onUp);
   };
 
-  const handleClick = (event) => {
+  const handleClick = () => {
     if (justTrimmedRef.current) return;
-    onSelect(event);
+    onSelect(clip.id);
   };
 
   const thumbs = thumbStore.url === fileUrl ? thumbStore.map : {};
@@ -353,7 +353,7 @@ const ClipBlock = memo(function ClipBlock({
             {onDuplicate && (
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+                onClick={(e) => { e.stopPropagation(); onDuplicate(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
                 className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Duplicar clip"
@@ -365,7 +365,7 @@ const ClipBlock = memo(function ClipBlock({
             {canDelete && (
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                onClick={(e) => { e.stopPropagation(); onDelete(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
                 className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-red-500 text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Eliminar clip"

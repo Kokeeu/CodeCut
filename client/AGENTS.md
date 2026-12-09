@@ -15,11 +15,11 @@ El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. 
 | Tarea | Empieza en |
 |---|---|
 | Cualquier edición de clips, textos o meta | `src/lib/projectDocument.js`, luego `src/hooks/useProjectState.js` |
-| Reproducción, seek, transiciones en preview | `src/lib/transitions.js`, `src/hooks/useEditor.js`, `src/App.jsx` |
+| Reproducción, seek, transiciones en preview | `src/lib/transitions.js`, `src/lib/playbackClock.js`, `src/components/PreviewStage.jsx`, `src/components/VideoPreview.jsx` |
 | Lienzo, drag de textos, PIP visual | `src/components/VideoPreview.jsx`, `src/components/preview/ClipMedia.jsx` |
 | Inspector | `src/components/PropertiesPanel.jsx` |
 | Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.js` |
-| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js` |
+| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/templateData.js` |
 | Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.js`, `src/hooks/useExportJob.js` |
 | YouTube en el cliente | `src/lib/youtubeImport.js`, `src/components/YouTubeImporter.jsx` |
 | Ranking colaborativo | `src/lib/collaborativeRanking.js`, `src/lib/collaborativeProject.js`, `src/components/CollaborativeTopDialog.jsx` |
@@ -31,7 +31,7 @@ El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. 
 `useProjectState` guarda dos mundos:
 
 - Documento con un solo undo: `clips`, `transitions`, `meta`. Toda mutación pasa por `dispatchDocument` → `reduceProjectDocument`. Una acción nueva se añade en el reducer puro y después se expone en el hook.
-- Fuera del undo: `files`, `activeClipId`, `currentOffset`, `selectedTextId`. `App.jsx` posee `isPlaying`, zoom, guías, atajos y `exportConfig`. El layout no entra al undo del documento.
+- Fuera del undo: `files`, `activeClipId`, `selectedTextId`. El offset de reproducción vive en el store `playbackClock` (`getPlaybackClock`/`setPlaybackClock`): `PreviewStage`, `ClipTrim`, el transporte, la regla y el playhead se suscriben por separado para que `App.jsx` no se re-renderice en cada tick. `App.jsx` posee `isPlaying`, zoom, guías, atajos y `exportConfig`. El layout no entra al undo del documento.
 
 Reglas:
 
@@ -43,8 +43,9 @@ Reglas:
 - La portada acepta carpetas y subcarpetas: filtra videos, ordena por ruta y nombre y rechaza el lote si supera el cupo. La lectura del drag-and-drop vive en `mediaDrop.js`.
 - Al reordenar, conserva la transición solo entre clips que ya eran vecinos.
 - Si Top Colaborativo está activo, los clips añadidos heredan la plantilla, el diseño del primer clip del Top y los valores predeterminados. Los puestos automáticos siguen el orden del timeline. `ranking/updated` aplica cada operación por lote como una acción del documento.
+- `meta.templateId` recuerda la plantilla activa. Al añadir un clip, hereda su estructura, tema y layout. Los textos principales guardan `dataKey`/`dataLabel`; los contadores usan `autoRank`/`autoLabel` y se recalculan al añadir, borrar, duplicar, reordenar o dividir. Editar el contenido de un texto automático lo convierte en manual.
 
-Clip de trabajo: `id`, `fileId`, `sourceStart`, `sourceEnd`, `speed`, `transform`, `crop`, `audio`, `pip`, `texts`, y cuando aplica `introEnd`, `templatePhase`, `videoLayout`, `collaborativeRating`. Texto: `id`, `text`, `x`, `y`, `size`, `font`, `color`, `align`, `startOffset`, `endOffset`, `animation`, más estilo de `DEFAULT_TEXT_STYLE` y `collaborativeField` opcional para el Top.
+Clip de trabajo: `id`, `fileId`, `sourceStart`, `sourceEnd`, `speed`, `transform`, `crop`, `audio`, `pip`, `texts`, y cuando aplica `introEnd`, `templatePhase`, `videoLayout`, `collaborativeRating`. Texto: `id`, `text`, `x`, `y`, `size`, `font`, `color`, `align`, `startOffset`, `endOffset`, `animation`, más estilo de `DEFAULT_TEXT_STYLE`, `dataKey`/`dataLabel`/`autoRank`/`autoLabel`/`hidden` y `collaborativeField` opcional para el Top.
 
 `meta.collaborativeRanking` guarda `participants`, `enabled` y las preferencias opcionales `title`, `rankOrder`, `filenameFormat`, `defaultArtist`. Los textos continúan siendo la fuente de canción/artista; no dupliques esos valores en otro estado. `syncCollaborativeDocument` resuelve título/puestos dentro del reducer para que preview, guardado y export coincidan. Los proyectos antiguos sin `rankOrder` mantienen puestos manuales. Reaplicar Top conserva contenidos y notas reconocibles, completa marcadores pendientes y restablece el diseño de la plantilla. Las notas nuevas empiezan vacías.
 
@@ -63,11 +64,13 @@ Velocidades permitidas: `0.25`, `0.5`, `0.75`, `1`, `1.5`, `2`, `3`.
 
 `VideoPreview` controla la reproducción del editor y expone `seekTo` por ref. `MediaPreviewModal` reproduce un archivo original desde la biblioteca con controles nativos; abrirlo pausa el editor y suspende sus atajos. Esta selección vive fuera del undo en `App.jsx`. Los clips del timeline usan `@dnd-kit/sortable`. Los textos se arrastran con eventos de puntero, no con dnd-kit.
 
+El inspector selecciona textos por su contenido y color, permite ocultarlos, duplicarlos, previsualizar su animación y aplicar el estilo del texto activo a todos los clips que comparten `dataKey`. El panel izquierdo ofrece presets, capas reordenables y miniaturas de plantillas con el fotograma del clip activo. El pool de medios permite quitar archivos no usados y liberar su copia en IndexedDB. `App.jsx` aplica los atajos NLE: `Supr`/`Backspace`, `I`/`O`, `Ctrl+D`, `M`, `[`/`]`, flechas para mover el texto seleccionado y `Shift+flechas` para saltos mayores.
+
 ## Cambios habituales
 
-Nueva plantilla: objeto en `TEMPLATES` (`id`, `name`, `font`, `color`, `blur`, `blurEnabled`, `texts`). Si el primer clip y los siguientes muestran textos distintos, usa `clipSequence` y la lógica de `clipTemplates.js`. Si incluye notas de varios participantes, `collaborativeRanking: true`.
+Nueva plantilla: objeto en `TEMPLATES` (`id`, `name`, `font`, `color`, `blur`, `blurEnabled`, `texts`). Si el primer clip y los siguientes muestran textos distintos, usa `clipSequence` y la lógica de `clipTemplates.js`. Si incluye notas de varios participantes, `collaborativeRanking: true`. Los textos principales que compartan estilo o conserven contenido al cambiar de plantilla llevan `dataKey`/`dataLabel`; los contadores automáticos añaden `autoRank` o `autoLabel`. Al aplicar una plantilla general no se abre ningún diálogo: el usuario edita directamente en el lienzo e inspector.
 
-Nueva fuente: `FONT_OPTIONS` y `FONT_CSS` en `CardMetadata.jsx`, import en `index.css`, y el par del servidor (TTF + `FONT_REGISTRY`). El id de fuente es estable.
+Nueva fuente: `FONT_OPTIONS` y `FONT_CSS` en `src/lib/fonts.js`, import en `index.css`, y el par del servidor (TTF + `FONT_REGISTRY`). El id de fuente es estable.
 
 Nueva animación de texto: entrada en `src/lib/textAnimations.js` con estilo de preview y, si se exporta, las mismas expresiones FFmpeg en `server/lib/textAnimations.js`. Tipos actuales: `fade-in`, `slide-up`, `slide-left`, `typewriter`, `bounce`, `scale-in`, `karaoke`.
 
@@ -77,9 +80,9 @@ Cambio de posición base del video: `MAIN_Y` en `CardTemplate.jsx`, `MAIN_VIDEO_
 
 ## Export e importación
 
-`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking viajan en `ratingOverlays`. No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
+`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking viajan en `ratingOverlays` y los badges de texto (`bgEnabled`, renderizados en `textBadgeOverlay.js`) viajan en `textOverlays` con `overlayFileIndex`, `overlayAnchorX` y `overlayAnchorY`. No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
 
-El export quita `collaborativeField` y `themeRole` de los textos, `themeId` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.14) y autoguardado sí conservan los campos vinculados y el tema.
+El export quita `collaborativeField`, `themeRole`, `dataKey`, `dataLabel`, `autoRank`, `autoLabel` y `hidden` de los textos, así como `themeId`, `templateId` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.15) y autoguardado sí conservan los campos de plantilla, los campos vinculados y el tema.
 
 YouTube en el cliente solo normaliza enlaces HTTPS de un video (`watch`, `youtu.be`, `shorts`, `embed`). Rechaza playlists, cuentas, directos y URLs con usuario, contraseña o puerto distinto de 443. La descarga ocurre en el servidor.
 

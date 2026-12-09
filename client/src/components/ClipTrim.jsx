@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import usePlaybackOffset from '../hooks/usePlaybackOffset.js';
+import RangeSlider from './RangeSlider.jsx';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -44,7 +46,55 @@ function parseTimeInput(str) {
 const MIN_GAP = 0.1;
 const FRAME_DURATION = 1 / 30;
 
-export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }) {
+const STEP_BUTTON_CLASS = 'w-7 h-7 shrink-0 rounded-lg border border-glass-border bg-glass-panel text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.06] text-[9px] transition-colors focus-ring';
+
+function TimecodeField({ label, seconds, onCommit, onStep }) {
+  const [draft, setDraft] = useState(null);
+  const display = draft ?? formatTimeInput(seconds);
+
+  const commit = () => {
+    if (draft === null) return;
+    const parsed = parseTimeInput(draft);
+    setDraft(null);
+    if (Number.isFinite(parsed)) onCommit(parsed);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 min-w-0">
+      <span className="control-label w-9 shrink-0">{label}</span>
+      <button type="button" onClick={() => onStep(-1)} className={STEP_BUTTON_CLASS} title="Retroceder 1 fotograma" aria-label={`${label}: retroceder 1 fotograma`}>
+        ◀
+      </button>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={display}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setDraft(null);
+            e.currentTarget.blur();
+          }
+        }}
+        className="flex-1 min-w-0 h-7 !px-2 !py-0 !text-[11px] font-mono tabular-nums text-center"
+        aria-label={`${label} del recorte`}
+      />
+      <button type="button" onClick={() => onStep(1)} className={STEP_BUTTON_CLASS} title="Avanzar 1 fotograma" aria-label={`${label}: avanzar 1 fotograma`}>
+        ▶
+      </button>
+    </div>
+  );
+}
+
+export default function ClipTrim({ clip, file, onChange, onSeek }) {
+  const currentOffset = usePlaybackOffset(clip?.id);
   const trackRef = useRef(null);
   const containerRef = useRef(null);
   const [dragging, setDragging] = useState(null);
@@ -119,8 +169,7 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
     setScrollLeft(e.target.scrollLeft);
   };
 
-  const handleTimeInput = (handle, value) => {
-    const t = parseTimeInput(value);
+  const handleTimeInput = (handle, t) => {
     if (handle === 'start') {
       onChange({ sourceStart: clamp(t, 0, clip.sourceEnd - MIN_GAP), sourceEnd: clip.sourceEnd });
     } else {
@@ -154,73 +203,27 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
   return (
     <div className="w-full">
       <div className="flex flex-col gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => adjustFrame('start', -1)}
-              className="w-6 h-6 rounded bg-editor-surface hover:bg-editor-hover text-neutral-300 text-xs border border-editor-border"
-              title="Retroceder 1 fotograma"
-            >
-              ◀
-            </button>
-            <label className="text-xs text-neutral-400 w-11">Inicio:</label>
-            <input
-              type="text"
-              value={formatTimeInput(clip.sourceStart)}
-              onChange={(e) => handleTimeInput('start', e.target.value)}
-              className="w-28 px-2 py-1 rounded text-xs font-mono"
-            />
-            <button
-              onClick={() => adjustFrame('start', 1)}
-              className="w-6 h-6 rounded bg-editor-surface hover:bg-editor-hover text-neutral-300 text-xs border border-editor-border"
-              title="Avanzar 1 fotograma"
-            >
-              ▶
-            </button>
-          </div>
+        <TimecodeField label="Inicio" seconds={clip.sourceStart} onCommit={(t) => handleTimeInput('start', t)} onStep={(direction) => adjustFrame('start', direction)} />
+        <TimecodeField label="Fin" seconds={clip.sourceEnd} onCommit={(t) => handleTimeInput('end', t)} onStep={(direction) => adjustFrame('end', direction)} />
+        <div className="grid grid-cols-2 gap-1.5">
           <button
+            type="button"
             onClick={setInPoint}
-            className="px-3 py-1 rounded bg-accent hover:bg-accent-hover text-xs text-white font-medium transition-colors"
-            title="Marcar punto actual como inicio"
+            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] text-white font-semibold transition-colors focus-ring"
+            title="Marcar el punto actual como inicio"
           >
             Marcar inicio
           </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => adjustFrame('end', -1)}
-              className="w-6 h-6 rounded bg-editor-surface hover:bg-editor-hover text-neutral-300 text-xs border border-editor-border"
-              title="Retroceder 1 fotograma"
-            >
-              ◀
-            </button>
-            <label className="text-xs text-neutral-400 w-11">Fin:</label>
-            <input
-              type="text"
-              value={formatTimeInput(clip.sourceEnd)}
-              onChange={(e) => handleTimeInput('end', e.target.value)}
-              className="w-28 px-2 py-1 rounded text-xs font-mono"
-            />
-            <button
-              onClick={() => adjustFrame('end', 1)}
-              className="w-6 h-6 rounded bg-editor-surface hover:bg-editor-hover text-neutral-300 text-xs border border-editor-border"
-              title="Avanzar 1 fotograma"
-            >
-              ▶
-            </button>
-          </div>
           <button
+            type="button"
             onClick={setOutPoint}
-            className="px-3 py-1 rounded bg-accent hover:bg-accent-hover text-xs text-white font-medium transition-colors"
-            title="Marcar punto actual como fin"
+            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] text-white font-semibold transition-colors focus-ring"
+            title="Marcar el punto actual como fin"
           >
             Marcar fin
           </button>
         </div>
-
-        <div className="text-xs text-neutral-400 font-mono text-center">
+        <div className="text-[10px] text-neutral-400 font-mono text-center tabular-nums">
           Duración: {formatTime(Math.max(0, clip.sourceEnd - clip.sourceStart))}
         </div>
       </div>
@@ -229,7 +232,7 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
         <div
           ref={trackRef}
           onMouseDown={onTrackMouseDown}
-          className="relative h-16 rounded-lg bg-editor-surface cursor-pointer select-none border border-editor-border"
+          className="relative h-16 rounded-lg bg-glass-panel cursor-pointer select-none border border-glass-border"
           style={{ width: `${trackWidth}%`, minWidth: '100%' }}
         >
           {waveform && (
@@ -237,7 +240,7 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
               {waveform.map((peak, i) => (
                 <div
                   key={i}
-                  className="flex-1 bg-slate-400 rounded-t"
+                  className="flex-1 bg-neutral-400 rounded-t"
                   style={{ height: `${Math.max(2, peak * 100)}%` }}
                 />
               ))}
@@ -250,7 +253,7 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
           />
 
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-green-400 pointer-events-none"
+            className="absolute top-0 bottom-0 w-0.5 bg-signal shadow-[0_0_8px_rgba(34,211,238,0.7)] pointer-events-none"
             style={{ left: `${playheadPct}%` }}
           />
 
@@ -276,18 +279,18 @@ export default function ClipTrim({ clip, file, currentOffset, onChange, onSeek }
       </div>
 
       <div className="flex items-center gap-2 mt-3">
-        <span className="text-[10px] text-neutral-500 shrink-0">Zoom</span>
-        <input
-          type="range"
+        <span className="control-label shrink-0">Zoom</span>
+        <RangeSlider
           min="1"
           max="10"
           step="0.5"
           value={trimZoom}
           onChange={(e) => setTrimZoom(Number(e.target.value))}
-          className="flex-1 h-1"
+          className="flex-1 min-w-0"
+          aria-label="Zoom del recorte"
         />
-        <span className="text-[10px] font-mono text-neutral-400 w-8 text-right">
-          {trimZoom.toFixed(1)}x
+        <span className="control-value">
+          {trimZoom.toFixed(1)}×
         </span>
       </div>
     </div>

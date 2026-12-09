@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FONT_CSS } from '../CardMetadata.jsx';
+import { FONT_CSS } from '../../lib/fonts.js';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
 import { getAnimation, getKaraokeHighlight } from '../../lib/textAnimations.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
@@ -19,7 +19,7 @@ function hexToRgba(hex, alpha) {
 }
 
 export default function ClipMedia({
-  clip, fileUrl, videoRef, bgRef, pipRef, meta, displayScale, files,
+  clip, fileUrl, videoRef, bgCanvasRef, pipRef, meta, displayScale, files,
   currentOffset, interactive, selectedTextId, onSelectText, onEditTextInline, startTextDrag, textRefs,
   onPlay, onPause,
 }) {
@@ -72,16 +72,13 @@ export default function ClipMedia({
   return (
     <>
       {fileUrl && meta?.blurEnabled !== false && (
-        <video
-          ref={bgRef}
-          src={fileUrl}
-          muted
-          playsInline
-          className={coverCropStyle ? 'pointer-events-none' : 'absolute inset-0 w-full h-full object-cover pointer-events-none'}
-          style={{
-            ...(coverCropStyle || {}),
-            filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})`,
-          }}
+        <canvas
+          ref={bgCanvasRef}
+          width={108}
+          height={192}
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
       {meta?.blurEnabled === false && (
@@ -165,6 +162,7 @@ export default function ClipMedia({
         />
       )}
       {texts.map((text) => {
+        if (text.hidden) return null;
         const startOffset = Math.max(0, Number(text.startOffset) || 0);
         const endOffset = text.endOffset == null
           ? clipSourceDur
@@ -224,13 +222,13 @@ export default function ClipMedia({
         if (text.strokeEnabled && text.strokeWidth > 0) {
           textStyle.WebkitTextStroke = `${(text.strokeWidth || 2) * 2 * displayScale}px ${text.strokeColor || '#000000'}`;
           textStyle.paintOrder = 'stroke fill';
-        } else {
+        } else if (!text.bgEnabled) {
           textStyle.textShadow = '0 2px 8px rgba(0,0,0,0.7)';
         }
         if (text.bgEnabled) {
           textStyle.backgroundColor = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
-          textStyle.padding = `${(text.bgPadding || 12) * displayScale}px`;
-          textStyle.borderRadius = `${(text.bgRadius || 8) * displayScale}px`;
+          textStyle.padding = `${(text.bgPadding ?? 12) * displayScale}px`;
+          textStyle.borderRadius = `${(text.bgRadius ?? 8) * displayScale}px`;
         }
 
         return (
