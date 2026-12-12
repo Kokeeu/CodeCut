@@ -56,23 +56,6 @@ function DeleteButton({ file, onDeleteFile, usage, className = '' }) {
   );
 }
 
-function PreviewButton({ file, onPreviewFile }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onPreviewFile(file.id)}
-      disabled={!!file._pending || !file.url}
-      aria-label={`Vista previa de ${file.name}`}
-      className="mt-1 inline-flex items-center justify-center gap-1 w-full px-2 py-1 rounded-md border border-glass-border text-ink-muted text-[11px] font-medium hover:bg-glass-strong hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
-    >
-      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-        <path d="M4 2.5L9 6l-5 3.5v-7z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      </svg>
-      Vista previa
-    </button>
-  );
-}
-
 export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile, onRequestRelink, fileUsage }) {
   const readyFiles = files.filter((f) => !f._pending && f.duration > 0);
   const handleAddAll = () => {
@@ -85,67 +68,82 @@ export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile
         <button
           type="button"
           onClick={handleAddAll}
-          className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg bg-accent/15 border border-accent/25 text-signal text-[11px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-colors focus-ring"
+          className="inline-flex items-center justify-center gap-1.5 w-full h-8 px-2.5 rounded-lg bg-accent/15 border border-accent/25 text-signal text-[11px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-colors focus-ring"
           title="Añade todos los videos listos a la línea de tiempo en orden"
         >
           <PlusIcon />
-          Añadir todos a la línea de tiempo ({readyFiles.length})
+          Añadir todos al timeline ({readyFiles.length})
         </button>
       )}
       {files.map((f) => {
         const usage = (fileUsage?.[f.id]?.clips || 0) + (fileUsage?.[f.id]?.pip || 0);
+        const canPreview = Boolean(onPreviewFile && !f._pending && f.url);
         return (
           <div
             key={f.id}
             className="group rounded-xl bg-glass-panel border border-glass-border overflow-hidden card-hover"
           >
-            <div className="flex gap-2 p-2">
-              <div className="shrink-0">
+            <div className="flex items-center gap-2 p-1.5">
+              <button
+                type="button"
+                onClick={() => canPreview && onPreviewFile(f.id)}
+                disabled={!canPreview}
+                aria-label={`Vista previa de ${f.name}`}
+                title={canPreview ? `Vista previa de ${f.name}` : f.name}
+                className="relative shrink-0 w-14 h-10 rounded-lg overflow-hidden bg-glass-strong flex items-center justify-center text-ink-muted focus-ring disabled:cursor-default group/thumb"
+              >
                 {f.thumbnail ? (
                   <LazyImage
                     src={f.thumbnail}
                     alt={f.name}
-                    className="w-16 h-10 rounded-lg overflow-hidden"
+                    className="w-full h-full"
                   />
                 ) : (
-                  <div className="w-16 h-10 bg-glass-strong rounded-lg flex items-center justify-center text-ink-muted">
-                    <VideoIcon />
-                  </div>
+                  <VideoIcon />
                 )}
+                {canPreview && (
+                  <span className="absolute inset-0 bg-black/45 opacity-0 group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100 transition-opacity flex items-center justify-center text-white">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                      <path d="M4.5 3L11 7l-6.5 4V3z" />
+                    </svg>
+                  </span>
+                )}
+              </button>
+
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] text-ink font-medium truncate leading-tight" title={f.name}>
+                  {f.name}
+                </p>
+                <p className="text-[10px] text-ink-muted font-mono tracking-tight mt-0.5 truncate">
+                  {f._pending ? 'Pendiente' : formatTime(f.duration)}
+                  {usage > 0 ? ` · ${usage} ${usage === 1 ? 'uso' : 'usos'}` : ''}
+                </p>
               </div>
-              <div className="flex-1 min-w-0 flex flex-col justify-between gap-1">
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] text-ink font-medium truncate" title={f.name}>
-                      {f.name}
-                    </p>
-                    <p className="text-[10px] text-ink-muted font-mono tracking-tight">
-                      {f._pending ? 'Archivo pendiente' : formatTime(f.duration)}
-                      {usage > 0 ? ` · ${usage} ${usage === 1 ? 'uso' : 'usos'}` : ''}
-                    </p>
-                  </div>
-                  <DeleteButton file={f} onDeleteFile={onDeleteFile} usage={usage} />
-                </div>
+
+              <div className="flex items-center gap-1 shrink-0">
                 {f._pending ? (
                   <button
                     type="button"
                     onClick={() => onRequestRelink?.()}
-                    className="inline-flex items-center justify-center gap-1 w-full px-2 py-1 rounded-md bg-flare/15 border border-flare/30 text-flare-soft text-[10px] font-semibold hover:bg-flare/25 transition-all duration-150 focus-ring"
+                    title="Volver a cargar archivo pendiente"
+                    className="h-7 px-2 rounded-md bg-flare/15 border border-flare/35 text-flare-soft text-[10px] font-semibold hover:bg-flare/25 transition-colors focus-ring"
                   >
-                    Volver a cargar archivo
+                    Cargar
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onAddClip(f.id)}
                     disabled={!f.duration}
-                    className="inline-flex items-center justify-center gap-1 w-full px-2 py-1 rounded-md bg-accent/15 border border-accent/25 text-signal text-[10px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
+                    title={`Añadir «${f.name}» a la línea de tiempo`}
+                    aria-label={`Añadir ${f.name} a la línea de tiempo`}
+                    className="h-7 px-2 rounded-md bg-accent/15 border border-accent/30 text-signal text-[10px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring inline-flex items-center gap-1"
                   >
                     <PlusIcon />
-                    Línea de tiempo
+                    <span className="hidden sm:inline">Clip</span>
                   </button>
                 )}
-                {onPreviewFile && <PreviewButton file={f} onPreviewFile={onPreviewFile} />}
+                <DeleteButton file={f} onDeleteFile={onDeleteFile} usage={usage} className="w-7 h-7" />
               </div>
             </div>
           </div>
@@ -154,7 +152,7 @@ export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile
       {files.length === 0 && (
         <div className="p-4 rounded-xl bg-glass-panel border border-dashed border-glass-border text-center">
           <p className="text-[11px] text-ink-muted leading-relaxed">
-            Aún no hay medios. Suelta videos aquí o añádelos para comenzar tu proyecto.
+            Aún no hay medios. Suelta videos aquí o añádelos arriba para comenzar tu proyecto.
           </p>
         </div>
       )}

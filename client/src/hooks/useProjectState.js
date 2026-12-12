@@ -14,8 +14,10 @@ import {
 } from '../lib/projectDefaults.js';
 import { normalizeCrop } from '../lib/crop.js';
 import { DEFAULT_THEME_ID, resolveTemplateWithTheme } from '../lib/templateThemes.js';
+import { findCustomTemplateById } from '../lib/customTemplates.js';
 import { applyClipTemplate, sliceClipTexts } from '../lib/clipTemplates.js';
-import { copyCollaborativeStyle, getCollaborativeFields } from '../lib/collaborativeProject.js';
+import { estimateTextBoxHeight } from '../lib/textBadgeOverlay.js';
+import { copyCollaborativeStyle, getCollaborativeFields, parseSongFilename } from '../lib/collaborativeProject.js';
 import { collectClipData, isPlaceholderDataText } from '../lib/templateData.js';
 import {
   createEmptyDocument,
@@ -36,11 +38,14 @@ import {
 } from '../lib/mediaStore.js';
 
 const TEXT_STYLE_KEYS = [
-  'x', 'y', 'size', 'font', 'color', 'align', 'animation', 'outAnimation',
+  'x', 'y', 'size', 'font', 'fontWeight', 'color', 'align', 'animation', 'outAnimation',
   'bgEnabled', 'bgColor', 'bgPadding', 'bgPaddingX', 'bgPaddingY', 'bgRadius', 'bgOpacity',
+  'bgBorderWidth', 'bgBorderColor', 'bgAccentBar', 'bgAccentColor',
   'strokeEnabled', 'strokeColor', 'strokeWidth',
-  'shadowEnabled', 'shadowColor', 'shadowBlur',
-  'rotation', 'uppercase', 'letterSpacing', 'lineHeight', 'maxWidth', 'karaokeColor',
+  'shadowEnabled', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY',
+  'gradientEnabled', 'gradientColor',
+  'rotation', 'uppercase', 'letterSpacing', 'lineHeight', 'maxWidth', 'autoFit',
+  'karaokeColor', 'karaokeBgEnabled', 'karaokeBgColor',
 ];
 
 function base64ToBlobUrl(base64) {
@@ -162,7 +167,8 @@ export default function useProjectState() {
   const activeTemplate = useMemo(() => {
     const templateId = meta.templateId
       || (meta.collaborativeRanking?.enabled ? 'tpl-top-musical-colaborativo' : null);
-    return TEMPLATES.find((template) => template.id === templateId) || null;
+    if (!templateId) return null;
+    return TEMPLATES.find((template) => template.id === templateId) || findCustomTemplateById(templateId);
   }, [meta.templateId, meta.collaborativeRanking?.enabled]);
 
   const dispatchDocument = useCallback((action, tag) => {
@@ -278,12 +284,13 @@ export default function useProjectState() {
     if (activeTemplate?.collaborativeRanking) {
       clip = prepareCollaborativeClip(base);
     } else if (activeTemplate) {
-      const mainCount = clips.filter((candidate) => candidate.templatePhase !== 'intro').length + 1;
+      const mainCount = clips.filter((candidate) => candidate.templatePhase !== 'intro' && candidate.templatePhase !== 'outro').length + 1;
       clip = applyClipTemplate(base, activeTemplate, 0, [], {
         includeIntro: false,
         mainIndex: mainCount - 1,
         mainCount,
         themeId: meta.themeId,
+        rankOrder: meta.rankOrder,
         fileName: f.name,
       });
     }
@@ -436,16 +443,198 @@ export default function useProjectState() {
   const handleApplyTextStyleToAll = useCallback((textId) => {
     if (!activeClip) return;
     const source = (activeClip.texts || []).find((text) => text.id === textId);
-    if (!source?.dataKey) return;
+    if (!source || (!source.dataKey && !source.copyGroupId && !source.themeRole)) return;
     const style = Object.fromEntries(TEXT_STYLE_KEYS
       .filter((key) => source[key] !== undefined)
       .map((key) => [key, source[key] && typeof source[key] === 'object' ? { ...source[key] } : source[key]]));
     dispatchDocument({
       type: 'texts/style-applied',
-      dataKey: source.dataKey,
+      dataKey: source.dataKey || null,
+      copyGroupId: source.copyGroupId || null,
+      themeRole: source.themeRole || null,
       style,
     }, 'apply-text-style');
   }, [activeClip, dispatchDocument]);
+
+  const handleCopyTextToAll = useCallback((textId) => {
+    if (!activeClip || clips.length <= 1) return;
+    const source = (activeClip.texts || []).find((text) => text.id === textId);
+    if (!source) return;
+    const copyGroupId = source.copyGroupId || nextId('grp');
+    const {
+      id: _id,
+      autoRank: _autoRank,
+      autoLabel: _autoLabel,
+      dataKey: _dataKey,
+      dataLabel: _dataLabel,
+      collaborativeField: _collaborativeField,
+      ...baseProps
+    } = source;
+    const clonesByClipId = {};
+    clips.forEach((clip) => {
+      if (clip.id === activeClip.id) return;
+      const dur = Math.max(0.1, (Number(clip.sourceEnd) || 0) - (Number(clip.sourceStart) || 0));
+      const startOff = Math.min(Math.max(0, Number(source.startOffset) || 0), Math.max(0, dur - 0.1));
+      const sourceClipDur = Math.max(0.1, activeClip.sourceEnd - activeClip.sourceStart);
+      const reachedEnd = source.endOffset == null || Number(source.endOffset) >= sourceClipDur - 0.1;
+      const endOff = reachedEnd ? dur : Math.min(dur, Math.max(startOff + 0.1, Number(source.endOffset) || dur));
+      clonesByClipId[clip.id] = {
+        ...baseProps,
+        id: nextId('text'),
+        copyGroupId,
+        startOffset: startOff,
+        endOffset: endOff,
+        animation: source.animation ? { ...source.animation } : null,
+        outAnimation: source.outAnimation ? { ...source.outAnimation } : null,
+      };
+    });
+    dispatchDocument({
+      type: 'text/copied-to-all',
+      sourceClipId: activeClip.id,
+      sourceTextId: source.id,
+      copyGroupId,
+      clonesByClipId,
+    }, 'copy-text-all');
+  }, [activeClip, clips, dispatchDocument]);
+
+  const handleSyncTextContentToAll = useCallback((textId) => {
+    if (!activeClip) return;
+    const source = (activeClip.texts || []).find((text) => text.id === textId);
+    if (!source?.dataKey) return;
+    dispatchDocument({
+      type: 'texts/content-synced',
+      dataKey: source.dataKey,
+      text: source.text || '',
+    }, 'sync-text-content');
+  }, [activeClip, dispatchDocument]);
+
+  const handleBatchUpdateTexts = useCallback((updatesByClip) => {
+    if (!updatesByClip || Object.keys(updatesByClip).length === 0) return;
+    dispatchDocument({ type: 'texts/batch-updated', updatesByClip }, 'batch-text-update');
+  }, [dispatchDocument]);
+
+  const handleAutofillTextsFromFiles = useCallback((format = 'artist-song', overwrite = false) => {
+    const updatesByClip = {};
+    let changedCount = 0;
+    clips.forEach((clip) => {
+      if (clip.templatePhase === 'intro' || clip.templatePhase === 'outro') return;
+      const file = fileById[clip.fileId];
+      if (!file?.name) return;
+      const parsed = parseSongFilename(file.name, format);
+      const clipUpdates = {};
+      (clip.texts || []).forEach((text) => {
+        if (!text.dataKey || text.autoRank || text.autoLabel) return;
+        const canFill = overwrite || isPlaceholderDataText(text.dataKey, text.text);
+        if (!canFill) return;
+        let nextVal = null;
+        if (text.dataKey === 'song' && parsed.song) nextVal = parsed.song;
+        else if (text.dataKey === 'artist' && parsed.artist) nextVal = parsed.artist;
+        else if (text.dataKey === 'title' && parsed.song) nextVal = parsed.song;
+        else if (text.dataKey === 'header' && parsed.song) {
+          nextVal = parsed.artist ? `${parsed.song} — ${parsed.artist}` : parsed.song;
+        }
+        if (nextVal && nextVal !== text.text) {
+          clipUpdates[text.id] = { text: nextVal };
+          changedCount += 1;
+        }
+      });
+      if (Object.keys(clipUpdates).length > 0) updatesByClip[clip.id] = clipUpdates;
+    });
+    if (changedCount > 0) {
+      dispatchDocument({ type: 'texts/batch-updated', updatesByClip }, 'autofill-texts');
+    }
+    return changedCount;
+  }, [clips, fileById, dispatchDocument]);
+
+  const handleAutoStackTexts = useCallback(() => {
+    if (!activeClip) return;
+    const visible = (activeClip.texts || [])
+      .filter((t) => !t.hidden)
+      .sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
+    if (visible.length < 2) return;
+    const clipDur = Math.max(0.1, (Number(activeClip.sourceEnd) || 0) - (Number(activeClip.sourceStart) || 0));
+    const minGap = 40;
+    const updates = {};
+    const placed = [];
+    visible.forEach((text) => {
+      const y = Number(text.y) || 0;
+      const estHeight = estimateTextBoxHeight(text);
+      const start = Math.max(0, Number(text.startOffset) || 0);
+      const end = text.endOffset == null ? clipDur : Math.min(clipDur, Math.max(start, Number(text.endOffset)));
+      let minAllowedY = -Infinity;
+      for (const prev of placed) {
+        if (start < prev.end - 0.02 && prev.start < end - 0.02) {
+          minAllowedY = Math.max(minAllowedY, prev.bottom + minGap);
+        }
+      }
+      let nextY = y;
+      if (y < minAllowedY) {
+        nextY = Math.min(1620, Math.round(minAllowedY));
+      }
+      if (Math.abs(nextY - y) >= 2) {
+        updates[text.id] = { y: nextY };
+      }
+      placed.push({ bottom: nextY + estHeight, start, end });
+    });
+    if (Object.keys(updates).length > 0) {
+      dispatchDocument({ type: 'texts/batch-updated', updatesByClip: { [activeClip.id]: updates } }, 'auto-stack-texts');
+    }
+  }, [activeClip, dispatchDocument]);
+
+  const handleChangeRankOrder = useCallback((rankOrder) => {
+    dispatchDocument({ type: 'meta/rank-order-updated', rankOrder }, 'rank-order');
+  }, [dispatchDocument]);
+
+  const handleChangeClipPhase = useCallback((clipId, phase) => {
+    const clipIndex = clips.findIndex((c) => c.id === clipId);
+    if (clipIndex < 0) return;
+    const targetClip = clips[clipIndex];
+    const tpl = activeTemplate || TEMPLATES[0];
+    const previousData = {};
+    for (const [key, value] of Object.entries(collectClipData(targetClip))) {
+      if (!isPlaceholderDataText(key, value)) previousData[key] = value;
+    }
+    const mainCount = Math.max(1, clips.filter((c) => c.templatePhase !== 'intro' && c.templatePhase !== 'outro').length);
+    const updated = applyClipTemplate(targetClip, tpl, clipIndex, meta?.collaborativeRanking?.participants || [], {
+      forcedPhase: phase,
+      includeIntro: phase === 'intro',
+      includeOutro: phase === 'outro',
+      clipCount: clips.length,
+      themeId: meta.themeId,
+      rankOrder: meta.rankOrder,
+      mainIndex: Math.max(0, clipIndex - (clips[0]?.templatePhase === 'intro' ? 1 : 0)),
+      mainCount,
+      fileName: fileById[targetClip.fileId]?.name,
+      previousData,
+    });
+    dispatchDocument({ type: 'clip/updated', clipId, patch: updated }, 'clip-phase');
+  }, [clips, activeTemplate, meta, fileById, dispatchDocument]);
+
+  const handleApplyTemplateToClip = useCallback((template, options = {}) => {
+    if (!template || !activeClip) return;
+    const themeId = options.themeId || meta.themeId || DEFAULT_THEME_ID;
+    const themedTemplate = resolveTemplateWithTheme(template, themeId);
+    const clipIndex = clips.findIndex((c) => c.id === activeClip.id);
+    const previousData = {};
+    for (const [key, value] of Object.entries(collectClipData(activeClip))) {
+      if (!isPlaceholderDataText(key, value)) previousData[key] = value;
+    }
+    const mainCount = Math.max(1, clips.filter((c) => c.templatePhase !== 'intro' && c.templatePhase !== 'outro').length);
+    const updated = applyClipTemplate(activeClip, themedTemplate, Math.max(0, clipIndex), [], {
+      forcedPhase: 'main',
+      includeIntro: false,
+      includeOutro: false,
+      clipCount: clips.length,
+      themeId,
+      rankOrder: meta.rankOrder,
+      mainIndex: Math.max(0, clipIndex),
+      mainCount,
+      fileName: fileById[activeClip.fileId]?.name,
+      previousData,
+    });
+    dispatchDocument({ type: 'clip/updated', clipId: activeClip.id, patch: updated }, 'apply-template-clip');
+    setSelectedTextId(null);
+  }, [activeClip, clips, meta, fileById, dispatchDocument]);
 
   const handleUpdateText = useCallback((id, partial) => {
     dispatchDocument({
@@ -589,6 +778,7 @@ export default function useProjectState() {
         includeOutro: useOutro,
         clipCount: clips.length,
         themeId,
+        rankOrder: meta.rankOrder,
         mainIndex: useIntro ? Math.max(0, index - 1) : index,
         mainCount,
         title: collaborativeRanking?.title,
@@ -604,10 +794,12 @@ export default function useProjectState() {
       themeId,
       blur: themedTemplate.blur,
       blurEnabled: themedTemplate.blurEnabled,
-      ...(themedTemplate.scrimTop !== undefined ? { scrimTop: themedTemplate.scrimTop } : {}),
-      ...(themedTemplate.scrimBottom !== undefined ? { scrimBottom: themedTemplate.scrimBottom } : {}),
-      ...(themedTemplate.progressBar !== undefined ? { progressBar: themedTemplate.progressBar } : {}),
-      ...(themedTemplate.frameBorder !== undefined ? { frameBorder: themedTemplate.frameBorder } : {}),
+      ...(themedTemplate.scrimTop !== undefined ? { scrimTop: themedTemplate.scrimTop } : { scrimTop: 0 }),
+      ...(themedTemplate.scrimBottom !== undefined ? { scrimBottom: themedTemplate.scrimBottom } : { scrimBottom: 0 }),
+      ...(themedTemplate.progressBar !== undefined ? { progressBar: themedTemplate.progressBar } : { progressBar: false }),
+      progressBarColor: themedTemplate.progressBarColor ?? null,
+      ...(themedTemplate.frameBorder !== undefined ? { frameBorder: themedTemplate.frameBorder } : { frameBorder: false }),
+      frameBorderColor: themedTemplate.frameBorderColor ?? null,
       ...(collaborativeRanking ? { collaborativeRanking } : {}),
     };
     const nextTransitions = themedTemplate.defaultTransition && clips.length > 1
@@ -683,6 +875,7 @@ export default function useProjectState() {
           ...(t.dataLabel ? { dataLabel: t.dataLabel } : {}),
           ...(t.autoRank ? { autoRank: t.autoRank } : {}),
           ...(t.autoLabel ? { autoLabel: t.autoLabel } : {}),
+          ...(t.copyGroupId ? { copyGroupId: t.copyGroupId } : {}),
           ...(t.hidden ? { hidden: true } : {}),
           x: t.x,
           y: t.y,
@@ -734,6 +927,7 @@ export default function useProjectState() {
           ...(t.dataLabel ? { dataLabel: t.dataLabel } : {}),
           ...(t.autoRank ? { autoRank: t.autoRank } : {}),
           ...(t.autoLabel ? { autoLabel: t.autoLabel } : {}),
+          ...(t.copyGroupId ? { copyGroupId: t.copyGroupId } : {}),
           ...(t.hidden ? { hidden: true } : {}),
           x: t.x,
           y: t.y,
@@ -901,6 +1095,14 @@ export default function useProjectState() {
     handleDuplicateText,
     handleReorderText,
     handleApplyTextStyleToAll,
+    handleCopyTextToAll,
+    handleSyncTextContentToAll,
+    handleBatchUpdateTexts,
+    handleAutofillTextsFromFiles,
+    handleAutoStackTexts,
+    handleChangeRankOrder,
+    handleChangeClipPhase,
+    handleApplyTemplateToClip,
     handleSplit,
     handleTransitionChange,
     handleApplyTransitionToAll,

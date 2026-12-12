@@ -1,17 +1,19 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { FONT_CSS } from '../lib/fonts.js';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.jsx';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../lib/projectDefaults.js';
+import { resolveAutoFitFontSize } from '../lib/textBadgeOverlay.js';
 
 const EXPORT_H = 1920;
 const EXPORT_W = 1080;
 const MAIN_Y = 360;
 
 function hexToRgba(hex, alpha) {
-  const value = hex || '#000000';
-  const red = parseInt(value.slice(1, 3), 16);
-  const green = parseInt(value.slice(3, 5), 16);
-  const blue = parseInt(value.slice(5, 7), 16);
+  const value = String(hex || '#000000').replace(/^#/, '');
+  const safe = /^[0-9a-fA-F]{6}$/.test(value) ? value : '000000';
+  const red = parseInt(safe.slice(0, 2), 16);
+  const green = parseInt(safe.slice(2, 4), 16);
+  const blue = parseInt(safe.slice(4, 6), 16);
   return `rgba(${red},${green},${blue},${alpha})`;
 }
 
@@ -28,6 +30,12 @@ export default function CardTemplate({
   color = '#ffffff',
   blur = 30,
   blurEnabled = true,
+  scrimTop = 0,
+  scrimBottom = 0,
+  progressBar = false,
+  progressBarColor = null,
+  frameBorder = false,
+  frameBorderColor = null,
   transform,
   height = 520,
   isActive = false,
@@ -40,12 +48,30 @@ export default function CardTemplate({
 }) {
   const videoRef = useRef(null);
   const bgRef = useRef(null);
+  const [, setFontsTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts) return undefined;
+    let cancelled = false;
+    const bump = () => {
+      if (!cancelled) setFontsTick((n) => n + 1);
+    };
+    document.fonts.ready?.then(bump).catch(() => {});
+    document.fonts.addEventListener?.('loadingdone', bump);
+    return () => {
+      cancelled = true;
+      document.fonts.removeEventListener?.('loadingdone', bump);
+    };
+  }, []);
   const cardW = height * (9 / 16);
   const ds = height / EXPORT_H;
   const t = transform || { x: 0, y: 0, scale: 1 };
   const fontFamily = FONT_CSS[font] || FONT_CSS.inter;
   const blurPx = (Number(blur) || 0) * ds;
   const previewBrightness = 1 + BG_BRIGHTNESS;
+  const safeScrimTop = Math.max(0, Math.min(0.85, Number(scrimTop) || 0));
+  const safeScrimBottom = Math.max(0, Math.min(0.85, Number(scrimBottom) || 0));
+  const frameBorderCss = frameBorderColor ? hexToRgba(frameBorderColor, 0.65) : 'rgba(255,255,255,0.28)';
 
   useEffect(() => {
     const v = videoRef.current;
@@ -94,7 +120,7 @@ export default function CardTemplate({
           style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
-      {(!videoUrl || blurEnabled === false) && (
+      {(!videoUrl && !previewImage || blurEnabled === false) && (
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
@@ -118,8 +144,8 @@ export default function CardTemplate({
                 top: `${MAIN_Y * ds}px`,
                 height: `${EXPORT_W * 9 / 16 * ds}px`,
                 background: 'linear-gradient(135deg, rgba(71, 105, 156, 0.85) 0%, rgba(23, 37, 66, 0.94) 100%)',
-                borderTop: '1px solid rgba(255,255,255,0.14)',
-                borderBottom: '1px solid rgba(255,255,255,0.14)',
+                borderTop: frameBorder ? `${Math.max(1, 3 * ds)}px solid ${frameBorderCss}` : '1px solid rgba(255,255,255,0.14)',
+                borderBottom: frameBorder ? `${Math.max(1, 3 * ds)}px solid ${frameBorderCss}` : '1px solid rgba(255,255,255,0.14)',
               }}
         >
           {previewImage && (
@@ -131,6 +157,38 @@ export default function CardTemplate({
             />
           )}
         </div>
+      )}
+
+      {safeScrimTop > 0 && (
+        <div
+          className="absolute top-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: '26%',
+            background: `linear-gradient(to bottom, rgba(0,0,0,${safeScrimTop}), rgba(0,0,0,0))`,
+            zIndex: 14,
+          }}
+        />
+      )}
+      {safeScrimBottom > 0 && (
+        <div
+          className="absolute bottom-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: '32%',
+            background: `linear-gradient(to top, rgba(0,0,0,${safeScrimBottom}), rgba(0,0,0,0))`,
+            zIndex: 14,
+          }}
+        />
+      )}
+      {progressBar && (
+        <div
+          className="absolute top-0 left-0 pointer-events-none"
+          style={{
+            height: `${Math.max(2, 6 * ds)}px`,
+            width: '58%',
+            backgroundColor: hexToRgba(progressBarColor || '#22d3ee', 0.92),
+            zIndex: 16,
+          }}
+        />
       )}
 
       {headerText && (
@@ -169,13 +227,25 @@ export default function CardTemplate({
           }}
         />
       ) : showPlaceholder ? (
-        <div className="absolute inset-0 flex items-center justify-center text-slate-600 text-sm pointer-events-none">
+        <div className="absolute inset-0 flex items-center justify-center text-ink-muted text-sm pointer-events-none">
           Sin video
         </div>
       ) : null}
 
       {texts && texts.length > 0 && texts.map((tx) => {
         const align = tx.align || 'left';
+        const rawText = String(tx.text || '');
+        const displayText = tx.uppercase ? rawText.toUpperCase() : rawText;
+        const fittedSize = resolveAutoFitFontSize(tx, rawText);
+        const maxWidthPx = Number(tx.maxWidth) > 0 ? Math.max(40, Number(tx.maxWidth)) * ds : 0;
+        const hasBg = Boolean(tx.bgEnabled);
+        const hasAccentBar = hasBg && Boolean(tx.bgAccentBar);
+        const accentBarW = hasAccentBar ? Math.max(1.5, Math.round(6 * ds)) : 0;
+        const padX = Number(tx.bgPaddingX ?? tx.bgPadding ?? 12) * ds;
+        const padLeft = padX + (hasAccentBar ? accentBarW + 6 * ds : 0);
+        const padY = Number(tx.bgPaddingY ?? tx.bgPadding ?? 12) * ds;
+        const bgBorderWidth = hasBg ? Math.max(0, Math.min(8, Number(tx.bgBorderWidth) || 0)) * ds : 0;
+        const letterSpacingPx = (Number(tx.letterSpacing) || 0) * ds;
         const transforms = [
           align === 'center' ? 'translateX(-50%)' : align === 'right' ? 'translateX(-100%)' : null,
           tx.rotation ? `rotate(${tx.rotation}deg)` : null,
@@ -188,27 +258,65 @@ export default function CardTemplate({
           transform: transforms.length ? transforms.join(' ') : undefined,
           color: tx.color || color,
           fontFamily: FONT_CSS[tx.font] || fontFamily,
-          fontSize: `${(tx.size || 60) * ds}px`,
-          fontWeight: 700,
-          lineHeight: 1.2,
-          whiteSpace: 'pre',
+          fontSize: `${fittedSize * ds}px`,
+          fontWeight: Number(tx.fontWeight) || 700,
+          lineHeight: Number(tx.lineHeight) || 1.2,
+          letterSpacing: letterSpacingPx ? `${letterSpacingPx}px` : '0px',
+          fontFeatureSettings: 'normal',
+          width: maxWidthPx ? 'max-content' : undefined,
+          maxWidth: maxWidthPx ? `${maxWidthPx}px` : undefined,
+          boxSizing: maxWidthPx ? 'content-box' : undefined,
+          whiteSpace: maxWidthPx ? 'pre-wrap' : 'pre',
+          wordBreak: maxWidthPx ? 'break-word' : undefined,
+          overflowWrap: maxWidthPx ? 'break-word' : undefined,
           textAlign: align,
+          overflow: hasAccentBar ? 'hidden' : undefined,
           zIndex: 20,
         };
         if (tx.strokeEnabled && tx.strokeWidth > 0) {
           style.WebkitTextStroke = `${Math.max(0.5, (tx.strokeWidth || 2) * ds * 2)}px ${tx.strokeColor || '#000000'}`;
           style.paintOrder = 'stroke fill';
-        } else if (!tx.bgEnabled) {
+        }
+        if (tx.shadowEnabled) {
+          const sx = (Number(tx.shadowOffsetX) || 0) * ds;
+          const sy = (Number.isFinite(Number(tx.shadowOffsetY)) ? Number(tx.shadowOffsetY) : 3) * ds;
+          const sb = Math.max(0, Number(tx.shadowBlur ?? 12)) * ds;
+          style.textShadow = `${sx}px ${sy}px ${sb}px ${tx.shadowColor || '#000000'}`;
+        } else if (!hasBg && !(tx.strokeEnabled && tx.strokeWidth > 0)) {
           style.textShadow = '0 2px 8px rgba(0,0,0,0.75)';
         }
-        if (tx.bgEnabled) {
+        if (hasBg) {
           style.backgroundColor = hexToRgba(tx.bgColor || '#000000', tx.bgOpacity ?? 0.7);
-          style.padding = `${(tx.bgPadding ?? 12) * ds}px`;
+          style.padding = `${padY}px ${padX}px ${padY}px ${padLeft}px`;
           style.borderRadius = `${(tx.bgRadius ?? 8) * ds}px`;
+          if (bgBorderWidth > 0) {
+            style.border = `${Math.max(0.75, bgBorderWidth)}px solid ${tx.bgBorderColor || '#22d3ee'}`;
+          }
         }
+        const gradientInnerStyle = tx.gradientEnabled && tx.gradientColor
+          ? {
+              backgroundImage: `linear-gradient(135deg, ${tx.color || '#ffffff'}, ${tx.gradientColor})`,
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+            }
+          : undefined;
         return (
           <div key={tx.id} className="pointer-events-none" style={style}>
-            {tx.text}
+            {hasAccentBar && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: `${accentBarW}px`,
+                  backgroundColor: tx.bgAccentColor || tx.bgBorderColor || '#22d3ee',
+                }}
+              />
+            )}
+            {gradientInnerStyle ? <span style={gradientInnerStyle}>{displayText}</span> : displayText}
           </div>
         );
       })}

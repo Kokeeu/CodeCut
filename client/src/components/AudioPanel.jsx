@@ -10,21 +10,35 @@ export default function AudioPanel({ audio, onChange }) {
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => set('mute', !mute)}
           aria-pressed={mute}
+          title="Silenciar o activar el audio del clip (M)"
           className={[
-            'h-7 px-2.5 rounded-lg border text-[10px] font-semibold transition-colors focus-ring shrink-0',
+            'h-7 px-2.5 rounded-lg border text-[10px] font-semibold transition-colors focus-ring shrink-0 inline-flex items-center gap-1.5',
             mute
-              ? 'bg-flare/[0.12] border-flare/35 text-flare'
-              : 'bg-glass-panel border-glass-border text-neutral-400 hover:text-neutral-200',
+              ? 'bg-flare/[0.12] border-flare/35 text-flare-soft'
+              : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink hover:border-glass-border-strong',
           ].join(' ')}
         >
+          <span className={['w-1.5 h-1.5 rounded-full', mute ? 'bg-flare' : 'bg-signal'].join(' ')} />
           {mute ? 'Silenciado' : 'Audio activo'}
         </button>
-        <span className="control-label shrink-0">Volumen</span>
+        {vol > 1 && !mute && (
+          <button
+            type="button"
+            onClick={() => set('volume', 1)}
+            className="h-7 px-2 rounded-lg border border-signal/30 bg-signal/10 text-[10px] font-semibold text-signal hover:bg-signal/20 transition-colors focus-ring"
+            title="Volver el volumen al 100%"
+          >
+            Restablecer 100%
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="control-label w-14 shrink-0">Volumen</span>
         <RangeSlider
           min="0"
           max="2"
@@ -39,18 +53,6 @@ export default function AudioPanel({ audio, onChange }) {
           {Math.round(vol * 100)}%
         </span>
       </div>
-      {vol > 1 && !mute && (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-ink-muted">
-          <span>Refuerzo activo (&gt;100%).</span>
-          <button
-            type="button"
-            onClick={() => set('volume', 1)}
-            className="text-signal hover:text-ink font-semibold focus-ring rounded px-1"
-          >
-            Restablecer 100%
-          </button>
-        </div>
-      )}
       <div className="flex items-center gap-2">
         <span className="control-label w-14 shrink-0">Entrada</span>
         <RangeSlider

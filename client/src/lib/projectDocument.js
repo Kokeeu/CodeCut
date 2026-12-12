@@ -1,4 +1,5 @@
 import { DEFAULT_META, DEFAULT_TRANSITION, TEMPLATES } from './projectDefaults.js';
+import { loadCustomTemplates } from './customTemplates.js';
 import { sanitizeTransition } from './transitions.js';
 import { normalizeCrop } from './crop.js';
 import { applyThemeToDocument } from './templateThemes.js';
@@ -12,6 +13,8 @@ const RESEQUENCE_ACTIONS = new Set([
   'clip/duplicated',
   'clips/reordered',
   'clip/split',
+  'clip/updated',
+  'meta/rank-order-updated',
 ]);
 
 function alignTextsToTrim(texts, oldDuration, newDuration) {
@@ -56,8 +59,8 @@ function updateClip(clips, clipId, update) {
 
 export function reduceProjectDocument(document, action) {
   let next = reduceDocumentAction(document, action);
-  if (RESEQUENCE_ACTIONS.has(action.type) && next.clips !== document.clips) {
-    const resequenced = resequenceTemplateClips(next.clips);
+  if (RESEQUENCE_ACTIONS.has(action.type) && (next.clips !== document.clips || next.meta?.rankOrder !== document.meta?.rankOrder)) {
+    const resequenced = resequenceTemplateClips(next.clips, next.meta?.rankOrder || null);
     if (resequenced !== next.clips) next = { ...next, clips: resequenced };
   }
   if (action.type === 'text/updated' && typeof action.patch.text === 'string' && next.meta?.collaborativeRanking?.enabled) {
@@ -230,13 +233,108 @@ function reduceDocumentAction(document, action) {
     }
 
     case 'texts/style-applied': {
-      if (!action.dataKey || !action.style) return document;
+      if (!action.style) return document;
+      const { dataKey, copyGroupId, themeRole } = action;
+      if (!dataKey && !copyGroupId && !themeRole) return document;
+      const matches = (text) => (
+        (dataKey && text.dataKey === dataKey)
+        || (copyGroupId && text.copyGroupId === copyGroupId)
+        || (!dataKey && !copyGroupId && themeRole && text.themeRole === themeRole)
+      );
       return {
         ...document,
         clips: document.clips.map((clip) => ({
           ...clip,
           texts: (clip.texts || []).map((text) => (
-            text.dataKey === action.dataKey ? { ...text, ...action.style } : text
+            matches(text) ? { ...text, ...action.style } : text
+          )),
+        })),
+      };
+    }
+
+    case 'text/copied-to-all': {
+      const { sourceClipId, sourceTextId, copyGroupId, clonesByClipId } = action;
+      if (!copyGroupId || !clonesByClipId) return document;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id === sourceClipId) {
+            return {
+              ...clip,
+              texts: (clip.texts || []).map((text) => (
+                text.id === sourceTextId ? { ...text, copyGroupId } : text
+              )),
+            };
+          }
+          const clone = clonesByClipId[clip.id];
+          if (!clone) return clip;
+          const existingIdx = (clip.texts || []).findIndex((text) => text.copyGroupId === copyGroupId);
+          if (existingIdx >= 0) {
+            const nextTexts = [...clip.texts];
+            nextTexts[existingIdx] = {
+              ...clone,
+              id: clip.texts[existingIdx].id,
+            };
+            return { ...clip, texts: nextTexts };
+          }
+          return {
+            ...clip,
+            texts: [...(clip.texts || []), clone],
+          };
+        }),
+      };
+    }
+
+    case 'texts/content-synced': {
+      if (!action.dataKey || typeof action.text !== 'string') return document;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => ({
+          ...clip,
+          texts: (clip.texts || []).map((text) => {
+            if (text.dataKey !== action.dataKey) return text;
+            const { autoRank: _autoRank, autoLabel: _autoLabel, ...rest } = text;
+            return { ...rest, text: action.text };
+          }),
+        })),
+      };
+    }
+
+    case 'texts/batch-updated': {
+      const updatesByClip = action.updatesByClip || {};
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          const textUpdates = updatesByClip[clip.id];
+          if (!textUpdates) return clip;
+          return {
+            ...clip,
+            texts: (clip.texts || []).map((text) => {
+              const patch = textUpdates[text.id];
+              if (!patch) return text;
+              if (typeof patch.text === 'string') {
+                const { autoRank: _autoRank, autoLabel: _autoLabel, ...rest } = text;
+                return { ...rest, ...patch };
+              }
+              return { ...text, ...patch };
+            }),
+          };
+        }),
+      };
+    }
+
+    case 'meta/rank-order-updated': {
+      const nextOrder = action.rankOrder || 'descending';
+      return {
+        ...document,
+        meta: {
+          ...document.meta,
+          rankOrder: nextOrder,
+        },
+        clips: document.clips.map((clip) => ({
+          ...clip,
+          texts: (clip.texts || []).map((text) => (
+            text.autoRank ? { ...text, autoRank: nextOrder } : text
           )),
         })),
       };
@@ -288,7 +386,7 @@ function reduceDocumentAction(document, action) {
       };
 
     case 'theme/applied':
-      return applyThemeToDocument(document, action.themeId, TEMPLATES);
+      return applyThemeToDocument(document, action.themeId, [...TEMPLATES, ...loadCustomTemplates()]);
 
     case 'document/replaced':
       return {

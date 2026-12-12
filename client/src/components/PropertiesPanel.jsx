@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import SpeedPicker from './SpeedPicker.jsx';
 import AudioPanel from './AudioPanel.jsx';
 import PipPicker from './PipPicker.jsx';
@@ -6,7 +7,10 @@ import ClipTrim from './ClipTrim.jsx';
 import ClipTransformControls from './ClipTransformControls.jsx';
 import ClipCropControls from './ClipCropControls.jsx';
 import TextContentInput from './TextContentInput.jsx';
-import { FONT_CSS, FONT_OPTIONS } from '../lib/fonts.js';
+import ColorField from './ColorField.jsx';
+import { hasCrop, normalizeCrop } from '../lib/crop.js';
+import { FONT_CSS, FONT_OPTIONS, getGroupedFontOptions } from '../lib/fonts.js';
+import { TEXT_STYLE_CHIPS } from '../lib/textPresets.js';
 import { getAnimationTypes, OUT_ANIMATION_TYPES } from '../lib/textAnimations.js';
 import CollaborativeRankingPanel from './CollaborativeRankingPanel.jsx';
 import RangeSlider from './RangeSlider.jsx';
@@ -47,7 +51,7 @@ function CopyIcon() {
   );
 }
 
-function InspectorSection({ title, eyebrow, children, defaultOpen = false }) {
+function InspectorSection({ title, eyebrow, badge, children, defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <details
@@ -55,15 +59,24 @@ function InspectorSection({ title, eyebrow, children, defaultOpen = false }) {
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="h-10 px-3 flex items-center gap-2 cursor-pointer select-none list-none text-neutral-300 hover:bg-white/[0.025] transition-colors focus-ring">
-        <span className="w-1 h-1 rounded-full bg-signal/75 shadow-[0_0_7px_rgba(34,211,238,0.55)]" />
-        <span className="flex-1 min-w-0">
-          {eyebrow && <span className="mr-2 text-[8px] font-mono text-neutral-600 uppercase tracking-[0.14em]">{eyebrow}</span>}
-          <span className="text-[10px] font-bold uppercase tracking-[0.12em]">{title}</span>
+      <summary className="h-10 px-3 flex items-center gap-2 cursor-pointer select-none list-none text-ink hover:bg-white/[0.03] transition-colors focus-ring">
+        <span className="w-1.5 h-1.5 rounded-full bg-signal/80 shadow-[0_0_7px_rgba(34,211,238,0.55)] shrink-0" />
+        <span className="flex-1 min-w-0 flex items-center gap-1.5 truncate">
+          <span className="text-[10px] font-bold uppercase tracking-[0.12em] truncate">{title}</span>
+          {eyebrow && (
+            <span className="text-[10px] font-mono text-ink-subtle uppercase tracking-wider shrink-0">
+              · {eyebrow}
+            </span>
+          )}
         </span>
-        <span className="text-neutral-600 transition-transform duration-200 group-open:rotate-180"><ChevronIcon /></span>
+        {badge && (
+          <span className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/25 text-[10px] font-mono font-semibold text-signal shrink-0">
+            {badge}
+          </span>
+        )}
+        <span className="text-ink-muted transition-transform duration-200 group-open:rotate-180 shrink-0"><ChevronIcon /></span>
       </summary>
-      <div className="px-3 pb-3 pt-1 border-t border-glass-border/70">{children}</div>
+      <div className="px-3 pb-3 pt-1.5 border-t border-glass-border/70">{children}</div>
     </details>
   );
 }
@@ -100,7 +113,7 @@ function DualRangeSlider({ min, max, step, valueStart, valueEnd, onChange }) {
           className="absolute w-full h-5 appearance-none bg-transparent pointer-events-none z-30 [&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto [&::-webkit-slider-runnable-track]:bg-transparent [&::-moz-range-track]:bg-transparent [&::-moz-range-progress]:bg-transparent"
         />
       </div>
-      <div className="flex justify-between text-[9px] font-mono text-neutral-500">
+      <div className="flex justify-between text-[10px] font-mono text-ink-muted">
         <span>{valueStart.toFixed(1)} s</span>
         <span>{valueEnd.toFixed(1)} s</span>
       </div>
@@ -133,85 +146,172 @@ const TextTimeDot = memo(function TextTimeDot({ clipId, startOffset, endOffset, 
 });
 
 function TextPicker({ clipId, texts, selectedTextId, onSelectText, onAddText, onToggleHidden }) {
+  const scrollerRef = useRef(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+
+  const updateScrollEdges = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setScrollEdges({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    });
+  }, []);
+
+  useEffect(() => {
+    updateScrollEdges();
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(updateScrollEdges);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [texts.length, updateScrollEdges]);
+
+  const scrollByStep = (delta) => {
+    scrollerRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   return (
-    <div className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-      {texts.map((text, index) => {
-        const label = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto vacío';
-        const selected = selectedTextId === text.id;
-        return (
-          <div
-            key={text.id}
-            className={[
-              'shrink-0 flex items-stretch rounded-lg border transition-colors',
-              selected
-                ? 'bg-accent/15 border-accent/35'
-                : 'bg-glass-panel border-glass-border hover:border-glass-border-strong',
-            ].join(' ')}
-          >
-            <button
-              type="button"
-              onClick={() => onSelectText(text.id)}
-              aria-pressed={selected}
-              title={`Texto ${index + 1}: ${label}`}
-              className="h-8 pl-2 pr-2.5 flex items-center gap-1.5 min-w-0 focus-ring rounded-l-lg"
+    <div className="relative flex items-center gap-1">
+      {scrollEdges.left && (
+        <button
+          type="button"
+          onClick={() => scrollByStep(-140)}
+          aria-label="Desplazar lista de textos a la izquierda"
+          className="shrink-0 w-6 h-8 rounded-lg border border-glass-border bg-editor-panel/90 text-ink-muted hover:text-ink hover:border-glass-border-strong flex items-center justify-center focus-ring"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+            <path d="M6.5 2L3.5 5l3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        onScroll={updateScrollEdges}
+        className="flex-1 min-w-0 flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+      >
+        {texts.map((text, index) => {
+          const label = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto vacío';
+          const selected = selectedTextId === text.id;
+          return (
+            <div
+              key={text.id}
+              className={[
+                'shrink-0 flex items-stretch rounded-lg border transition-colors',
+                selected
+                  ? 'bg-accent/15 border-accent/40'
+                  : 'bg-glass-panel border-glass-border hover:border-glass-border-strong',
+              ].join(' ')}
             >
-              <TextTimeDot
-                clipId={clipId}
-                startOffset={Number(text.startOffset) || 0}
-                endOffset={text.endOffset == null ? Number.MAX_SAFE_INTEGER : Number(text.endOffset)}
-                color={text.color}
-                hidden={text.hidden}
-              />
-              <span className="font-mono text-[9px] text-neutral-500">{index + 1}</span>
-              <span className={[
-                'max-w-[88px] truncate text-[10px] font-semibold',
-                selected ? 'text-signal' : 'text-neutral-300',
-                text.hidden ? 'line-through opacity-60' : '',
-              ].join(' ')}>{label}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleHidden(text)}
-              aria-label={text.hidden ? 'Mostrar texto' : 'Ocultar texto'}
-              title={text.hidden ? 'Mostrar texto en el video' : 'Ocultar texto del video'}
-              className="w-7 flex items-center justify-center text-neutral-500 hover:text-neutral-200 border-l border-glass-border/70 focus-ring rounded-r-lg"
-            >
-              <EyeIcon off={text.hidden} />
-            </button>
-          </div>
-        );
-      })}
-      <button type="button" onClick={() => onAddText()} className="shrink-0 h-8 px-2.5 rounded-lg border border-dashed border-accent/30 text-accent text-[10px] font-semibold hover:bg-accent/10 focus-ring">
-        + Texto
-      </button>
+              <button
+                type="button"
+                onClick={() => onSelectText(text.id)}
+                aria-pressed={selected}
+                title={`Texto ${index + 1}: ${label}`}
+                className="h-8 pl-2 pr-2.5 flex items-center gap-1.5 min-w-0 focus-ring rounded-l-lg"
+              >
+                <TextTimeDot
+                  clipId={clipId}
+                  startOffset={Number(text.startOffset) || 0}
+                  endOffset={text.endOffset == null ? Number.MAX_SAFE_INTEGER : Number(text.endOffset)}
+                  color={text.color}
+                  hidden={text.hidden}
+                />
+                <span className="font-mono text-[10px] text-ink-muted">{index + 1}</span>
+                <span className={[
+                  'max-w-[92px] truncate text-[10px] font-semibold',
+                  selected ? 'text-signal' : 'text-ink',
+                  text.hidden ? 'line-through opacity-60' : '',
+                ].join(' ')}>{label}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleHidden(text)}
+                aria-label={text.hidden ? 'Mostrar texto' : 'Ocultar texto'}
+                title={text.hidden ? 'Mostrar texto en el video' : 'Ocultar texto del video'}
+                className="w-7 flex items-center justify-center text-ink-muted hover:text-ink border-l border-glass-border/70 focus-ring rounded-r-lg"
+              >
+                <EyeIcon off={text.hidden} />
+              </button>
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => onAddText()}
+          className="shrink-0 h-8 px-2.5 rounded-lg border border-dashed border-accent/35 text-signal text-[10px] font-semibold hover:bg-accent/15 focus-ring"
+        >
+          + Texto
+        </button>
+      </div>
+      {scrollEdges.right && (
+        <button
+          type="button"
+          onClick={() => scrollByStep(140)}
+          aria-label="Desplazar lista de textos a la derecha"
+          className="shrink-0 w-6 h-8 rounded-lg border border-glass-border bg-editor-panel/90 text-ink-muted hover:text-ink hover:border-glass-border-strong flex items-center justify-center focus-ring"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+            <path d="M3.5 2l3 3-3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
 
 function VisualFontSelect({ value, onChange }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
+  const [menuPos, setMenuPos] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
   const current = FONT_OPTIONS.find((f) => f.value === value) || FONT_OPTIONS[0];
 
   useEffect(() => {
     if (!open) return undefined;
-    const onDocClick = (event) => {
-      if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const maxH = 240;
+      const spaceBelow = window.innerHeight - rect.bottom - 10;
+      const spaceAbove = rect.top - 10;
+      const openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+      const available = Math.max(120, Math.min(maxH, openAbove ? spaceAbove : spaceBelow));
+      setMenuPos({
+        left: Math.max(8, Math.min(window.innerWidth - rect.width - 8, rect.left)),
+        width: rect.width,
+        maxHeight: available,
+        ...(openAbove
+          ? { bottom: window.innerHeight - rect.top + 4 }
+          : { top: rect.bottom + 4 }),
+      });
+    };
+    updatePosition();
+    const onDocPointer = (event) => {
+      if (triggerRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return;
+      setOpen(false);
     };
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('pointerdown', onDocPointer);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('pointerdown', onDocPointer);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
+  const groupedFonts = useMemo(() => getGroupedFontOptions(), []);
   return (
-    <div ref={rootRef} className="relative">
+    <div className="relative min-w-0">
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -222,50 +322,72 @@ function VisualFontSelect({ value, onChange }) {
         <span className="truncate" style={{ fontFamily: FONT_CSS[current.value] || FONT_CSS.inter }}>
           {current.label}
         </span>
-        <span className={['text-ink-muted transition-transform', open ? 'rotate-180' : ''].join(' ')}>
+        <span className={['text-ink-muted transition-transform shrink-0', open ? 'rotate-180' : ''].join(' ')}>
           <ChevronIcon />
         </span>
       </button>
-      {open && (
+      {open && menuPos && typeof document !== 'undefined' && createPortal(
         <div
+          ref={menuRef}
           role="listbox"
           aria-label="Seleccionar tipografía"
-          className="absolute left-0 right-0 top-full mt-1 z-50 max-h-56 overflow-y-auto rounded-xl glass-floating p-1 shadow-panel-lg scrollbar-thin"
+          className="fixed z-[160] overflow-y-auto rounded-xl glass-floating p-1.5 shadow-panel-lg scrollbar-thin animate-fade-in"
+          style={menuPos}
         >
-          {FONT_OPTIONS.map((font) => {
-            const active = font.value === current.value;
-            return (
-              <button
-                key={font.value}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(font.value);
-                  setOpen(false);
-                }}
-                className={[
-                  'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors focus-ring',
-                  active
-                    ? 'bg-accent/20 text-signal'
-                    : 'text-ink hover:bg-white/[0.06]',
-                ].join(' ')}
-              >
-                <span className="truncate text-[13px]" style={{ fontFamily: FONT_CSS[font.value] || FONT_CSS.inter }}>
-                  {font.label}
-                </span>
-                <span className="text-[9px] font-mono text-ink-muted shrink-0">Aa</span>
-              </button>
-            );
-          })}
-        </div>
+          {groupedFonts.map((group) => (
+            <div key={group.id} className="mb-1.5 last:mb-0">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-ink-subtle">
+                {group.label}
+              </div>
+              {group.fonts.map((font) => {
+                const active = font.value === current.value;
+                return (
+                  <button
+                    key={font.value}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => {
+                      onChange(font.value);
+                      setOpen(false);
+                    }}
+                    className={[
+                      'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors focus-ring',
+                      active
+                        ? 'bg-accent/20 text-signal'
+                        : 'text-ink hover:bg-white/[0.06]',
+                    ].join(' ')}
+                  >
+                    <span className="truncate text-[13px]" style={{ fontFamily: FONT_CSS[font.value] || FONT_CSS.inter }}>
+                      {font.label}
+                    </span>
+                    <span className="text-[10px] font-mono text-ink-muted shrink-0">Aa</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>,
+        document.body
       )}
     </div>
   );
 }
 
+const STEP_MINI_CLASS = 'w-6 h-6 shrink-0 rounded-md border border-glass-border bg-glass-panel hover:bg-white/[0.07] text-ink-muted hover:text-ink text-[11px] font-mono inline-flex items-center justify-center transition-colors focus-ring';
+
+const FONT_WEIGHTS = [
+  { value: 400, label: 'Reg' },
+  { value: 600, label: 'Semi' },
+  { value: 700, label: 'Bold' },
+  { value: 800, label: 'Extra' },
+  { value: 900, label: 'Black' },
+];
+
 function SelectedTextEditor({
   clipId,
+  clipsCount = 1,
+  themeId,
   text,
   clipDuration,
   animationTypes,
@@ -274,12 +396,23 @@ function SelectedTextEditor({
   onDuplicate,
   onPlayAnimation,
   onApplyStyleToAll,
+  onCopyToAll,
+  onSyncContentToAll,
   canApplyStyleToAll,
 }) {
   const startOffset = Number(text.startOffset) || 0;
   const endOffset = text.endOffset == null ? clipDuration : Number(text.endOffset);
   const padX = text.bgPaddingX ?? text.bgPadding ?? 12;
   const padY = text.bgPaddingY ?? text.bgPadding ?? 12;
+  const currentSize = Math.round(text.size || 60);
+  const currentRot = Math.round(text.rotation || 0);
+  const currentSpacing = Number(text.letterSpacing || 0);
+  const currentLineHeight = Number(text.lineHeight || 1.2);
+  const decorationBadges = [
+    text.bgEnabled ? 'Fondo' : null,
+    text.strokeEnabled ? 'Borde' : null,
+    text.shadowEnabled ? 'Sombra' : null,
+  ].filter(Boolean);
 
   const setStartAtPlayhead = () => {
     const clock = getPlaybackClock();
@@ -334,7 +467,7 @@ function SelectedTextEditor({
           <button
             type="button"
             onClick={() => onDuplicate()}
-            className="h-8 rounded-lg border border-glass-border bg-glass-panel text-neutral-300 text-[10px] font-semibold hover:text-neutral-100 hover:bg-glass-strong transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
+            className="h-8 rounded-lg border border-glass-border bg-glass-panel text-ink text-[10px] font-semibold hover:bg-glass-strong transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
           >
             <CopyIcon />
             Duplicar
@@ -347,20 +480,136 @@ function SelectedTextEditor({
             className="h-8 rounded-lg border border-signal/30 bg-signal/10 text-signal text-[10px] font-semibold hover:bg-signal/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
           >
             <PlayIcon />
-            Reproducir animación
+            Previsualizar
           </button>
         </div>
       </InspectorSection>
 
       <InspectorSection title="Tipografía y color" defaultOpen>
+        <div className="mb-2.5">
+          <div className="text-[10px] font-semibold text-ink-muted mb-1.5">Estilos rápidos (1 clic)</div>
+          <div className="grid grid-cols-3 gap-1">
+            {TEXT_STYLE_CHIPS.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => onUpdate(chip.patch)}
+                title={`Aplicar estilo «${chip.label}» conservando el texto`}
+                className="h-7 px-1.5 rounded-lg border border-glass-border hover:border-signal/50 transition-colors focus-ring flex items-center justify-center gap-1 text-[10px] font-semibold truncate"
+                style={{ backgroundColor: chip.previewBg, color: chip.previewColor }}
+              >
+                <span className="truncate">{chip.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <VisualFontSelect value={text.font || 'inter'} onChange={(font) => onUpdate({ font })} />
-          <input type="color" value={text.color || '#ffffff'} onChange={(event) => onUpdate({ color: event.target.value })} className="w-9 h-8 rounded-lg border border-glass-border cursor-pointer bg-transparent focus-ring" aria-label="Color del texto" />
+          <ColorField
+            value={text.color || '#ffffff'}
+            onChange={(color) => onUpdate({ color })}
+            themeId={themeId}
+            ariaLabel="Color del texto"
+            title="Color del texto"
+          />
         </div>
-        <div className="flex items-center gap-2 mt-2.5">
-          <span className="control-label w-14">Tamaño</span>
-          <RangeSlider min="12" max="200" step="1" value={text.size || 60} onChange={(event) => onUpdate({ size: Number(event.target.value) })} className="flex-1" aria-label="Tamaño del texto" />
-          <span className="control-value">{Math.round(text.size || 60)}</span>
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <label className="toggle-row">
+            <input
+              type="checkbox"
+              checked={Boolean(text.gradientEnabled)}
+              onChange={(event) => onUpdate({ gradientEnabled: event.target.checked })}
+            />
+            Degradado de color
+          </label>
+          {text.gradientEnabled && (
+            <ColorField
+              size="sm"
+              value={text.gradientColor || '#22d3ee'}
+              onChange={(gradientColor) => onUpdate({ gradientColor })}
+              themeId={themeId}
+              ariaLabel="Segundo color del degradado"
+              title="Color final del degradado"
+            />
+          )}
+        </div>
+        <div className="grid grid-cols-5 gap-1 mt-2">
+          {FONT_WEIGHTS.map((w) => {
+            const active = (Number(text.fontWeight) || 700) === w.value;
+            return (
+              <button
+                key={w.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onUpdate({ fontWeight: w.value })}
+                className={[
+                  'h-6 rounded-md border text-[10px] font-semibold transition-colors focus-ring',
+                  active
+                    ? 'bg-accent/15 border-accent/40 text-signal'
+                    : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink',
+                ].join(' ')}
+              >
+                {w.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-4 gap-1 mt-2">
+          <button
+            type="button"
+            onClick={() => onUpdate({ x: 540, align: 'center' })}
+            title="Centrar horizontalmente en el lienzo"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Centro H
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 165 })}
+            title="Mover a zona segura superior"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Superior
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 880 })}
+            title="Mover al centro vertical"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Centro V
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 1260 })}
+            title="Mover a zona segura inferior (encima de TikTok)"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Inferior
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5 mt-2.5">
+          <span className="control-label w-14 shrink-0">Tamaño</span>
+          <button
+            type="button"
+            onClick={() => onUpdate({ size: Math.max(12, currentSize - 2) })}
+            aria-label="Reducir tamaño"
+            title="Reducir tamaño (−2)"
+            className={STEP_MINI_CLASS}
+          >
+            −
+          </button>
+          <RangeSlider min="12" max="200" step="1" value={currentSize} onChange={(event) => onUpdate({ size: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Tamaño del texto" />
+          <button
+            type="button"
+            onClick={() => onUpdate({ size: Math.min(200, currentSize + 2) })}
+            aria-label="Aumentar tamaño"
+            title="Aumentar tamaño (+2)"
+            className={STEP_MINI_CLASS}
+          >
+            +
+          </button>
+          <span className="control-value">{currentSize}</span>
         </div>
         <div className="grid grid-cols-3 gap-1.5 mt-2.5">
           {['left', 'center', 'right'].map((align) => (
@@ -379,29 +628,133 @@ function SelectedTextEditor({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 mt-2.5">
-          <span className="control-label w-14">Rotación</span>
-          <RangeSlider min="-180" max="180" step="1" value={text.rotation || 0} onChange={(event) => onUpdate({ rotation: Number(event.target.value) })} className="flex-1" aria-label="Rotación del texto" />
-          <span className="control-value">{text.rotation || 0}°</span>
+        <div className="grid grid-cols-4 gap-1 mt-2">
+          <button
+            type="button"
+            onClick={() => onUpdate({ x: 540, align: 'center' })}
+            title="Centrar horizontalmente en el lienzo"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Centro H
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 165 })}
+            title="Mover a zona segura superior"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Superior
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 880 })}
+            title="Mover al centro vertical"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Centro V
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ y: 1260 })}
+            title="Mover a zona segura inferior (encima de TikTok)"
+            className="h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong text-[10px] font-semibold transition-colors focus-ring"
+          >
+            Inferior
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5 mt-2.5">
+          <span className="control-label w-14 shrink-0">Rotación</span>
+          <button
+            type="button"
+            onClick={() => onUpdate({ rotation: Math.max(-180, currentRot - 5) })}
+            aria-label="Rotar −5 grados"
+            title="Rotar −5°"
+            className={STEP_MINI_CLASS}
+          >
+            −
+          </button>
+          <RangeSlider min="-180" max="180" step="1" value={currentRot} onChange={(event) => onUpdate({ rotation: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Rotación del texto" />
+          <button
+            type="button"
+            onClick={() => onUpdate({ rotation: Math.min(180, currentRot + 5) })}
+            aria-label="Rotar +5 grados"
+            title="Rotar +5°"
+            className={STEP_MINI_CLASS}
+          >
+            +
+          </button>
+          {currentRot !== 0 ? (
+            <button
+              type="button"
+              onClick={() => onUpdate({ rotation: 0 })}
+              title="Restablecer rotación a 0°"
+              className="control-value text-signal hover:text-ink focus-ring rounded"
+            >
+              {currentRot}°
+            </button>
+          ) : (
+            <span className="control-value">0°</span>
+          )}
         </div>
         <div className="flex items-center gap-2 mt-2">
-          <span className="control-label w-14">Espaciado</span>
-          <RangeSlider min="-2" max="20" step="0.5" value={text.letterSpacing || 0} onChange={(event) => onUpdate({ letterSpacing: Number(event.target.value) })} className="flex-1" aria-label="Espaciado entre letras" />
-          <span className="control-value">{Number(text.letterSpacing || 0).toFixed(1)}</span>
+          <span className="control-label w-14 shrink-0">Espaciado</span>
+          <RangeSlider min="-2" max="20" step="0.5" value={currentSpacing} onChange={(event) => onUpdate({ letterSpacing: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Espaciado entre letras" />
+          {Math.abs(currentSpacing) > 0.01 ? (
+            <button
+              type="button"
+              onClick={() => onUpdate({ letterSpacing: 0 })}
+              title="Restablecer espaciado a 0"
+              className="control-value text-signal hover:text-ink focus-ring rounded"
+            >
+              {currentSpacing.toFixed(1)}
+            </button>
+          ) : (
+            <span className="control-value">0.0</span>
+          )}
         </div>
         <div className="flex items-center gap-2 mt-2">
-          <span className="control-label w-14">Interlin.</span>
-          <RangeSlider min="0.9" max="2.2" step="0.05" value={text.lineHeight || 1.2} onChange={(event) => onUpdate({ lineHeight: Number(event.target.value) })} className="flex-1" aria-label="Interlineado" />
-          <span className="control-value">{Number(text.lineHeight || 1.2).toFixed(2)}</span>
+          <span className="control-label w-14 shrink-0">Interlin.</span>
+          <RangeSlider min="0.9" max="2.2" step="0.05" value={currentLineHeight} onChange={(event) => onUpdate({ lineHeight: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Interlineado" />
+          {Math.abs(currentLineHeight - 1.2) > 0.01 ? (
+            <button
+              type="button"
+              onClick={() => onUpdate({ lineHeight: 1.2 })}
+              title="Restablecer interlineado a 1.20"
+              className="control-value text-signal hover:text-ink focus-ring rounded"
+            >
+              {currentLineHeight.toFixed(2)}
+            </button>
+          ) : (
+            <span className="control-value">1.20</span>
+          )}
         </div>
         <div className="flex items-center gap-2 mt-2">
-          <span className="control-label w-14">Ancho máx.</span>
-          <RangeSlider min="0" max="1020" step="20" value={text.maxWidth || 0} onChange={(event) => onUpdate({ maxWidth: Number(event.target.value) })} className="flex-1" aria-label="Ancho máximo con salto automático" />
-          <span className="control-value">{text.maxWidth > 0 ? `${text.maxWidth}` : 'Libre'}</span>
+          <span className="control-label w-14 shrink-0">Ancho máx.</span>
+          <RangeSlider min="0" max="1020" step="20" value={text.maxWidth || 0} onChange={(event) => onUpdate({ maxWidth: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Ancho máximo con salto automático" />
+          {text.maxWidth > 0 ? (
+            <button
+              type="button"
+              onClick={() => onUpdate({ maxWidth: 0 })}
+              title="Quitar límite de ancho"
+              className="control-value text-signal hover:text-ink focus-ring rounded"
+            >
+              {text.maxWidth}
+            </button>
+          ) : (
+            <span className="control-value">Libre</span>
+          )}
         </div>
+        <label className="toggle-row mt-2">
+          <input
+            type="checkbox"
+            checked={Boolean(text.autoFit)}
+            onChange={(event) => onUpdate({ autoFit: event.target.checked, ...(event.target.checked && !text.maxWidth ? { maxWidth: 920 } : {}) })}
+          />
+          Auto-ajustar tamaño si el texto es largo
+        </label>
       </InspectorSection>
 
-      <InspectorSection title="Tiempo y animación" defaultOpen>
+      <InspectorSection title="Tiempo y animación" badge={text.animation?.type || undefined} defaultOpen>
         <DualRangeSlider min={0} max={clipDuration} step={0.1} valueStart={startOffset} valueEnd={endOffset} onChange={(start, end) => onUpdate({ startOffset: start, endOffset: end })} />
         <div className="grid grid-cols-2 gap-1.5 mt-1.5">
           <button
@@ -437,25 +790,38 @@ function SelectedTextEditor({
           <RangeSlider min="0.1" max="4" step="0.1" value={text.animation.duration || 0.5} onChange={(event) => onUpdate({ animation: { ...text.animation, duration: Number(event.target.value) } })} className="w-full mt-1" aria-label="Duración de la animación de entrada" />
         )}
         {text.animation?.type === 'karaoke' && (
-          <div className="flex items-center justify-between gap-2 mt-2">
-            <span className="control-label">Color palabra activa</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="color"
+          <div className="mt-2 space-y-2 pt-2 border-t border-glass-border/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="control-label">Color palabra activa</span>
+              <ColorField
+                size="sm"
                 value={text.karaokeColor || text.color || '#22d3ee'}
-                onChange={(event) => onUpdate({ karaokeColor: event.target.value })}
-                className="w-8 h-7 rounded-md border border-glass-border bg-transparent cursor-pointer focus-ring"
-                aria-label="Color de la palabra activa en karaoke"
+                onChange={(karaokeColor) => onUpdate({ karaokeColor })}
+                themeId={themeId}
+                ariaLabel="Color de la palabra activa en karaoke"
+                title="Color de palabra activa"
+                onReset={text.karaokeColor ? () => onUpdate({ karaokeColor: null }) : undefined}
+                resetLabel="Auto"
               />
-              {text.karaokeColor && (
-                <button
-                  type="button"
-                  onClick={() => onUpdate({ karaokeColor: null })}
-                  className="text-[10px] text-ink-muted hover:text-ink focus-ring rounded px-1"
-                  title="Usar color principal del texto"
-                >
-                  Auto
-                </button>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(text.karaokeBgEnabled)}
+                  onChange={(event) => onUpdate({ karaokeBgEnabled: event.target.checked })}
+                />
+                Resaltado pill en palabra activa
+              </label>
+              {text.karaokeBgEnabled && (
+                <ColorField
+                  size="sm"
+                  value={text.karaokeBgColor || text.karaokeColor || '#22d3ee'}
+                  onChange={(karaokeBgColor) => onUpdate({ karaokeBgColor })}
+                  themeId={themeId}
+                  ariaLabel="Color de fondo de palabra activa"
+                  title="Color del pill de palabra activa"
+                />
               )}
             </div>
           </div>
@@ -481,7 +847,11 @@ function SelectedTextEditor({
         )}
       </InspectorSection>
 
-      <InspectorSection title="Fondo, contorno y sombra">
+      <InspectorSection
+        title="Fondo, contorno y sombra"
+        badge={decorationBadges.length > 0 ? decorationBadges.join(' · ') : undefined}
+        defaultOpen={decorationBadges.length > 0}
+      >
         <label className="toggle-row">
           <input type="checkbox" checked={text.bgEnabled || false} onChange={(event) => onUpdate({ bgEnabled: event.target.checked })} />
           Fondo del texto
@@ -489,22 +859,66 @@ function SelectedTextEditor({
         {text.bgEnabled && (
           <div className="mt-2 space-y-2">
             <div className="flex items-center gap-2">
-              <input type="color" value={text.bgColor || '#000000'} onChange={(event) => onUpdate({ bgColor: event.target.value })} className="w-8 h-7 rounded-md bg-transparent focus-ring" aria-label="Color de fondo" />
-              <span className="control-label w-14">Opacidad</span>
-              <RangeSlider min="0" max="1" step="0.05" value={text.bgOpacity ?? 0.7} onChange={(event) => onUpdate({ bgOpacity: Number(event.target.value) })} className="flex-1" aria-label="Opacidad del fondo" />
+              <ColorField
+                size="sm"
+                value={text.bgColor || '#000000'}
+                onChange={(bgColor) => onUpdate({ bgColor })}
+                themeId={themeId}
+                ariaLabel="Color de fondo"
+                title="Color de fondo"
+              />
+              <span className="control-label w-14 shrink-0">Opacidad</span>
+              <RangeSlider min="0" max="1" step="0.05" value={text.bgOpacity ?? 0.7} onChange={(event) => onUpdate({ bgOpacity: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Opacidad del fondo" />
               <span className="control-value">{Math.round((text.bgOpacity ?? 0.7) * 100)}%</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="control-label w-14">Margen H</span>
-              <RangeSlider min="0" max="48" step="1" value={padX} onChange={(event) => onUpdate({ bgPaddingX: Number(event.target.value) })} className="flex-1" aria-label="Margen horizontal del fondo" />
+              <span className="control-label w-14 shrink-0">Margen H</span>
+              <RangeSlider min="0" max="48" step="1" value={padX} onChange={(event) => onUpdate({ bgPaddingX: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Margen horizontal del fondo" />
               <span className="control-value">{padX}</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="control-label w-14">Margen V</span>
-              <RangeSlider min="0" max="48" step="1" value={padY} onChange={(event) => onUpdate({ bgPaddingY: Number(event.target.value) })} className="flex-1" aria-label="Margen vertical del fondo" />
+              <span className="control-label w-14 shrink-0">Margen V</span>
+              <RangeSlider min="0" max="48" step="1" value={padY} onChange={(event) => onUpdate({ bgPaddingY: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Margen vertical del fondo" />
               <span className="control-value">{padY}</span>
             </div>
-            <div className="flex items-center gap-2"><span className="control-label w-14">Radio</span><RangeSlider min="0" max="30" step="1" value={text.bgRadius ?? 8} onChange={(event) => onUpdate({ bgRadius: Number(event.target.value) })} className="flex-1" aria-label="Radio del fondo" /><span className="control-value">{text.bgRadius ?? 8}</span></div>
+            <div className="flex items-center gap-2">
+              <span className="control-label w-14 shrink-0">Radio</span>
+              <RangeSlider min="0" max="40" step="1" value={Math.min(40, text.bgRadius ?? 8)} onChange={(event) => onUpdate({ bgRadius: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Radio del fondo" />
+              <span className="control-value">{text.bgRadius >= 40 ? 'Pill' : (text.bgRadius ?? 8)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <ColorField
+                size="sm"
+                value={text.bgBorderColor || '#22d3ee'}
+                onChange={(bgBorderColor) => onUpdate({ bgBorderColor })}
+                themeId={themeId}
+                ariaLabel="Color del borde del fondo"
+                title="Color del borde"
+              />
+              <span className="control-label w-14 shrink-0">Borde</span>
+              <RangeSlider min="0" max="6" step="0.5" value={Number(text.bgBorderWidth) || 0} onChange={(event) => onUpdate({ bgBorderWidth: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Grosor del borde del fondo" />
+              <span className="control-value">{Number(text.bgBorderWidth || 0).toFixed(1)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(text.bgAccentBar)}
+                  onChange={(event) => onUpdate({ bgAccentBar: event.target.checked })}
+                />
+                Barra de acento lateral
+              </label>
+              {text.bgAccentBar && (
+                <ColorField
+                  size="sm"
+                  value={text.bgAccentColor || text.bgBorderColor || '#22d3ee'}
+                  onChange={(bgAccentColor) => onUpdate({ bgAccentColor })}
+                  themeId={themeId}
+                  ariaLabel="Color de barra lateral"
+                  title="Color de barra de acento"
+                />
+              )}
+            </div>
           </div>
         )}
         <label className="toggle-row mt-3">
@@ -513,9 +927,16 @@ function SelectedTextEditor({
         </label>
         {text.strokeEnabled && (
           <div className="flex items-center gap-2 mt-2">
-            <input type="color" value={text.strokeColor || '#000000'} onChange={(event) => onUpdate({ strokeColor: event.target.value })} className="w-8 h-7 rounded-md bg-transparent focus-ring" aria-label="Color del contorno" />
-            <span className="control-label w-12">Grosor</span>
-            <RangeSlider min="1" max="8" step="1" value={text.strokeWidth || 2} onChange={(event) => onUpdate({ strokeWidth: Number(event.target.value) })} className="flex-1" aria-label="Grosor del contorno" />
+            <ColorField
+              size="sm"
+              value={text.strokeColor || '#000000'}
+              onChange={(strokeColor) => onUpdate({ strokeColor })}
+              themeId={themeId}
+              ariaLabel="Color del contorno"
+              title="Color del contorno"
+            />
+            <span className="control-label w-12 shrink-0">Grosor</span>
+            <RangeSlider min="1" max="8" step="1" value={text.strokeWidth || 2} onChange={(event) => onUpdate({ strokeWidth: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Grosor del contorno" />
             <span className="control-value">{text.strokeWidth || 2} px</span>
           </div>
         )}
@@ -524,24 +945,74 @@ function SelectedTextEditor({
           Sombra / brillo
         </label>
         {text.shadowEnabled && (
-          <div className="flex items-center gap-2 mt-2">
-            <input type="color" value={text.shadowColor || '#000000'} onChange={(event) => onUpdate({ shadowColor: event.target.value })} className="w-8 h-7 rounded-md bg-transparent focus-ring" aria-label="Color de la sombra" />
-            <span className="control-label w-12">Difum.</span>
-            <RangeSlider min="0" max="40" step="1" value={text.shadowBlur ?? 12} onChange={(event) => onUpdate({ shadowBlur: Number(event.target.value) })} className="flex-1" aria-label="Difuminado de la sombra" />
-            <span className="control-value">{text.shadowBlur ?? 12} px</span>
+          <div className="mt-2 space-y-2">
+            <div className="flex items-center gap-2">
+              <ColorField
+                size="sm"
+                value={text.shadowColor || '#000000'}
+                onChange={(shadowColor) => onUpdate({ shadowColor })}
+                themeId={themeId}
+                ariaLabel="Color de la sombra"
+                title="Color de la sombra"
+              />
+              <span className="control-label w-12 shrink-0">Difum.</span>
+              <RangeSlider min="0" max="40" step="1" value={text.shadowBlur ?? 12} onChange={(event) => onUpdate({ shadowBlur: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Difuminado de la sombra" />
+              <span className="control-value">{text.shadowBlur ?? 12} px</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="control-label shrink-0">X</span>
+                <RangeSlider min="-12" max="12" step="1" value={Number(text.shadowOffsetX) || 0} onChange={(event) => onUpdate({ shadowOffsetX: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Desplazamiento horizontal de sombra" />
+                <span className="control-value !min-w-[24px]">{Number(text.shadowOffsetX) || 0}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="control-label shrink-0">Y</span>
+                <RangeSlider min="-12" max="12" step="1" value={Number.isFinite(Number(text.shadowOffsetY)) ? Number(text.shadowOffsetY) : 3} onChange={(event) => onUpdate({ shadowOffsetY: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Desplazamiento vertical de sombra" />
+                <span className="control-value !min-w-[24px]">{Number.isFinite(Number(text.shadowOffsetY)) ? Number(text.shadowOffsetY) : 3}</span>
+              </div>
+            </div>
           </div>
         )}
       </InspectorSection>
 
-      {canApplyStyleToAll && (
-        <button
-          type="button"
-          onClick={() => onApplyStyleToAll()}
-          title="Copia posición, fuente, color, fondo, contorno y animación a los textos con la misma función en todos los clips"
-          className="w-full min-h-9 px-2 rounded-lg border border-accent/25 bg-accent/10 text-[10px] font-semibold text-accent hover:bg-accent/20 transition-colors focus-ring"
-        >
-          Aplicar estilo a todos los clips
-        </button>
+      {clipsCount > 1 && (
+        <div className="flex flex-col gap-1.5">
+          {canApplyStyleToAll && (
+            <button
+              type="button"
+              onClick={() => onApplyStyleToAll()}
+              title="Copia posición, fuente, color, fondo, contorno y animación a los textos equivalentes en todos los clips"
+              className="w-full min-h-8 px-2 rounded-lg border border-accent/30 bg-accent/15 text-[10px] font-semibold text-signal hover:bg-accent/25 transition-colors focus-ring"
+            >
+              Aplicar estilo a todos los clips
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-1.5">
+            {text.dataKey && onSyncContentToAll && (
+              <button
+                type="button"
+                onClick={() => onSyncContentToAll()}
+                title="Copia este mismo texto escrito a todos los clips con la misma etiqueta"
+                className="h-8 px-2 rounded-lg border border-glass-border bg-glass-panel hover:border-signal/40 hover:text-signal text-[10px] font-semibold text-ink-muted transition-colors focus-ring truncate"
+              >
+                Sincronizar texto
+              </button>
+            )}
+            {onCopyToAll && (
+              <button
+                type="button"
+                onClick={() => onCopyToAll()}
+                title="Copia este texto (ej. @usuario o etiqueta) a todos los clips del proyecto"
+                className={[
+                  'h-8 px-2 rounded-lg border border-glass-border bg-glass-panel hover:border-signal/40 hover:text-signal text-[10px] font-semibold text-ink-muted transition-colors focus-ring truncate',
+                  text.dataKey && onSyncContentToAll ? '' : 'col-span-2',
+                ].join(' ')}
+              >
+                Copiar a todos los clips
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       <button type="button" onClick={onDelete} className="w-full h-9 rounded-lg border border-flare/30 bg-flare/10 text-[11px] font-semibold text-flare-soft hover:bg-flare/20 transition-colors focus-ring">
@@ -565,6 +1036,10 @@ export default memo(function PropertiesPanel({
   onDuplicateText,
   onPlayTextAnimation,
   onApplyTextStyleToAll,
+  onCopyTextToAll,
+  onSyncTextContentToAll,
+  onChangeClipPhase,
+  onOpenQuickTexts,
   onSpeedChange,
   onAudioChange,
   onPipChange,
@@ -586,7 +1061,7 @@ export default memo(function PropertiesPanel({
   const clipDuration = activeClip ? Math.max(0, activeClip.sourceEnd - activeClip.sourceStart) : 0;
   const animationTypes = useMemo(() => getAnimationTypes(), []);
   const rankingEnabled = meta?.collaborativeRanking?.enabled === true;
-  const updateBlur = (key, value) => onMetaChange({ ...meta, [key]: value });
+  const updateBlur = (key, value) => onMetaChange((prev) => ({ ...prev, [key]: value }));
 
   return (
     <aside className="w-full h-full flex flex-col studio-sidebar backdrop-blur-xl border-l border-glass-border shrink-0">
@@ -624,9 +1099,9 @@ export default memo(function PropertiesPanel({
 
       <div className="flex-1 overflow-y-auto p-3 scrollbar-thin">
         {rankingEnabled && (
-          <div className="mb-3 rounded-xl border border-accent/20 bg-accent/5 p-3">
-            <button type="button" onClick={onOpenTopData} className="w-full rounded-lg bg-accent/15 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/25 focus-ring">Datos del Top · editar todas las canciones</button>
-            <p className="mt-2 text-[10px] text-neutral-400">Título, participantes, autocompletado y notas en una sola tabla.</p>
+          <div className="mb-3 rounded-xl border border-accent/25 bg-accent/[0.07] p-3">
+            <button type="button" onClick={onOpenTopData} className="w-full rounded-lg border border-accent/30 bg-accent/15 px-3 py-2 text-xs font-semibold text-signal hover:bg-accent/25 focus-ring">Datos del Top · editar todas las canciones</button>
+            <p className="mt-2 text-[10px] text-ink-muted">Título, participantes, autocompletado y notas en una sola tabla.</p>
             {selectedText?.collaborativeField === 'heading' && <p className="mt-2 text-[10px] text-signal">El contenido de este título se comparte entre todas las canciones.</p>}
             {selectedText?.collaborativeField === 'position' && <p className="mt-2 text-[10px] text-signal">Editar este puesto activa la numeración manual. Puedes volver al modo automático en Datos del Top.</p>}
           </div>
@@ -641,7 +1116,10 @@ export default memo(function PropertiesPanel({
           </div>
         ) : selectedText ? (
           <SelectedTextEditor
+            key={selectedText.id}
             clipId={activeClip.id}
+            clipsCount={clips.length}
+            themeId={meta?.themeId}
             text={selectedText}
             clipDuration={clipDuration}
             animationTypes={animationTypes}
@@ -650,82 +1128,164 @@ export default memo(function PropertiesPanel({
             onDuplicate={() => onDuplicateText(selectedText.id)}
             onPlayAnimation={() => onPlayTextAnimation(selectedText)}
             onApplyStyleToAll={() => onApplyTextStyleToAll(selectedText.id)}
-            canApplyStyleToAll={Boolean(selectedText.dataKey)}
+            onCopyToAll={onCopyTextToAll ? () => onCopyTextToAll(selectedText.id) : undefined}
+            onSyncContentToAll={onSyncTextContentToAll ? () => onSyncTextContentToAll(selectedText.id) : undefined}
+            canApplyStyleToAll={Boolean(selectedText.dataKey || selectedText.copyGroupId || selectedText.themeRole)}
           />
-        ) : (
-          <div className="flex flex-col gap-2.5 animate-fade-in">
-            <InspectorSection title="Lienzo" eyebrow="9:16" defaultOpen>
-              <label className="toggle-row">
-                <input type="checkbox" checked={meta.blurEnabled !== false} onChange={(event) => updateBlur('blurEnabled', event.target.checked)} />
-                Fondo desenfocado
-              </label>
-              {meta.blurEnabled !== false && (
-                <div className="flex items-center gap-2 mt-2.5">
-                  <span className="control-label w-14">Intensidad</span>
-                  <RangeSlider min="0" max="120" step="5" value={meta.blur ?? 30} onChange={(event) => updateBlur('blur', Number(event.target.value))} className="flex-1" aria-label="Intensidad del desenfoque" />
-                  <span className="control-value">{meta.blur ?? 30}</span>
+        ) : (() => {
+          const clipCropped = hasCrop(normalizeCrop(activeClip.crop));
+          const clipSpeed = Number(activeClip.speed) || 1;
+          const clipMuted = Boolean(activeClip.audio?.mute);
+          const clipVol = Math.round((activeClip.audio?.volume ?? 1) * 100);
+          const audioBadge = clipMuted ? 'Silencio' : clipVol !== 100 ? `${clipVol}%` : undefined;
+          const trimMinutes = Math.floor(clipDuration / 60);
+          const trimSeconds = (clipDuration % 60).toFixed(1).padStart(4, '0');
+          const trimBadge = `${trimMinutes}:${trimSeconds}`;
+          const canvasBadge = meta.blurEnabled === false ? 'Negro' : `Blur ${meta.blur ?? 30}`;
+          const currentPhase = activeClip.templatePhase || 'main';
+
+          return (
+            <div className="flex flex-col gap-2.5 animate-fade-in">
+              {(meta?.templateId || activeClip.templatePhase) && onChangeClipPhase && (
+                <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">Fase de plantilla</span>
+                    {onOpenQuickTexts && (
+                      <button
+                        type="button"
+                        onClick={onOpenQuickTexts}
+                        className="text-[10px] font-semibold text-signal hover:text-ink focus-ring rounded px-1"
+                      >
+                        Textos de todos →
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      { id: 'intro', label: 'Intro' },
+                      { id: 'main', label: 'Tarjeta' },
+                      { id: 'outro', label: 'Cierre' },
+                    ].map((phase) => (
+                      <button
+                        key={phase.id}
+                        type="button"
+                        aria-pressed={currentPhase === phase.id}
+                        onClick={() => onChangeClipPhase(activeClip.id, phase.id)}
+                        className={[
+                          'h-7 rounded-lg border text-[10px] font-semibold transition-colors focus-ring',
+                          currentPhase === phase.id
+                            ? 'bg-accent/15 border-accent/40 text-signal'
+                            : 'bg-black/15 border-glass-border text-ink-muted hover:text-ink',
+                        ].join(' ')}
+                      >
+                        {phase.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
-              <div className="mt-3 pt-2.5 border-t border-glass-border/60 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="control-label w-14">Sombra sup.</span>
-                  <RangeSlider min="0" max="0.85" step="0.05" value={meta.scrimTop ?? 0} onChange={(event) => updateBlur('scrimTop', Number(event.target.value))} className="flex-1" aria-label="Degradado oscuro superior" />
-                  <span className="control-value">{Math.round((meta.scrimTop ?? 0) * 100)}%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="control-label w-14">Sombra inf.</span>
-                  <RangeSlider min="0" max="0.85" step="0.05" value={meta.scrimBottom ?? 0} onChange={(event) => updateBlur('scrimBottom', Number(event.target.value))} className="flex-1" aria-label="Degradado oscuro inferior" />
-                  <span className="control-value">{Math.round((meta.scrimBottom ?? 0) * 100)}%</span>
-                </div>
-                <label className="toggle-row pt-1">
-                  <input type="checkbox" checked={Boolean(meta.progressBar)} onChange={(event) => updateBlur('progressBar', event.target.checked)} />
-                  Barra de progreso del clip
-                </label>
-                <label className="toggle-row">
-                  <input type="checkbox" checked={Boolean(meta.frameBorder)} onChange={(event) => updateBlur('frameBorder', event.target.checked)} />
-                  Marco editorial en video 16:9
-                </label>
-              </div>
-            </InspectorSection>
-
-            <InspectorSection title="Transformación" defaultOpen>
-              <ClipTransformControls transform={activeClip.transform || { x: 0, y: 0, scale: 1 }} onTransformChange={onTransformChange} />
-            </InspectorSection>
-
-            <InspectorSection title="Recorte de encuadre" eyebrow="Bordes" defaultOpen>
-              <ClipCropControls
-                clip={activeClip}
-                file={activeFile}
-                clips={clips}
-                fileById={fileById}
-                onCropChange={onCropChange}
-                onApplyCropsBatch={onApplyCropsBatch}
-              />
-            </InspectorSection>
-
-            <InspectorSection title="Recorte temporal" eyebrow="Tiempo" defaultOpen>
-              {activeFile ? <ClipTrim clip={activeClip} file={activeFile} onChange={onTrimChange} onSeek={onSeek} /> : <p className="text-[10px] text-ink-muted">El archivo de este clip no está disponible.</p>}
-            </InspectorSection>
-
-            <InspectorSection title="Velocidad">
-              <SpeedPicker speed={activeClip.speed || 1} onChange={onSpeedChange} />
-            </InspectorSection>
-
-            <InspectorSection title="Audio">
-              <AudioPanel audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 }} onChange={onAudioChange} />
-            </InspectorSection>
-
-            <InspectorSection title="Imagen sobre imagen" eyebrow="PIP">
-              <PipPicker pip={activeClip.pip || { enabled: false, fileId: null, position: 'bottom-right', size: 30, opacity: 1, border: true, borderWidth: 4, borderRadius: 8 }} files={files} onChange={onPipChange} />
-            </InspectorSection>
-
-            {rankingEnabled && (
-              <InspectorSection title="Ranking colaborativo">
-                <CollaborativeRankingPanel meta={meta} activeClip={activeClip} onMetaChange={onMetaChange} onRatingChange={onCollaborativeRatingChange} />
+              <InspectorSection title="Transformación" defaultOpen>
+                <ClipTransformControls transform={activeClip.transform || { x: 0, y: 0, scale: 1 }} onTransformChange={onTransformChange} />
               </InspectorSection>
-            )}
-          </div>
-        )}
+
+              <InspectorSection title="Audio" badge={audioBadge} defaultOpen>
+                <AudioPanel audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 }} onChange={onAudioChange} />
+              </InspectorSection>
+
+              <InspectorSection title="Velocidad" badge={clipSpeed !== 1 ? `${clipSpeed}×` : undefined}>
+                <SpeedPicker speed={clipSpeed} onChange={onSpeedChange} />
+              </InspectorSection>
+
+              <InspectorSection title="Recorte de encuadre" eyebrow="Bordes" badge={clipCropped ? 'Activo' : undefined}>
+                <ClipCropControls
+                  clip={activeClip}
+                  file={activeFile}
+                  clips={clips}
+                  fileById={fileById}
+                  onCropChange={onCropChange}
+                  onApplyCropsBatch={onApplyCropsBatch}
+                />
+              </InspectorSection>
+
+              <InspectorSection title="Recorte temporal" eyebrow="Tiempo" badge={trimBadge}>
+                {activeFile ? <ClipTrim clip={activeClip} file={activeFile} onChange={onTrimChange} onSeek={onSeek} /> : <p className="text-[10px] text-ink-muted">El archivo de este clip no está disponible.</p>}
+              </InspectorSection>
+
+              <InspectorSection title="Imagen sobre imagen" eyebrow="PIP" badge={activeClip.pip?.enabled ? 'Activo' : undefined}>
+                <PipPicker pip={activeClip.pip || { enabled: false, fileId: null, position: 'bottom-right', size: 30, opacity: 1, border: true, borderWidth: 4, borderRadius: 8 }} files={files} onChange={onPipChange} />
+              </InspectorSection>
+
+              {rankingEnabled && (
+                <InspectorSection title="Ranking colaborativo" badge={activeClip.collaborativeRating?.enabled ? 'Activo' : undefined}>
+                  <CollaborativeRankingPanel meta={meta} activeClip={activeClip} onMetaChange={onMetaChange} onRatingChange={onCollaborativeRatingChange} />
+                </InspectorSection>
+              )}
+
+              <InspectorSection title="Lienzo" eyebrow="Global" badge={canvasBadge}>
+                <p className="text-[10px] text-ink-muted mb-2 leading-snug">
+                  Afecta a todos los clips. También disponible en la herramienta <strong className="text-ink">Lienzo</strong> del rail izquierdo.
+                </p>
+                <label className="toggle-row">
+                  <input type="checkbox" checked={meta.blurEnabled !== false} onChange={(event) => updateBlur('blurEnabled', event.target.checked)} />
+                  Fondo desenfocado
+                </label>
+                {meta.blurEnabled !== false && (
+                  <div className="flex items-center gap-2 mt-2.5">
+                    <span className="control-label w-14 shrink-0">Intensidad</span>
+                    <RangeSlider min="0" max="120" step="5" value={meta.blur ?? 30} onChange={(event) => updateBlur('blur', Number(event.target.value))} className="flex-1 min-w-0" aria-label="Intensidad del desenfoque" />
+                    <span className="control-value">{meta.blur ?? 30}</span>
+                  </div>
+                )}
+                <div className="mt-3 pt-2.5 border-t border-glass-border/60 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="control-label w-14 shrink-0">Sombra sup.</span>
+                    <RangeSlider min="0" max="0.85" step="0.05" value={meta.scrimTop ?? 0} onChange={(event) => updateBlur('scrimTop', Number(event.target.value))} className="flex-1 min-w-0" aria-label="Degradado oscuro superior" />
+                    <span className="control-value">{Math.round((meta.scrimTop ?? 0) * 100)}%</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="control-label w-14 shrink-0">Sombra inf.</span>
+                    <RangeSlider min="0" max="0.85" step="0.05" value={meta.scrimBottom ?? 0} onChange={(event) => updateBlur('scrimBottom', Number(event.target.value))} className="flex-1 min-w-0" aria-label="Degradado oscuro inferior" />
+                    <span className="control-value">{Math.round((meta.scrimBottom ?? 0) * 100)}%</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <label className="toggle-row">
+                      <input type="checkbox" checked={Boolean(meta.progressBar)} onChange={(event) => updateBlur('progressBar', event.target.checked)} />
+                      Barra de progreso
+                    </label>
+                    {meta.progressBar && (
+                      <ColorField
+                        size="sm"
+                        value={meta.progressBarColor || '#22d3ee'}
+                        onChange={(progressBarColor) => updateBlur('progressBarColor', progressBarColor)}
+                        themeId={meta?.themeId}
+                        ariaLabel="Color de la barra de progreso"
+                        title="Color de la barra de progreso"
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="toggle-row">
+                      <input type="checkbox" checked={Boolean(meta.frameBorder)} onChange={(event) => updateBlur('frameBorder', event.target.checked)} />
+                      Marco editorial 16:9
+                    </label>
+                    {meta.frameBorder && (
+                      <ColorField
+                        size="sm"
+                        value={meta.frameBorderColor || '#ffffff'}
+                        onChange={(frameBorderColor) => updateBlur('frameBorderColor', frameBorderColor)}
+                        themeId={meta?.themeId}
+                        ariaLabel="Color del marco editorial"
+                        title="Color del marco editorial"
+                        onReset={meta.frameBorderColor ? () => updateBlur('frameBorderColor', null) : undefined}
+                        resetLabel="Auto"
+                      />
+                    )}
+                  </div>
+                </div>
+              </InspectorSection>
+            </div>
+          );
+        })()}
       </div>
       {!embedded && <div className="h-0.5 bg-gradient-to-r from-transparent via-flare/60 to-transparent shrink-0" />}
     </aside>

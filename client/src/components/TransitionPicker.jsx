@@ -289,13 +289,11 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
     <div
       ref={popoverRef}
       className={[
-        'fixed z-[60] w-72 p-3 glass-floating rounded-2xl shadow-panel-lg',
+        'fixed z-[60] w-72 glass-floating rounded-2xl shadow-panel-lg',
         popoverPlacement === 'top' ? 'animate-slide-up' : 'animate-slide-down',
       ].join(' ')}
       style={{
         left: popoverRect.left,
-        maxHeight: popoverRect.maxHeight,
-        overflowY: 'auto',
         ...(popoverPlacement === 'top'
           ? { bottom: popoverRect.bottom }
           : { top: popoverRect.top }),
@@ -304,7 +302,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className="absolute w-2.5 h-2.5 rotate-45 bg-editor-panel border-glass-border"
+        className="absolute w-2.5 h-2.5 rotate-45 bg-editor-panel border-glass-border pointer-events-none"
         style={{
           left: popoverRect.arrowLeft,
           marginLeft: -5,
@@ -313,6 +311,10 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             : { top: '-5px', borderLeftWidth: '1px', borderTopWidth: '1px', borderStyle: 'solid' }),
         }}
       />
+      <div
+        className="p-3 overflow-y-auto scrollbar-thin rounded-2xl"
+        style={{ maxHeight: popoverRect.maxHeight }}
+      >
 
       <div className="flex items-center justify-between mb-2.5">
         <div className="text-[11px] font-semibold text-ink">Transición</div>
@@ -352,7 +354,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
       {!isNone && (
         <div className="pt-2.5 border-t border-glass-border space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-[10px] font-medium text-neutral-400">Duración</label>
+            <label className="text-[10px] font-medium text-ink-muted">Duración</label>
             <span className="text-[10px] font-mono text-signal font-semibold">{dur.toFixed(1)}s</span>
           </div>
           <RangeSlider
@@ -364,7 +366,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             onChange={(e) => setDuration(Number(e.target.value))}
             className="w-full"
           />
-          <div className="flex justify-between text-[9px] font-mono text-neutral-500">
+          <div className="flex justify-between text-[10px] font-mono text-ink-muted">
             <span>0.05s</span>
             <span>máx. {maxDuration.toFixed(1)}s</span>
           </div>
@@ -406,6 +408,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
           </div>
         </div>
       )}
+      </div>
     </div>
   ) : null;
 

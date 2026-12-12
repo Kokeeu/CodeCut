@@ -37,7 +37,7 @@ function IconButton({ onClick, title, children, pressed, className = '' }) {
       aria-pressed={pressed}
       className={[
         'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed',
-        pressed ? 'text-signal bg-accent/[0.1] hover:bg-accent/[0.16]' : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/5',
+        pressed ? 'text-signal bg-accent/[0.1] hover:bg-accent/[0.16]' : 'text-ink-muted hover:text-ink hover:bg-white/5',
         className,
       ].join(' ')}
     >
@@ -65,7 +65,7 @@ function PanelRightIcon() {
 }
 
 export default memo(function TopBar({
-  files, clips, transitions, meta, totalDuration, onSave, onLoad,
+  files, clips, transitions, meta, totalDuration, onSave, onLoad, onReset,
   exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
   onToggleLeftPanel, onToggleRightPanel, leftPanelOpen, rightPanelOpen,
   onOpenShortcuts, hasFiles, autosaveStatus,
@@ -139,7 +139,7 @@ export default memo(function TopBar({
         </IconButton>
       )}
 
-      <ProjectIO onSave={onSave} onLoad={onLoad} />
+      <ProjectIO onSave={onSave} onLoad={onLoad} onReset={hasFiles ? onReset : undefined} />
 
       {hasFiles && (
         <>

@@ -4,6 +4,17 @@ import { FONT_CSS } from './fonts.js';
 const BASE_EXPORT_WIDTH = 1080;
 const DEFAULT_LINE_HEIGHT = 1.2;
 const NON_OVERLAY_ANIMATIONS = new Set(['typewriter', 'karaoke']);
+const OVERLAY_ONLY_ANIMATIONS = new Set(['pop', 'zoom-out', 'slide-right']);
+
+let sharedMeasureCtx = null;
+function getMeasureCtx() {
+  if (typeof document === 'undefined') return null;
+  if (!sharedMeasureCtx) {
+    const canvas = document.createElement('canvas');
+    sharedMeasureCtx = canvas.getContext('2d');
+  }
+  return sharedMeasureCtx;
+}
 
 function hexToRgba(hex, alpha) {
   const raw = String(hex || '#000000').trim().replace(/^#/, '');
@@ -36,6 +47,38 @@ function measureLineWidth(ctx, line, letterSpacingPx) {
     if (i < chars.length - 1) total += letterSpacingPx;
   }
   return Math.max(0, total);
+}
+
+export function resolveAutoFitFontSize(text, rawContent) {
+  const baseSize = Math.max(12, Math.min(400, Number(text?.size) || 60));
+  if (!text?.autoFit) return baseSize;
+  const targetMaxW = Number(text.maxWidth) > 0 ? Math.max(120, Number(text.maxWidth)) : 940;
+  // Leave a 2% margin so subpixel DOM hinting at preview scale never triggers an accidental extra wrap.
+  const safeMaxW = targetMaxW * 0.98;
+  const ctx = getMeasureCtx();
+  if (!ctx) return baseSize;
+  const content = text.uppercase ? String(rawContent || '').toUpperCase() : String(rawContent || '');
+  const lines = content.split(/\r?\n/);
+  const weight = Number(text.fontWeight) || 700;
+  const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
+  const letterSpacing = Number(text.letterSpacing) || 0;
+  const measureLongest = (size) => {
+    ctx.font = `${weight} ${size}px ${fontFamily}`;
+    let maxW = 0;
+    for (const line of lines) {
+      const w = measureLineWidth(ctx, line, letterSpacing);
+      if (w > maxW) maxW = w;
+    }
+    return maxW;
+  };
+  const longest = measureLongest(baseSize);
+  if (longest <= safeMaxW || longest <= 0) return baseSize;
+  const minSize = Math.max(16, Math.round(baseSize * 0.45));
+  let fitted = Math.max(minSize, Math.floor(baseSize * (safeMaxW / longest)));
+  while (fitted > minSize && measureLongest(fitted) > safeMaxW) {
+    fitted -= 1;
+  }
+  return fitted;
 }
 
 function drawLineWithSpacing(ctx, line, anchorX, y, align, letterSpacingPx, mode) {
@@ -86,20 +129,51 @@ export function wrapTextLines(ctx, rawText, maxWidthPx, letterSpacingPx = 0) {
   return result.length > 0 ? result : [''];
 }
 
+export function estimateTextBoxHeight(text) {
+  if (!text) return 0;
+  const rawContent = String(text.text || '');
+  const content = text.uppercase ? rawContent.toUpperCase() : rawContent;
+  const fittedSize = resolveAutoFitFontSize(text, rawContent);
+  const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || DEFAULT_LINE_HEIGHT));
+  const lineHeight = fittedSize * lineHeightRatio;
+  const maxWidthPx = Number(text.maxWidth) > 0 ? Math.max(40, Number(text.maxWidth)) : 0;
+  const letterSpacingPx = Number(text.letterSpacing) || 0;
+  const ctx = getMeasureCtx();
+  let lineCount = Math.max(1, content.split(/\r?\n/).length);
+  if (ctx && maxWidthPx > 0) {
+    const fontWeight = Number(text.fontWeight) || 700;
+    const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
+    ctx.font = `${fontWeight} ${fittedSize}px ${fontFamily}`;
+    lineCount = Math.max(1, wrapTextLines(ctx, content, maxWidthPx, letterSpacingPx).length);
+  }
+  const hasBg = Boolean(text.bgEnabled);
+  const padY = hasBg ? Math.max(0, Number(text.bgPaddingY ?? text.bgPadding ?? 12)) : 0;
+  const bgBorderWidth = hasBg ? Math.max(0, Math.min(8, Number(text.bgBorderWidth) || 0)) : 0;
+  const strokeExtra = text.strokeEnabled && Number(text.strokeWidth) > 0
+    ? Math.min(12, Number(text.strokeWidth) * 2)
+    : 0;
+  return Math.ceil(lineCount * lineHeight + padY * 2 + bgBorderWidth * 2 + strokeExtra);
+}
+
 export function isBadgeOverlayCandidate(text) {
   if (!text) return false;
   const content = String(text.text || '');
   if (!content.trim()) return false;
   const animType = text.animation?.type;
   if (animType && NON_OVERLAY_ANIMATIONS.has(animType)) return false;
+  if (animType && OVERLAY_ONLY_ANIMATIONS.has(animType)) return true;
   if (text.bgEnabled) return true;
   if (Math.abs(Number(text.rotation) || 0) > 0.01) return true;
   if (text.shadowEnabled) return true;
   if (text.uppercase) return true;
+  if (text.gradientEnabled) return true;
+  if (text.autoFit) return true;
+  if (Number(text.fontWeight) && Number(text.fontWeight) !== 700) return true;
+  if (Number(text.bgBorderWidth) > 0 || text.bgAccentBar) return true;
   if (Math.abs(Number(text.letterSpacing) || 0) > 0.01) return true;
   if (Math.abs((Number(text.lineHeight) || DEFAULT_LINE_HEIGHT) - DEFAULT_LINE_HEIGHT) > 0.01) return true;
   if (Number(text.maxWidth) > 0) return true;
-  if (text.strokeEnabled && (animType === 'scale-in' || animType === 'bounce')) return true;
+  if (text.strokeEnabled && (animType === 'scale-in' || animType === 'bounce' || animType === 'pop' || animType === 'zoom-out')) return true;
   if (content.includes('\n') && (text.align === 'center' || text.align === 'right')) return true;
   if (text.outAnimation?.type) return true;
   return false;
@@ -142,17 +216,24 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
   const scale = Math.max(0.5, Math.min(4, Number(scaleFactor) || 1));
   const rawContent = String(text.text || '');
   const content = text.uppercase ? rawContent.toUpperCase() : rawContent;
-  const fontSize = Math.max(12, Math.min(400, Number(text.size) || 60)) * scale;
+  const fittedBaseSize = resolveAutoFitFontSize(text, rawContent);
+  const fontSize = fittedBaseSize * scale;
+  const fontWeight = Number(text.fontWeight) || 700;
   const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || DEFAULT_LINE_HEIGHT));
   const lineHeight = fontSize * lineHeightRatio;
   const letterSpacingPx = (Number(text.letterSpacing) || 0) * scale;
   const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
-  const fontSpec = `700 ${fontSize}px ${fontFamily}`;
+  const fontSpec = `${fontWeight} ${fontSize}px ${fontFamily}`;
   const align = text.align || 'left';
   const hasBg = Boolean(text.bgEnabled);
+  const hasAccentBar = hasBg && Boolean(text.bgAccentBar);
+  const accentBarW = hasAccentBar ? Math.max(4, Math.round(6 * scale)) : 0;
   const padX = hasBg ? Math.max(0, Number(text.bgPaddingX ?? text.bgPadding ?? 12)) * scale : 0;
+  const padLeft = padX + (hasAccentBar ? accentBarW + 6 * scale : 0);
+  const padRight = padX;
   const padY = hasBg ? Math.max(0, Number(text.bgPaddingY ?? text.bgPadding ?? 12)) * scale : 0;
   const radius = hasBg ? Math.max(0, Number(text.bgRadius ?? 8)) * scale : 0;
+  const bgBorderWidth = hasBg ? Math.max(0, Math.min(8, Number(text.bgBorderWidth) || 0)) * scale : 0;
   const strokeActive = Boolean(text.strokeEnabled && Number(text.strokeWidth) > 0);
   const strokeWidth = strokeActive ? Number(text.strokeWidth || 2) * 2 * scale : 0;
   const customShadow = Boolean(text.shadowEnabled);
@@ -162,7 +243,12 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     : defaultShadow
       ? 8 * scale
       : 0;
-  const shadowOffsetY = customShadow ? 3 * scale : defaultShadow ? 2 * scale : 0;
+  const shadowOffsetX = customShadow ? (Number(text.shadowOffsetX) || 0) * scale : 0;
+  const shadowOffsetY = customShadow
+    ? (Number.isFinite(Number(text.shadowOffsetY)) ? Number(text.shadowOffsetY) : 3) * scale
+    : defaultShadow
+      ? 2 * scale
+      : 0;
   const rotationDeg = Number(text.rotation) || 0;
   const maxWidthPx = Number(text.maxWidth) > 0
     ? Math.max(40, Number(text.maxWidth)) * scale
@@ -185,11 +271,17 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     && (refMetrics.fontBoundingBoxAscent + refMetrics.fontBoundingBoxDescent) > 0;
 
   const contentWidth = maxWidthPx > 0 ? Math.min(maxWidthPx, Math.max(maxLineWidth, 2)) : maxLineWidth;
-  const boxWidth = Math.max(2, Math.ceil(contentWidth + padX * 2));
+  const boxWidth = Math.max(2, Math.ceil(contentWidth + padLeft + padRight));
   const boxHeight = Math.max(2, Math.ceil(lines.length * lineHeight + padY * 2));
   const originX = boxWidth * computeBadgeAnchorFraction(align);
   const originY = 0;
-  const extraBleed = Math.ceil(Math.max(strokeWidth / 2, shadowBlurPx + shadowOffsetY)) + 4;
+  const extraBleed = Math.ceil(
+    Math.max(
+      strokeWidth / 2,
+      bgBorderWidth,
+      shadowBlurPx + Math.max(Math.abs(shadowOffsetX), Math.abs(shadowOffsetY))
+    )
+  ) + 6;
 
   const angleRad = (rotationDeg * Math.PI) / 180;
   const bounds = computeRotatedBounds(boxWidth, boxHeight, originX, originY, angleRad);
@@ -213,14 +305,32 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     ctx.fillStyle = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
     drawRoundedRect(ctx, 0, 0, boxWidth, boxHeight, radius);
     ctx.fill();
+
+    if (hasAccentBar) {
+      ctx.save();
+      drawRoundedRect(ctx, 0, 0, boxWidth, boxHeight, radius);
+      ctx.clip();
+      ctx.fillStyle = text.bgAccentColor || text.bgBorderColor || '#22d3ee';
+      ctx.fillRect(0, 0, accentBarW, boxHeight);
+      ctx.restore();
+    }
+
+    if (bgBorderWidth > 0) {
+      ctx.save();
+      ctx.strokeStyle = text.bgBorderColor || '#22d3ee';
+      ctx.lineWidth = bgBorderWidth;
+      drawRoundedRect(ctx, bgBorderWidth / 2, bgBorderWidth / 2, boxWidth - bgBorderWidth, boxHeight - bgBorderWidth, Math.max(0, radius - bgBorderWidth / 2));
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   ctx.font = fontSpec;
   const textX = align === 'center'
-    ? boxWidth / 2
+    ? padLeft + (boxWidth - padLeft - padRight) / 2
     : align === 'right'
-      ? boxWidth - padX
-      : padX;
+      ? boxWidth - padRight
+      : padLeft;
 
   const fontAscent = hasFontMetrics ? refMetrics.fontBoundingBoxAscent : 0;
   const fontHeight = hasFontMetrics
@@ -228,6 +338,14 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     : fontSize;
   const halfLeading = (lineHeight - fontHeight) / 2;
   ctx.textBaseline = hasFontMetrics ? 'alphabetic' : 'middle';
+
+  let fillStyle = text.color || '#ffffff';
+  if (text.gradientEnabled && text.gradientColor) {
+    const grad = ctx.createLinearGradient(0, padY, boxWidth, boxHeight - padY);
+    grad.addColorStop(0, text.color || '#ffffff');
+    grad.addColorStop(1, text.gradientColor);
+    fillStyle = grad;
+  }
 
   lines.forEach((line, index) => {
     const textY = hasFontMetrics
@@ -237,7 +355,7 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
       ctx.save();
       ctx.shadowColor = customShadow ? (text.shadowColor || '#000000') : 'rgba(0, 0, 0, 0.7)';
       ctx.shadowBlur = shadowBlurPx;
-      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetX = shadowOffsetX;
       ctx.shadowOffsetY = shadowOffsetY;
       if (strokeActive) {
         ctx.lineWidth = strokeWidth;
@@ -246,7 +364,7 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
         ctx.strokeStyle = text.strokeColor || '#000000';
         drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'stroke');
       }
-      ctx.fillStyle = text.color || '#ffffff';
+      ctx.fillStyle = fillStyle;
       drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'fill');
       ctx.restore();
     } else {
@@ -257,7 +375,7 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
         ctx.strokeStyle = text.strokeColor || '#000000';
         drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'stroke');
       }
-      ctx.fillStyle = text.color || '#ffffff';
+      ctx.fillStyle = fillStyle;
       drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'fill');
     }
   });
@@ -279,12 +397,12 @@ export function measureKaraokeTextWidth(text) {
   const raw = String(text.text || '');
   const content = text.uppercase ? raw.toUpperCase() : raw;
   if (!content.trim()) return null;
-  const fontSize = Math.max(12, Math.min(400, Number(text.size) || 60));
+  const fontSize = resolveAutoFitFontSize(text, raw);
+  const fontWeight = Number(text.fontWeight) || 700;
   const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = getMeasureCtx();
   if (!ctx) return null;
-  ctx.font = `700 ${fontSize}px ${fontFamily}`;
+  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   const lines = content.split(/\r?\n/);
   let maxW = 0;
   for (const line of lines) {

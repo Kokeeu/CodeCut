@@ -1,18 +1,23 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import FilePool from './FilePool.jsx';
 import TemplatesPanel from './TemplatesPanel.jsx';
 import VideoUploader from './VideoUploader.jsx';
 import YouTubeImporter from './YouTubeImporter.jsx';
+import RangeSlider from './RangeSlider.jsx';
+import ColorField from './ColorField.jsx';
+import { DEFAULT_META } from '../lib/projectDefaults.js';
 import { MAX_MEDIA_FILES } from '../lib/mediaImport.js';
 import { TEXT_PRESETS } from '../lib/textPresets.js';
 import { FONT_CSS } from '../lib/fonts.js';
 import { parseTimedLyrics } from '../lib/lyricsParser.js';
+import { getPlaybackClock } from '../lib/playbackClock.js';
 import useToast from '../hooks/useToast.js';
 
 const TABS = [
   { id: 'media', label: 'Medios' },
   { id: 'text', label: 'Texto' },
   { id: 'templates', label: 'Plantillas' },
+  { id: 'canvas', label: 'Lienzo' },
 ];
 
 function MediaIcon() {
@@ -40,6 +45,15 @@ function TemplateIcon() {
       <rect x="10" y="2" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
       <rect x="2" y="10" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
       <rect x="10" y="10" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+function CanvasIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="4.5" y="2" width="9" height="14" rx="1.8" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.5 5.8h9M4.5 12.2h9" stroke="currentColor" strokeWidth="1.15" opacity="0.65" />
     </svg>
   );
 }
@@ -75,9 +89,10 @@ function LayerArrow({ direction }) {
 }
 
 export default memo(function LeftSidebar({
-  files, onAddClip, onFilesAdded, onPreviewFile, templates, onApplyTemplate,
+  files, onAddClip, onFilesAdded, onPreviewFile, templates, onApplyTemplate, onApplyTemplateToClip,
   onApplyTheme, activeThemeId,
-  hasClips, clips, transitions, meta, onAddText, onAddTextsBatch, activeClip, onToggleCollapse, embedded,
+  hasClips, clips, transitions, meta, onMetaChange, onAddText, onAddTextsBatch, onUpdateText, onAutoStackTexts, onOpenQuickTexts,
+  onPlayStateChange, activeClip, onToggleCollapse, embedded,
   selectedTextId, onSelectText, onReorderText, previewPoster,
   onDeleteFile, fileUsage,
   activeTab = 'media', onTabChange, showTabs = true,
@@ -88,15 +103,116 @@ export default memo(function LeftSidebar({
   const [showLyricsImport, setShowLyricsImport] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
   const [lyricsMode, setLyricsMode] = useState('karaoke');
+  const [tapSyncState, setTapSyncState] = useState(null);
   const toast = useToast();
   const tabIcons = {
     media: MediaIcon,
     text: TextIcon,
     templates: TemplateIcon,
+    canvas: CanvasIcon,
   };
   const ActiveTabIcon = tabIcons[activeTab];
   const activeTexts = activeClip?.texts || [];
+  const quickDataTexts = activeTexts.filter((t) => Boolean(t.dataKey) && !t.autoRank && !t.autoLabel);
   const stackedTexts = activeTexts.map((text, index) => ({ text, index })).reverse();
+
+  const markNextTapSyncLine = () => {
+    setTapSyncState((current) => {
+      if (!current || !activeClip) return null;
+      const clock = getPlaybackClock();
+      const clipDur = Math.max(0.5, (Number(activeClip.sourceEnd) || 0) - (Number(activeClip.sourceStart) || 0));
+      const nowOffset = clock.clipId === activeClip.id ? Math.max(0, Math.min(clipDur - 0.1, clock.offset)) : 0;
+      const nextMarks = [...current.marks, Math.round(nowOffset * 10) / 10];
+      if (nextMarks.length >= current.lines.length) {
+        onPlayStateChange?.(false);
+        const created = current.lines.map((lineText, idx) => {
+          const startOffset = nextMarks[idx];
+          const rawEnd = idx + 1 < nextMarks.length ? nextMarks[idx + 1] : Math.min(clipDur, startOffset + 3.2);
+          const endOffset = Math.min(clipDur, Math.max(startOffset + 0.35, rawEnd));
+          const span = Math.max(0.35, endOffset - startOffset);
+          return {
+            text: lineText,
+            x: 540,
+            y: 1185,
+            size: 54,
+            font: 'rubik',
+            fontWeight: 800,
+            color: '#ffffff',
+            align: 'center',
+            maxWidth: 920,
+            strokeEnabled: true,
+            strokeColor: '#060b15',
+            strokeWidth: 4,
+            startOffset,
+            endOffset,
+            ...(current.mode === 'karaoke'
+              ? {
+                  animation: { type: 'karaoke', duration: Math.round(span * 0.9 * 10) / 10 },
+                  karaokeColor: '#22d3ee',
+                  karaokeBgEnabled: true,
+                  karaokeBgColor: '#0ea5e9',
+                }
+              : {
+                  animation: { type: 'pop', duration: Math.min(0.28, Math.round(span * 0.25 * 10) / 10) },
+                  outAnimation: { type: 'fade-out', duration: Math.min(0.2, Math.round(span * 0.2 * 10) / 10) },
+                }),
+          };
+        });
+        onAddTextsBatch?.(created);
+        setLyricsDraft('');
+        setShowLyricsImport(false);
+        toast.success(`${created.length} líneas sincronizadas al ritmo.`);
+        return null;
+      }
+      return { ...current, marks: nextMarks };
+    });
+  };
+
+  useEffect(() => {
+    if (!tapSyncState) return undefined;
+    const onKeyDown = (event) => {
+      if (event.code === 'Space' && !event.target.closest('input,textarea,select,[contenteditable]')) {
+        event.preventDefault();
+        event.stopPropagation();
+        markNextTapSyncLine();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        onPlayStateChange?.(false);
+        setTapSyncState(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
+
+  const startTapSync = () => {
+    const lines = lyricsDraft.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 28);
+    if (lines.length === 0 || !activeClip) {
+      toast.error('Escribe o pega al menos una línea de letra.');
+      return;
+    }
+    setTapSyncState({ lines, marks: [], mode: lyricsMode });
+    onPlayStateChange?.(true);
+    toast.info('Pulsa Espacio cada vez que empiece una línea.');
+  };
+  const updateCanvasMeta = (key, value) => {
+    if (!onMetaChange) return;
+    onMetaChange((prev) => ({ ...(prev || DEFAULT_META), [key]: value }));
+  };
+  const resetCanvasMeta = () => {
+    if (!onMetaChange) return;
+    onMetaChange((prev) => ({
+      ...(prev || DEFAULT_META),
+      blur: DEFAULT_META.blur,
+      blurEnabled: DEFAULT_META.blurEnabled,
+      scrimTop: DEFAULT_META.scrimTop,
+      scrimBottom: DEFAULT_META.scrimBottom,
+      progressBar: DEFAULT_META.progressBar,
+      progressBarColor: DEFAULT_META.progressBarColor,
+      frameBorder: DEFAULT_META.frameBorder,
+      frameBorderColor: DEFAULT_META.frameBorderColor,
+    }));
+  };
 
   return (
     <aside
@@ -172,6 +288,10 @@ export default memo(function LeftSidebar({
               mediaDragging ? 'ring-2 ring-dashed ring-accent bg-accent/10 p-1.5' : '',
             ].join(' ')}
           >
+            <div className="sticky top-0 z-10 flex flex-col gap-1.5 pb-2 border-b border-glass-border/70 bg-editor-panel/95 backdrop-blur-md -mx-2 px-2 pt-0.5">
+              <VideoUploader ref={uploaderRef} onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
+              <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
+            </div>
             <FilePool
               files={files}
               onAddClip={onAddClip}
@@ -180,17 +300,52 @@ export default memo(function LeftSidebar({
               onRequestRelink={() => uploaderRef.current?.openFilePicker()}
               fileUsage={fileUsage}
             />
-            <VideoUploader ref={uploaderRef} onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
-            <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
           </div>
         )}
 
         {activeTab === 'text' && (
           <div className="flex flex-col gap-2.5 animate-fade-in">
+            {activeClip && (quickDataTexts.length > 0 || (clips && clips.length > 1)) && (
+              <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">Campos rápidos</span>
+                  {onOpenQuickTexts && clips && clips.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenQuickTexts}
+                      className="text-[10px] font-semibold text-signal hover:text-ink focus-ring rounded px-1"
+                    >
+                      Todos los clips…
+                    </button>
+                  )}
+                </div>
+                {quickDataTexts.length > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    {quickDataTexts.map((item) => (
+                      <label key={item.id} className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-medium text-ink-muted">{item.dataLabel || item.dataKey}</span>
+                        <input
+                          type="text"
+                          value={item.text || ''}
+                          onFocus={() => onSelectText?.(item.id)}
+                          onChange={(e) => onUpdateText?.(item.id, { text: e.target.value })}
+                          className="w-full h-7 !px-2 !py-0 !text-[11px]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-ink-muted leading-snug">
+                    Edita todos los textos del proyecto desde la tabla rápida.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500">Presets de texto</span>
-                <span className="text-[9px] text-neutral-600">1 clic</span>
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">Presets de texto</span>
+                <span className="text-[10px] font-mono text-ink-subtle">1 clic</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {TEXT_PRESETS.map((preset) => (
@@ -200,7 +355,7 @@ export default memo(function LeftSidebar({
                     onClick={() => onAddText?.(preset)}
                     disabled={!activeClip}
                     title={`Añadir «${preset.label}» al clip activo`}
-                    className="group flex flex-col items-start gap-1 rounded-lg border border-glass-border bg-black/15 px-2 py-2 text-left hover:border-accent/30 hover:bg-accent/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-ring"
+                    className="group flex flex-col items-start gap-1 rounded-lg border border-glass-border bg-black/15 px-2 py-2 text-left hover:border-accent/35 hover:bg-accent/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-ring"
                   >
                     <span
                       className="text-base leading-none font-bold"
@@ -208,16 +363,17 @@ export default memo(function LeftSidebar({
                     >
                       Aa
                     </span>
-                    <span className="text-[10px] font-semibold text-neutral-300 leading-tight">{preset.label}</span>
+                    <span className="text-[10px] font-semibold text-ink leading-tight">{preset.label}</span>
                   </button>
                 ))}
               </div>
             </div>
 
             <button
+              type="button"
               onClick={() => onAddText?.()}
               disabled={!activeClip}
-              className="group flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-xl bg-gradient-accent-soft border border-accent/20 text-xs font-semibold text-accent disabled:opacity-40 disabled:cursor-not-allowed hover:border-accent/40 hover:bg-accent/15 transition-all duration-150 focus-ring"
+              className="group flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-xl bg-accent/15 border border-accent/30 text-xs font-semibold text-signal disabled:opacity-40 disabled:cursor-not-allowed hover:border-accent/45 hover:bg-accent/25 transition-all duration-150 focus-ring"
             >
               <PlusIcon />
               Añadir texto al clip
@@ -297,25 +453,64 @@ export default memo(function LeftSidebar({
                       placeholder={'[00:01.00] Primera línea\n[00:04.20] Segunda línea\no pega líneas sin tiempos…'}
                       className="w-full text-[11px] font-mono leading-snug resize-y"
                     />
-                    <button
-                      type="button"
-                      disabled={!lyricsDraft.trim()}
-                      onClick={() => {
-                        const clipDur = Math.max(0.5, (Number(activeClip.sourceEnd) || 0) - (Number(activeClip.sourceStart) || 0));
-                        const parsed = parseTimedLyrics(lyricsDraft, clipDur, { mode: lyricsMode });
-                        if (parsed.length === 0) {
-                          toast.error('No se encontraron líneas válidas.');
-                          return;
-                        }
-                        onAddTextsBatch(parsed);
-                        setLyricsDraft('');
-                        setShowLyricsImport(false);
-                        toast.success(`${parsed.length} líneas añadidas al clip.`);
-                      }}
-                      className="w-full h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-white disabled:opacity-40 focus-ring"
-                    >
-                      Añadir líneas al clip
-                    </button>
+                    {tapSyncState ? (
+                      <div className="p-2 rounded-lg bg-signal/10 border border-signal/35 flex flex-col gap-2">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-signal">
+                          <span>Línea {tapSyncState.marks.length + 1} / {tapSyncState.lines.length}</span>
+                          <span>Pulsa Espacio</span>
+                        </div>
+                        <div className="text-xs font-semibold text-ink truncate">
+                          {tapSyncState.lines[tapSyncState.marks.length]}
+                        </div>
+                        <div className="grid grid-cols-[1fr_auto] gap-1.5">
+                          <button
+                            type="button"
+                            onClick={markNextTapSyncLine}
+                            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-white focus-ring"
+                          >
+                            Marcar línea ({tapSyncState.marks.length + 1})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { onPlayStateChange?.(false); setTapSyncState(null); }}
+                            className="h-7 px-2 rounded-lg border border-glass-border text-[10px] font-semibold text-ink-muted hover:text-ink focus-ring"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!lyricsDraft.trim()}
+                          onClick={() => {
+                            const clipDur = Math.max(0.5, (Number(activeClip.sourceEnd) || 0) - (Number(activeClip.sourceStart) || 0));
+                            const parsed = parseTimedLyrics(lyricsDraft, clipDur, { mode: lyricsMode });
+                            if (parsed.length === 0) {
+                              toast.error('No se encontraron líneas válidas.');
+                              return;
+                            }
+                            onAddTextsBatch(parsed);
+                            setLyricsDraft('');
+                            setShowLyricsImport(false);
+                            toast.success(`${parsed.length} líneas añadidas al clip.`);
+                          }}
+                          className="h-7 rounded-lg bg-accent/15 border border-accent/35 hover:bg-accent/25 text-[10px] font-semibold text-signal disabled:opacity-40 focus-ring"
+                        >
+                          Importar ahora
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!lyricsDraft.trim()}
+                          onClick={startTapSync}
+                          title="Reproduce el clip y marca el inicio de cada verso pulsando Espacio"
+                          className="h-7 rounded-lg border border-signal/35 bg-signal/10 hover:bg-signal/20 text-[10px] font-semibold text-signal disabled:opacity-40 focus-ring"
+                        >
+                          Al ritmo (Espacio)
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -323,7 +518,7 @@ export default memo(function LeftSidebar({
 
             {!activeClip && (
               <div className="p-3 rounded-xl bg-glass-panel border border-glass-border">
-                <p className="text-[11px] text-neutral-500 text-center leading-relaxed">
+                <p className="text-[11px] text-ink-muted text-center leading-relaxed">
                   Selecciona un clip en la línea de tiempo para añadir textos.
                 </p>
               </div>
@@ -333,7 +528,19 @@ export default memo(function LeftSidebar({
               <div className="rounded-xl bg-glass-panel border border-glass-border overflow-hidden">
                 <div className="flex items-center justify-between px-2.5 py-2 border-b border-glass-border bg-black/15">
                   <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Capas del clip</span>
-                  <span className="text-[10px] font-mono text-ink-muted">{activeTexts.length}</span>
+                  <div className="flex items-center gap-2">
+                    {activeTexts.length >= 2 && onAutoStackTexts && (
+                      <button
+                        type="button"
+                        onClick={onAutoStackTexts}
+                        title="Separa verticalmente los textos que se solapan en el lienzo"
+                        className="text-[10px] font-semibold text-signal hover:text-ink focus-ring rounded px-1"
+                      >
+                        Espaciar
+                      </button>
+                    )}
+                    <span className="text-[10px] font-mono text-ink-muted">{activeTexts.length}</span>
+                  </div>
                 </div>
                 <div className="p-1.5 flex flex-col gap-1">
                   {stackedTexts.map(({ text, index }) => {
@@ -398,7 +605,7 @@ export default memo(function LeftSidebar({
 
             {activeClip && activeTexts.length === 0 && (
               <div className="p-3 rounded-xl bg-glass-panel border border-dashed border-glass-border">
-                <p className="text-[11px] text-neutral-500 text-center leading-relaxed">
+                <p className="text-[11px] text-ink-muted text-center leading-relaxed">
                   Este clip aún no tiene textos. Usa un preset o añade uno en blanco.
                 </p>
               </div>
@@ -410,6 +617,7 @@ export default memo(function LeftSidebar({
           <TemplatesPanel
             templates={templates}
             onApply={onApplyTemplate}
+            onApplyToClip={onApplyTemplateToClip}
             onApplyTheme={onApplyTheme}
             activeThemeId={activeThemeId}
             hasClips={hasClips}
@@ -418,6 +626,128 @@ export default memo(function LeftSidebar({
             meta={meta}
             previewPoster={previewPoster}
           />
+        )}
+
+        {activeTab === 'canvas' && (
+          <div className="flex flex-col gap-2.5 animate-fade-in">
+            <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-signal">Global · Todo el video</div>
+                  <p className="text-[10px] text-ink-muted mt-0.5 leading-snug">
+                    Estos ajustes se aplican al lienzo 9:16 de todos los clips.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetCanvasMeta}
+                  disabled={!onMetaChange}
+                  className="h-6 px-2 rounded-md border border-glass-border bg-black/15 text-[10px] font-semibold text-ink-muted hover:text-ink disabled:opacity-40 focus-ring shrink-0"
+                  title="Restablecer ajustes del lienzo"
+                >
+                  Restablecer
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-glass-border/70 flex flex-col gap-2">
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={meta?.blurEnabled !== false}
+                    onChange={(event) => updateCanvasMeta('blurEnabled', event.target.checked)}
+                  />
+                  Fondo desenfocado
+                </label>
+                {meta?.blurEnabled !== false && (
+                  <div className="flex items-center gap-2">
+                    <span className="control-label w-16 shrink-0">Intensidad</span>
+                    <RangeSlider
+                      min="0"
+                      max="120"
+                      step="5"
+                      value={meta?.blur ?? 30}
+                      onChange={(event) => updateCanvasMeta('blur', Number(event.target.value))}
+                      className="flex-1 min-w-0"
+                      aria-label="Intensidad del desenfoque global"
+                    />
+                    <span className="control-value">{meta?.blur ?? 30}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-glass-border/70 flex flex-col gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">Legibilidad y overlays</span>
+                <div className="flex items-center gap-2">
+                  <span className="control-label w-16 shrink-0">Sombra sup.</span>
+                  <RangeSlider
+                    min="0"
+                    max="0.85"
+                    step="0.05"
+                    value={meta?.scrimTop ?? 0}
+                    onChange={(event) => updateCanvasMeta('scrimTop', Number(event.target.value))}
+                    className="flex-1 min-w-0"
+                    aria-label="Degradado oscuro superior"
+                  />
+                  <span className="control-value">{Math.round((meta?.scrimTop ?? 0) * 100)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="control-label w-16 shrink-0">Sombra inf.</span>
+                  <RangeSlider
+                    min="0"
+                    max="0.85"
+                    step="0.05"
+                    value={meta?.scrimBottom ?? 0}
+                    onChange={(event) => updateCanvasMeta('scrimBottom', Number(event.target.value))}
+                    className="flex-1 min-w-0"
+                    aria-label="Degradado oscuro inferior"
+                  />
+                  <span className="control-value">{Math.round((meta?.scrimBottom ?? 0) * 100)}%</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(meta?.progressBar)}
+                      onChange={(event) => updateCanvasMeta('progressBar', event.target.checked)}
+                    />
+                    Barra de progreso
+                  </label>
+                  {meta?.progressBar && (
+                    <ColorField
+                      size="sm"
+                      value={meta?.progressBarColor || '#22d3ee'}
+                      onChange={(color) => updateCanvasMeta('progressBarColor', color)}
+                      themeId={meta?.themeId}
+                      ariaLabel="Color de la barra de progreso"
+                      title="Color de la barra de progreso"
+                    />
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(meta?.frameBorder)}
+                      onChange={(event) => updateCanvasMeta('frameBorder', event.target.checked)}
+                    />
+                    Marco editorial 16:9
+                  </label>
+                  {meta?.frameBorder && (
+                    <ColorField
+                      size="sm"
+                      value={meta?.frameBorderColor || '#ffffff'}
+                      onChange={(color) => updateCanvasMeta('frameBorderColor', color)}
+                      themeId={meta?.themeId}
+                      ariaLabel="Color del marco editorial"
+                      title="Color del marco editorial"
+                      onReset={meta?.frameBorderColor ? () => updateCanvasMeta('frameBorderColor', null) : undefined}
+                      resetLabel="Auto"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </aside>

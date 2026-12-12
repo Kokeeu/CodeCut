@@ -68,7 +68,7 @@ export default function EditorShell({
       {!isDesktop && isTablet && leftOverlayOpen && (
         <div className="absolute inset-0 z-50">
           <button type="button" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onCloseLeftOverlay} aria-label="Cerrar biblioteca" />
-          <aside role="dialog" aria-modal="true" aria-label="Biblioteca" className="absolute left-[60px] top-0 bottom-0 w-[min(360px,calc(100vw-60px))] animate-slide-in-left shadow-panel-lg">
+          <aside role="dialog" aria-modal="true" aria-label="Biblioteca" className="absolute left-[64px] top-0 bottom-0 w-[min(360px,calc(100vw-64px))] animate-slide-in-left shadow-panel-lg">
             {assetPanel}
           </aside>
         </div>
@@ -77,7 +77,7 @@ export default function EditorShell({
       {!isDesktop && isTablet && rightOverlayOpen && (
         <div className="absolute inset-0 z-50">
           <button type="button" className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onCloseRightOverlay} aria-label="Cerrar inspector" />
-          <aside role="dialog" aria-modal="true" aria-label="Inspector" className="absolute right-0 top-0 bottom-0 w-[min(400px,calc(100vw-60px))] animate-slide-in-right shadow-panel-lg">
+          <aside role="dialog" aria-modal="true" aria-label="Inspector" className="absolute right-0 top-0 bottom-0 w-[min(400px,calc(100vw-64px))] animate-slide-in-right shadow-panel-lg">
             {inspector}
           </aside>
         </div>

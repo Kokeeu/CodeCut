@@ -46,6 +46,7 @@ export function buildExportClips(files, clips, ratingOverlayBlobs = [], textOver
           dataLabel: _dataLabel,
           autoRank: _autoRank,
           autoLabel: _autoLabel,
+          copyGroupId: _copyGroupId,
           hidden: _hidden,
           ...rest
         } = text;
@@ -79,7 +80,7 @@ export function buildExportTransitions(clips, transitions) {
 }
 
 export function sanitizeExportMeta(meta) {
-  const { themeId: _themeId, templateId: _templateId, ...restMeta } = meta || {};
+  const { themeId: _themeId, templateId: _templateId, rankOrder: _rankOrder, ...restMeta } = meta || {};
   const collaborativeRanking = restMeta?.collaborativeRanking
     ? {
         enabled: restMeta.collaborativeRanking.enabled,

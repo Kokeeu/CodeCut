@@ -1,4 +1,5 @@
 export const DEFAULT_THEME_ID = 'default';
+const CUSTOM_THEMES_STORAGE_KEY = 'codecut-custom-themes-v1';
 
 export const TEMPLATE_THEMES = [
   {
@@ -11,14 +12,15 @@ export const TEMPLATE_THEMES = [
   {
     id: 'neon-cyber',
     name: 'Neón Cyber',
-    description: 'Cian eléctrico y fucsia sobre azul noche',
+    description: 'Cian eléctrico, fucsia y brillo neón futurista',
     swatches: ['#22d3ee', '#ff2d78', '#050a1c'],
     blur: 35,
     fonts: {
-      display: 'anton',
-      heading: 'montserrat',
+      display: 'orbitron',
+      heading: 'spacegrotesk',
       body: 'poppins',
-      script: 'pacifico',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#ffffff',
@@ -28,6 +30,17 @@ export const TEMPLATE_THEMES = [
       muted: '#cbd5e1',
       surface: '#050a1c',
       stroke: '#050a1c',
+      border: '#22d3ee',
+      glow: '#22d3ee',
+      progressBar: '#22d3ee',
+      frameBorder: '#22d3ee',
+    },
+    style: {
+      heroStyle: 'glow',
+      badgeRadius: 10,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 2.5,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(5, 10, 28, 0.90)',
@@ -43,10 +56,11 @@ export const TEMPLATE_THEMES = [
     swatches: ['#fbbf24', '#fde68a', '#0c0a09'],
     blur: 35,
     fonts: {
-      display: 'anton',
+      display: 'cinzel',
       heading: 'oswald',
       body: 'montserrat',
-      script: 'pacifico',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#ffffff',
@@ -56,6 +70,17 @@ export const TEMPLATE_THEMES = [
       muted: '#e5e7eb',
       surface: '#0c0a09',
       stroke: '#0c0a09',
+      border: '#fbbf24',
+      glow: '#fbbf24',
+      progressBar: '#fbbf24',
+      frameBorder: '#fbbf24',
+    },
+    style: {
+      heroStyle: 'stroke',
+      badgeRadius: 8,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 3,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(12, 10, 9, 0.92)',
@@ -73,8 +98,9 @@ export const TEMPLATE_THEMES = [
     fonts: {
       display: 'bebasneue',
       heading: 'montserrat',
-      body: 'poppins',
-      script: 'pacifico',
+      body: 'rubik',
+      script: 'permanentmarker',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#ffffff',
@@ -84,6 +110,17 @@ export const TEMPLATE_THEMES = [
       muted: '#e2e8f0',
       surface: '#0b1020',
       stroke: '#0b1020',
+      border: '#ff2d78',
+      glow: '#ff2d78',
+      progressBar: '#ff2d78',
+      frameBorder: '#ff2d78',
+    },
+    style: {
+      heroStyle: 'stroke',
+      badgeRadius: 10,
+      badgeBorderWidth: 0,
+      kickerSpacing: 2,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(11, 16, 32, 0.92)',
@@ -93,16 +130,137 @@ export const TEMPLATE_THEMES = [
     },
   },
   {
+    id: 'manga-ink',
+    name: 'Manga / Tinta',
+    description: 'Blanco puro, rojo carmesí y sombra dura estilo shonen',
+    swatches: ['#ff1e42', '#ffffff', '#0a0a0a'],
+    blur: 30,
+    fonts: {
+      display: 'bangers',
+      heading: 'oswald',
+      body: 'rubik',
+      script: 'permanentmarker',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#ffffff',
+      secondary: '#ff1e42',
+      accent: '#ff1e42',
+      accentInk: '#ffffff',
+      muted: '#f4f4f5',
+      surface: '#0a0a0a',
+      stroke: '#0a0a0a',
+      border: '#ffffff',
+      glow: '#ff1e42',
+      progressBar: '#ff1e42',
+      frameBorder: '#ffffff',
+    },
+    style: {
+      heroStyle: 'hard-shadow',
+      badgeRadius: 2,
+      badgeBorderWidth: 2,
+      kickerSpacing: 2.5,
+      kickerUppercase: true,
+    },
+    ranking: {
+      cardBg: 'rgba(10, 10, 10, 0.95)',
+      totalBg: 'rgba(10, 10, 10, 0.98)',
+      totalBorder: '#ff1e42',
+      totalGlow: 'rgba(255, 30, 66, 0.5)',
+    },
+  },
+  {
+    id: 'sunset-vapor',
+    name: 'Atardecer',
+    description: 'Naranja, coral y dorado cálido sobre violeta nocturno',
+    swatches: ['#ff6b35', '#fbbf24', '#1a0b24'],
+    blur: 35,
+    fonts: {
+      display: 'syne',
+      heading: 'montserrat',
+      body: 'poppins',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#fff7ed',
+      secondary: '#fbbf24',
+      accent: '#ff6b35',
+      accentInk: '#1a0b24',
+      muted: '#fed7aa',
+      surface: '#1a0b24',
+      stroke: '#1a0b24',
+      border: '#ff6b35',
+      glow: '#ff6b35',
+      progressBar: '#ff6b35',
+      frameBorder: '#fbbf24',
+    },
+    style: {
+      heroStyle: 'glow',
+      badgeRadius: 12,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 2,
+      kickerUppercase: true,
+    },
+    ranking: {
+      cardBg: 'rgba(26, 11, 36, 0.92)',
+      totalBg: 'rgba(26, 11, 36, 0.96)',
+      totalBorder: '#ff6b35',
+      totalGlow: 'rgba(255, 107, 53, 0.45)',
+    },
+  },
+  {
+    id: 'synth-lofi',
+    name: 'Violeta Synth',
+    description: 'Púrpura eléctrico y rosa neón para lo-fi y AMVs',
+    swatches: ['#a855f7', '#f472b6', '#0f0720'],
+    blur: 40,
+    fonts: {
+      display: 'orbitron',
+      heading: 'spacegrotesk',
+      body: 'poppins',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#faf5ff',
+      secondary: '#f472b6',
+      accent: '#a855f7',
+      accentInk: '#ffffff',
+      muted: '#e9d5ff',
+      surface: '#0f0720',
+      stroke: '#0f0720',
+      border: '#a855f7',
+      glow: '#a855f7',
+      progressBar: '#f472b6',
+      frameBorder: '#a855f7',
+    },
+    style: {
+      heroStyle: 'glow',
+      badgeRadius: 10,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 2.5,
+      kickerUppercase: true,
+    },
+    ranking: {
+      cardBg: 'rgba(15, 7, 32, 0.92)',
+      totalBg: 'rgba(15, 7, 32, 0.96)',
+      totalBorder: '#a855f7',
+      totalGlow: 'rgba(168, 85, 247, 0.5)',
+    },
+  },
+  {
     id: 'emerald-indie',
     name: 'Menta Indie',
     description: 'Verde menta editorial y tipografía limpia',
     swatches: ['#34d399', '#6ee7b7', '#071318'],
     blur: 35,
     fonts: {
-      display: 'montserrat',
-      heading: 'montserrat',
+      display: 'syne',
+      heading: 'spacegrotesk',
       body: 'poppins',
-      script: 'pacifico',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#f8fafc',
@@ -112,6 +270,17 @@ export const TEMPLATE_THEMES = [
       muted: '#cbd5e1',
       surface: '#071318',
       stroke: '#071318',
+      border: '#34d399',
+      glow: '#34d399',
+      progressBar: '#34d399',
+      frameBorder: '#34d399',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 999,
+      badgeBorderWidth: 1,
+      kickerSpacing: 2,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(7, 19, 24, 0.92)',
@@ -123,14 +292,15 @@ export const TEMPLATE_THEMES = [
   {
     id: 'crimson-cinema',
     name: 'Cinema Coral',
-    description: 'Coral suave, fondo profundo y aire editorial',
+    description: 'Coral suave, serif editorial y sombra cinematográfica',
     swatches: ['#fb7185', '#fda4af', '#0b080c'],
     blur: 45,
     fonts: {
-      display: 'oswald',
+      display: 'playfair',
       heading: 'oswald',
       body: 'montserrat',
-      script: 'pacifico',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#fff7f8',
@@ -140,12 +310,185 @@ export const TEMPLATE_THEMES = [
       muted: '#e7e5e4',
       surface: '#0b080c',
       stroke: '#0b080c',
+      border: '#fb7185',
+      glow: '#fb7185',
+      progressBar: '#fb7185',
+      frameBorder: '#fb7185',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 6,
+      badgeBorderWidth: 1,
+      kickerSpacing: 3.5,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(11, 8, 12, 0.92)',
       totalBg: 'rgba(11, 8, 12, 0.96)',
       totalBorder: '#fb7185',
       totalGlow: 'rgba(251, 113, 133, 0.45)',
+    },
+  },
+  {
+    id: 'paper-light',
+    name: 'Editorial Claro',
+    description: 'Pastillas crema marfil con tinta oscura estilo revista',
+    swatches: ['#faf7f2', '#dc2626', '#111827'],
+    blur: 40,
+    fonts: {
+      display: 'playfair',
+      heading: 'montserrat',
+      body: 'inter',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#ffffff',
+      secondary: '#fca5a5',
+      accent: '#dc2626',
+      accentInk: '#ffffff',
+      muted: '#111827',
+      surface: '#faf7f2',
+      stroke: '#111827',
+      border: '#dc2626',
+      glow: '#000000',
+      progressBar: '#dc2626',
+      frameBorder: '#faf7f2',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 4,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 3,
+      kickerUppercase: true,
+      lightSurface: true,
+    },
+    ranking: {
+      cardBg: 'rgba(250, 247, 242, 0.94)',
+      totalBg: 'rgba(17, 24, 39, 0.96)',
+      totalBorder: '#dc2626',
+      totalGlow: 'rgba(220, 38, 38, 0.4)',
+    },
+  },
+  {
+    id: 'epic-fire',
+    name: 'Fuego Épico',
+    description: 'Rojo y ámbar de alto impacto para tops y batallas',
+    swatches: ['#f97316', '#ef4444', '#140808'],
+    blur: 35,
+    fonts: {
+      display: 'anton',
+      heading: 'oswald',
+      body: 'rubik',
+      script: 'permanentmarker',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#ffffff',
+      secondary: '#fde047',
+      accent: '#f97316',
+      accentInk: '#140808',
+      muted: '#fed7aa',
+      surface: '#140808',
+      stroke: '#140808',
+      border: '#f97316',
+      glow: '#ef4444',
+      progressBar: '#f97316',
+      frameBorder: '#f97316',
+    },
+    style: {
+      heroStyle: 'hard-shadow',
+      badgeRadius: 6,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 2,
+      kickerUppercase: true,
+    },
+    ranking: {
+      cardBg: 'rgba(20, 8, 8, 0.92)',
+      totalBg: 'rgba(20, 8, 8, 0.96)',
+      totalBorder: '#f97316',
+      totalGlow: 'rgba(249, 115, 22, 0.5)',
+    },
+  },
+  {
+    id: 'pastel-soft',
+    name: 'Cielo Pastel',
+    description: 'Azul cielo, rosa suave y píldoras redondeadas aesthetic',
+    swatches: ['#38bdf8', '#f472b6', '#fdf2f8'],
+    blur: 40,
+    fonts: {
+      display: 'rubik',
+      heading: 'poppins',
+      body: 'poppins',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#ffffff',
+      secondary: '#fbcfe8',
+      accent: '#38bdf8',
+      accentInk: '#0c192c',
+      muted: '#1e293b',
+      surface: '#fdf2f8',
+      stroke: '#0f172a',
+      border: '#f472b6',
+      glow: '#38bdf8',
+      progressBar: '#38bdf8',
+      frameBorder: '#f472b6',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 999,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 1.5,
+      kickerUppercase: true,
+      lightSurface: true,
+    },
+    ranking: {
+      cardBg: 'rgba(15, 23, 42, 0.88)',
+      totalBg: 'rgba(15, 23, 42, 0.95)',
+      totalBorder: '#38bdf8',
+      totalGlow: 'rgba(56, 189, 248, 0.45)',
+    },
+  },
+  {
+    id: 'arctic-ice',
+    name: 'Hielo Ártico',
+    description: 'Blancos azulados, precisión técnica y azul glaciar',
+    swatches: ['#38bdf8', '#e0f2fe', '#082f49'],
+    blur: 35,
+    fonts: {
+      display: 'spacegrotesk',
+      heading: 'spacegrotesk',
+      body: 'inter',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#f0f9ff',
+      secondary: '#7dd3fc',
+      accent: '#38bdf8',
+      accentInk: '#082f49',
+      muted: '#bae6fd',
+      surface: '#082f49',
+      stroke: '#082f49',
+      border: '#7dd3fc',
+      glow: '#38bdf8',
+      progressBar: '#38bdf8',
+      frameBorder: '#7dd3fc',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 8,
+      badgeBorderWidth: 1,
+      kickerSpacing: 2.5,
+      kickerUppercase: true,
+    },
+    ranking: {
+      cardBg: 'rgba(8, 47, 73, 0.92)',
+      totalBg: 'rgba(8, 47, 73, 0.96)',
+      totalBorder: '#38bdf8',
+      totalGlow: 'rgba(56, 189, 248, 0.45)',
     },
   },
   {
@@ -158,7 +501,8 @@ export const TEMPLATE_THEMES = [
       display: 'anton',
       heading: 'montserrat',
       body: 'inter',
-      script: 'pacifico',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
     },
     colors: {
       primary: '#ffffff',
@@ -168,6 +512,17 @@ export const TEMPLATE_THEMES = [
       muted: '#d4d4d8',
       surface: '#09090b',
       stroke: '#09090b',
+      border: '#e4e4e7',
+      glow: '#ffffff',
+      progressBar: '#ffffff',
+      frameBorder: '#ffffff',
+    },
+    style: {
+      heroStyle: 'soft-shadow',
+      badgeRadius: 4,
+      badgeBorderWidth: 1,
+      kickerSpacing: 3,
+      kickerUppercase: true,
     },
     ranking: {
       cardBg: 'rgba(9, 9, 11, 0.94)',
@@ -178,9 +533,98 @@ export const TEMPLATE_THEMES = [
   },
 ];
 
+function isLightHex(hex) {
+  const clean = String(hex || '').replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 155;
+}
+
+export function loadCustomThemes() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => item && typeof item === 'object' && item.id && item.name && item.colors && item.fonts);
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomThemes(themes) {
+  if (typeof window === 'undefined') return false;
+  try {
+    window.localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, JSON.stringify(themes));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createCustomTheme({ name, accent = '#22d3ee', mode = 'dark', displayFont = 'anton' }) {
+  const safeAccent = /^#[0-9a-fA-F]{6}$/.test(String(accent || '')) ? accent.toLowerCase() : '#22d3ee';
+  const isLight = mode === 'light';
+  const surface = isLight ? '#faf7f2' : '#080e1c';
+  const accentInk = isLightHex(safeAccent) ? '#080e1c' : '#ffffff';
+  const muted = isLight ? '#111827' : '#e2e8f0';
+  const safeName = String(name || '').trim() || 'Mi tema';
+  const uid = `custom-theme-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+  return {
+    id: uid,
+    isCustom: true,
+    name: safeName,
+    description: isLight ? 'Tema personalizado claro' : 'Tema personalizado oscuro',
+    swatches: [safeAccent, isLight ? '#faf7f2' : '#ffffff', surface],
+    blur: 35,
+    fonts: {
+      display: displayFont || 'anton',
+      heading: 'montserrat',
+      body: 'poppins',
+      script: 'caveat',
+      mono: 'jetbrainsmono',
+    },
+    colors: {
+      primary: '#ffffff',
+      secondary: safeAccent,
+      accent: safeAccent,
+      accentInk,
+      muted,
+      surface,
+      stroke: '#080e1c',
+      border: safeAccent,
+      glow: safeAccent,
+      progressBar: safeAccent,
+      frameBorder: safeAccent,
+    },
+    style: {
+      heroStyle: isLight ? 'soft-shadow' : 'glow',
+      badgeRadius: 10,
+      badgeBorderWidth: 1.5,
+      kickerSpacing: 2,
+      kickerUppercase: true,
+      lightSurface: isLight,
+    },
+    ranking: {
+      cardBg: isLight ? 'rgba(250, 247, 242, 0.94)' : 'rgba(8, 14, 28, 0.92)',
+      totalBg: 'rgba(8, 14, 28, 0.96)',
+      totalBorder: safeAccent,
+      totalGlow: `${safeAccent}77`,
+    },
+  };
+}
+
+export function getAllThemes() {
+  return [...TEMPLATE_THEMES, ...loadCustomThemes()];
+}
+
 export function getTemplateTheme(themeId) {
   if (!themeId || themeId === DEFAULT_THEME_ID) return null;
-  const found = TEMPLATE_THEMES.find((theme) => theme.id === themeId);
+  const found = getAllThemes().find((theme) => theme.id === themeId);
   return found && !found.isDefault ? found : null;
 }
 
@@ -190,7 +634,8 @@ function inferRole(text) {
   if (text.collaborativeField === 'position') return 'hero-accent';
   if (text.collaborativeField === 'song') return 'title';
   if (text.collaborativeField === 'artist') return text.bgEnabled ? 'pill-surface-accent' : 'subtitle';
-  if (text.font === 'pacifico') return 'script';
+  if (text.font === 'pacifico' || text.font === 'caveat' || text.font === 'permanentmarker') return 'script';
+  if (text.font === 'jetbrainsmono') return 'kicker';
   if (text.bgEnabled) {
     const darkBg = /^#(0|1)/i.test(String(text.bgColor || ''));
     return darkBg ? 'pill-dark' : 'pill-accent';
@@ -200,10 +645,45 @@ function inferRole(text) {
   return 'subtitle';
 }
 
+function applyHeroFinish(patch, theme, isAccent = false) {
+  const { colors, style = {} } = theme;
+  const finish = style.heroStyle || 'stroke';
+  if (finish === 'glow') {
+    patch.strokeEnabled = true;
+    patch.strokeColor = colors.stroke;
+    patch.strokeWidth = 3;
+    patch.shadowEnabled = true;
+    patch.shadowColor = isAccent ? (colors.glow || colors.accent) : colors.stroke;
+    patch.shadowBlur = isAccent ? 20 : 12;
+    patch.shadowOffsetX = 0;
+    patch.shadowOffsetY = 3;
+  } else if (finish === 'soft-shadow') {
+    patch.strokeEnabled = false;
+    patch.shadowEnabled = true;
+    patch.shadowColor = '#000000';
+    patch.shadowBlur = 16;
+    patch.shadowOffsetX = 0;
+    patch.shadowOffsetY = 4;
+  } else if (finish === 'hard-shadow') {
+    patch.strokeEnabled = true;
+    patch.strokeColor = colors.stroke;
+    patch.strokeWidth = 4;
+    patch.shadowEnabled = true;
+    patch.shadowColor = isAccent ? colors.stroke : (colors.accent || '#000000');
+    patch.shadowBlur = 0;
+    patch.shadowOffsetX = 5;
+    patch.shadowOffsetY = 5;
+  } else {
+    patch.strokeEnabled = true;
+    patch.strokeColor = colors.stroke;
+    patch.shadowEnabled = false;
+  }
+}
+
 export function applyThemeToText(text, theme) {
   if (!theme) return text;
   const role = inferRole(text);
-  const { colors, fonts } = theme;
+  const { colors, fonts, style = {} } = theme;
   const patch = {};
 
   switch (role) {
@@ -212,74 +692,103 @@ export function applyThemeToText(text, theme) {
       patch.color = colors.accentInk;
       patch.bgEnabled = true;
       patch.bgColor = colors.accent;
+      patch.bgRadius = style.badgeRadius ?? text.bgRadius ?? 10;
+      patch.bgBorderWidth = 0;
       patch.strokeEnabled = false;
+      patch.shadowEnabled = false;
+      if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
+      if (style.kickerUppercase !== undefined) patch.uppercase = style.kickerUppercase;
       break;
     case 'pill-dark':
-      patch.font = fonts.heading;
+      patch.font = fonts.mono || fonts.heading;
       patch.color = colors.muted;
       patch.bgEnabled = true;
       patch.bgColor = colors.surface;
+      patch.bgRadius = style.badgeRadius ?? text.bgRadius ?? 10;
+      patch.bgBorderWidth = style.badgeBorderWidth ?? 0;
+      patch.bgBorderColor = colors.border || colors.accent;
       patch.strokeEnabled = false;
+      patch.shadowEnabled = false;
+      if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
       break;
     case 'pill-surface-accent':
       patch.font = fonts.heading;
-      patch.color = colors.accent;
+      patch.color = style.lightSurface ? colors.accent : colors.accent;
       patch.bgEnabled = true;
       patch.bgColor = colors.surface;
+      patch.bgRadius = style.badgeRadius ?? text.bgRadius ?? 10;
+      patch.bgBorderWidth = style.badgeBorderWidth ?? 1;
+      patch.bgBorderColor = colors.border || colors.accent;
       patch.strokeEnabled = false;
+      patch.shadowEnabled = false;
       break;
     case 'hero':
       patch.font = fonts.display;
       patch.color = colors.primary;
-      if (text.strokeEnabled !== false) {
-        patch.strokeEnabled = true;
-        patch.strokeColor = colors.stroke;
-      }
+      applyHeroFinish(patch, theme, false);
       break;
     case 'hero-accent':
       patch.font = fonts.display;
       patch.color = colors.secondary;
-      if (text.strokeEnabled !== false) {
-        patch.strokeEnabled = true;
-        patch.strokeColor = colors.stroke;
-      }
+      applyHeroFinish(patch, theme, true);
       break;
     case 'title':
       patch.font = fonts.heading;
       patch.color = colors.primary;
-      if (text.strokeEnabled) {
+      if (style.heroStyle === 'soft-shadow') {
+        patch.strokeEnabled = false;
+        patch.shadowEnabled = true;
+        patch.shadowColor = '#000000';
+        patch.shadowBlur = 12;
+        patch.shadowOffsetX = 0;
+        patch.shadowOffsetY = 3;
+      } else if (text.strokeEnabled) {
         patch.strokeColor = colors.stroke;
       }
       break;
     case 'subtitle':
       patch.font = fonts.body;
       patch.color = colors.secondary;
-      if (text.strokeEnabled) {
+      if (style.heroStyle === 'soft-shadow') {
+        patch.strokeEnabled = false;
+        patch.shadowEnabled = true;
+        patch.shadowColor = '#000000';
+        patch.shadowBlur = 10;
+        patch.shadowOffsetX = 0;
+        patch.shadowOffsetY = 2;
+      } else if (text.strokeEnabled) {
         patch.strokeColor = colors.stroke;
       }
       break;
     case 'script':
       patch.font = fonts.script;
       patch.color = colors.primary;
-      if (text.strokeEnabled) {
-        patch.strokeColor = colors.stroke;
-      }
+      if (text.strokeEnabled) patch.strokeColor = colors.stroke;
       break;
     case 'script-accent':
       patch.font = fonts.script;
       patch.color = colors.accent;
-      if (text.strokeEnabled) {
-        patch.strokeColor = colors.stroke;
-      }
+      if (text.strokeEnabled) patch.strokeColor = colors.stroke;
       break;
     case 'kicker':
     default:
-      patch.font = fonts.heading;
+      patch.font = fonts.mono || fonts.heading;
       patch.color = colors.muted;
       if (text.bgEnabled) {
         patch.bgColor = colors.surface;
+        patch.bgRadius = style.badgeRadius ?? text.bgRadius ?? 8;
+        patch.bgBorderWidth = style.badgeBorderWidth ?? 0;
+        patch.bgBorderColor = colors.border || colors.accent;
       }
+      if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
       break;
+  }
+
+  if (text.animation?.type === 'karaoke') {
+    patch.karaokeColor = colors.accent;
+    if (text.karaokeBgEnabled) {
+      patch.karaokeBgColor = colors.accent;
+    }
   }
 
   return {
@@ -297,11 +806,18 @@ export function resolveTemplateWithTheme(template, themeId) {
     font: theme.fonts.heading,
     color: theme.colors.primary,
     blur: theme.blur ?? template.blur,
+    progressBarColor: theme.colors.progressBar || theme.colors.accent,
+    frameBorderColor: theme.colors.frameBorder || theme.colors.accent,
     texts: (template.texts || []).map((text) => applyThemeToText(text, theme)),
   };
 }
 
-const ORIGINAL_ROLE_KEYS = ['font', 'color', 'bgEnabled', 'bgColor', 'strokeEnabled', 'strokeColor'];
+const ORIGINAL_ROLE_KEYS = [
+  'font', 'color', 'bgEnabled', 'bgColor', 'bgRadius', 'bgBorderWidth', 'bgBorderColor',
+  'strokeEnabled', 'strokeColor', 'strokeWidth',
+  'shadowEnabled', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY',
+  'letterSpacing', 'uppercase', 'karaokeColor', 'karaokeBgColor',
+];
 
 export function applyThemeToDocument(document, themeId, templates = []) {
   const theme = getTemplateTheme(themeId);
@@ -315,6 +831,8 @@ export function applyThemeToDocument(document, themeId, templates = []) {
         meta: {
           ...document.meta,
           themeId: DEFAULT_THEME_ID,
+          progressBarColor: null,
+          frameBorderColor: null,
         },
       };
     }
@@ -331,6 +849,8 @@ export function applyThemeToDocument(document, themeId, templates = []) {
       meta: {
         ...document.meta,
         themeId: DEFAULT_THEME_ID,
+        progressBarColor: baseTemplate.progressBarColor ?? null,
+        frameBorderColor: baseTemplate.frameBorderColor ?? null,
         ...(document.meta?.blurEnabled !== false && Number.isFinite(baseTemplate.blur)
           ? { blur: baseTemplate.blur }
           : {}),
@@ -343,7 +863,9 @@ export function applyThemeToDocument(document, themeId, templates = []) {
           const restored = { ...text };
           for (const key of ORIGINAL_ROLE_KEYS) {
             if (orig[key] !== undefined) restored[key] = orig[key];
-            else if (key === 'bgEnabled' || key === 'strokeEnabled') restored[key] = false;
+            else if (key === 'bgEnabled' || key === 'strokeEnabled' || key === 'shadowEnabled' || key === 'uppercase') restored[key] = false;
+            else if (key === 'bgBorderWidth' || key === 'letterSpacing' || key === 'shadowOffsetX') restored[key] = 0;
+            else if (key === 'karaokeColor' || key === 'karaokeBgColor') restored[key] = null;
           }
           return restored;
         }),
@@ -355,6 +877,8 @@ export function applyThemeToDocument(document, themeId, templates = []) {
     meta: {
       ...document.meta,
       themeId: theme.id,
+      progressBarColor: theme.colors.progressBar || theme.colors.accent,
+      frameBorderColor: theme.colors.frameBorder || theme.colors.accent,
       ...(document.meta?.blurEnabled !== false && Number.isFinite(theme.blur)
         ? { blur: theme.blur }
         : {}),

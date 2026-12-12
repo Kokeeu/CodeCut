@@ -83,6 +83,16 @@ const FONT_REGISTRY = {
   oswald: path.join(FONTS_DIR, 'Oswald-Bold.ttf'),
   pacifico: path.join(FONTS_DIR, 'Pacifico-Regular.ttf'),
   anton: path.join(FONTS_DIR, 'Anton-Regular.ttf'),
+  playfair: path.join(FONTS_DIR, 'PlayfairDisplay-Bold.ttf'),
+  cinzel: path.join(FONTS_DIR, 'Cinzel-Bold.ttf'),
+  syne: path.join(FONTS_DIR, 'Syne-ExtraBold.ttf'),
+  bangers: path.join(FONTS_DIR, 'Bangers-Regular.ttf'),
+  orbitron: path.join(FONTS_DIR, 'Orbitron-Bold.ttf'),
+  spacegrotesk: path.join(FONTS_DIR, 'SpaceGrotesk-Bold.ttf'),
+  rubik: path.join(FONTS_DIR, 'Rubik-Bold.ttf'),
+  caveat: path.join(FONTS_DIR, 'Caveat-Bold.ttf'),
+  permanentmarker: path.join(FONTS_DIR, 'PermanentMarker-Regular.ttf'),
+  jetbrainsmono: path.join(FONTS_DIR, 'JetBrainsMono-Bold.ttf'),
 };
 const FONT_FALLBACK = (() => {
   const candidates = [
@@ -97,13 +107,23 @@ const FONT_FALLBACK = (() => {
 })();
 
 const FONT_PICKER_OPTIONS = [
-  { value: 'inter', label: 'Inter' },
-  { value: 'montserrat', label: 'Montserrat' },
-  { value: 'bebasneue', label: 'Bebas Neue' },
-  { value: 'poppins', label: 'Poppins' },
-  { value: 'oswald', label: 'Oswald' },
-  { value: 'pacifico', label: 'Pacifico' },
   { value: 'anton', label: 'Anton' },
+  { value: 'bebasneue', label: 'Bebas Neue' },
+  { value: 'syne', label: 'Syne' },
+  { value: 'bangers', label: 'Bangers' },
+  { value: 'orbitron', label: 'Orbitron' },
+  { value: 'oswald', label: 'Oswald' },
+  { value: 'montserrat', label: 'Montserrat' },
+  { value: 'poppins', label: 'Poppins' },
+  { value: 'spacegrotesk', label: 'Space Grotesk' },
+  { value: 'rubik', label: 'Rubik' },
+  { value: 'inter', label: 'Inter' },
+  { value: 'playfair', label: 'Playfair Display' },
+  { value: 'cinzel', label: 'Cinzel' },
+  { value: 'caveat', label: 'Caveat' },
+  { value: 'pacifico', label: 'Pacifico' },
+  { value: 'permanentmarker', label: 'Permanent Marker' },
+  { value: 'jetbrainsmono', label: 'JetBrains Mono' },
   { value: 'arial', label: 'Arial (system)' },
 ];
 
@@ -208,11 +228,11 @@ function fmtSigned(v) {
   return r >= 0 ? `+${r}` : `${r}`;
 }
 
-function colorToHex(color) {
-  if (!color) return '0xFFFFFF';
+function colorToHex(color, fallback = '0xFFFFFF') {
+  if (!color) return fallback;
   const v = String(color).trim().replace(/^#/, '');
   if (/^[0-9a-fA-F]{6}$/.test(v)) return '0x' + v.toUpperCase();
-  return '0xFFFFFF';
+  return fallback;
 }
 
 function resolveFont(family) {
@@ -356,13 +376,11 @@ function appendBadgeOverlayFilter(filters, prevLabel, overlayIdx, t, ci, ti, {
   const outLabel = `vt${ci}_${ti}`;
   const enableExpr = `between(t,${enableStart},${enableEnd})`;
 
-  const needsTimedFrames = animType === 'fade-in'
-    || animType === 'scale-in'
-    || animType === 'bounce'
-    || outAnimType === 'fade-out'
-    || outAnimType === 'slide-down';
+  const hasOutAnim = outAnimType === 'fade-out' || outAnimType === 'slide-down' || outAnimType === 'scale-out';
+  const hasScaleIn = animType === 'scale-in' || animType === 'bounce' || animType === 'pop' || animType === 'zoom-out';
+  const needsTimedFrames = animType === 'fade-in' || hasScaleIn || hasOutAnim;
 
-  const frameDur = (outAnimType === 'fade-out' || outAnimType === 'slide-down')
+  const frameDur = hasOutAnim
     ? windowDur + 0.08
     : animDur + 0.08;
 
@@ -370,10 +388,13 @@ function appendBadgeOverlayFilter(filters, prevLabel, overlayIdx, t, ci, ti, {
   let yExpr = baseYExpr;
   if (animType === 'slide-up') {
     const dist = Math.round(80 * scaleFactor);
-    yExpr = `${yExpr}+${dist}*(1-min(1,max(0,(t-${enableStart})/${animDurStr})))`;
+    yExpr = `${yExpr}+${dist}*pow(1-min(1,max(0,(t-${enableStart})/${animDurStr})),3)`;
   } else if (animType === 'slide-left') {
     const dist = Math.round(120 * scaleFactor);
-    xExpr = `${xExpr}+${dist}*(1-min(1,max(0,(t-${enableStart})/${animDurStr})))`;
+    xExpr = `${xExpr}+${dist}*pow(1-min(1,max(0,(t-${enableStart})/${animDurStr})),3)`;
+  } else if (animType === 'slide-right') {
+    const dist = Math.round(120 * scaleFactor);
+    xExpr = `${xExpr}-${dist}*pow(1-min(1,max(0,(t-${enableStart})/${animDurStr})),3)`;
   }
   if (outAnimType === 'slide-down') {
     const dist = Math.round(80 * scaleFactor);
@@ -384,16 +405,39 @@ function appendBadgeOverlayFilter(filters, prevLabel, overlayIdx, t, ci, ti, {
     let chain = `[${overlayIdx}:v]loop=loop=-1:size=1:start=0,fps=${outputFps},trim=duration=${frameDur.toFixed(3)},setpts=PTS-STARTPTS,format=rgba`;
     if (animType === 'fade-in') {
       chain += `,fade=t=in:st=0:d=${animDurStr}:alpha=1`;
-    } else if (animType === 'scale-in' || animType === 'bounce') {
+    } else if (animType === 'zoom-out') {
+      chain += `,fade=t=in:st=0:d=${Math.max(0.05, animDur * 0.4).toFixed(3)}:alpha=1`;
+    }
+
+    let inScaleExpr = null;
+    if (animType === 'bounce') {
       const p1 = (animDur * 0.6).toFixed(3);
       const p2 = (animDur * 0.8).toFixed(3);
       const p2Span = (animDur * 0.2).toFixed(3);
-      const scaleExpr = animType === 'bounce'
-        ? `if(lt(t,${p1}),max(0.05,(t/${p1})*1.2),if(lt(t,${p2}),1.2-((t-${p1})/${p2Span})*0.2,1))`
-        : `max(0.05,min(1,t/${animDurStr}))`;
-      chain += `,scale=w='max(2,round(iw*${scaleExpr}))':h='max(2,round(ih*${scaleExpr}))':eval=frame:flags=bilinear`;
+      inScaleExpr = `if(lt(t,${p1}),max(0.05,(t/${p1})*1.2),if(lt(t,${p2}),1.2-((t-${p1})/${p2Span})*0.2,1))`;
+    } else if (animType === 'pop') {
+      const p1 = (animDur * 0.55).toFixed(3);
+      const p2 = (animDur * 0.8).toFixed(3);
+      const p2Span = (animDur * 0.25).toFixed(3);
+      const p3Span = (animDur * 0.2).toFixed(3);
+      inScaleExpr = `if(lt(t,${p1}),0.05+(t/${p1})*1.11,if(lt(t,${p2}),1.16-((t-${p1})/${p2Span})*0.2,min(1,0.96+((t-${p2})/${p3Span})*0.04)))`;
+    } else if (animType === 'zoom-out') {
+      inScaleExpr = `(1+0.38*pow(1-min(1,t/${animDurStr}),3))`;
+    } else if (animType === 'scale-in') {
+      inScaleExpr = `(0.05+0.95*(1-pow(1-min(1,t/${animDurStr}),3)))`;
     }
-    if (outAnimType === 'fade-out' || outAnimType === 'slide-down') {
+
+    const outScaleExpr = outAnimType === 'scale-out'
+      ? `(1-0.22*max(0,min(1,(t-${outStartLocal.toFixed(3)})/${safeOutDur.toFixed(3)})))`
+      : null;
+
+    if (inScaleExpr || outScaleExpr) {
+      const combinedScale = inScaleExpr && outScaleExpr
+        ? `(${inScaleExpr}*${outScaleExpr})`
+        : (inScaleExpr || outScaleExpr);
+      chain += `,scale=w='max(2,round(iw*${combinedScale}))':h='max(2,round(ih*${combinedScale}))':eval=frame:flags=bilinear`;
+    }
+    if (hasOutAnim) {
       chain += `,fade=t=out:st=${outStartLocal.toFixed(3)}:d=${safeOutDur.toFixed(3)}:alpha=1`;
     }
     chain += `${shiftPts}[${ovLabel}]`;
@@ -524,6 +568,10 @@ function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFa
       prevLabel = baseOut;
 
       const segments = getKaraokeSegments(karaokeContent, startOff, animDur, totalDur);
+      const karaokePillBox = t.karaokeBgEnabled
+        ? `:y_align=font:box=1:boxborderw=${Math.round(8 * scaleFactor)}:boxcolor=${colorToHex(t.karaokeBgColor || t.karaokeColor, '0x22D3EE')}@0.88`
+        : '';
+      const hlFontColor = t.karaokeBgEnabled ? colorToHex(t.color, '0xFFFFFF') : hlColor;
       segments.forEach((seg, si) => {
         const fp = textFiles && textFiles[`c${ci}-t${ti}-k${si}`];
         if (!fp) return;
@@ -533,7 +581,7 @@ function appendClipTextFilters(filters, startLabel, clip, ci, textFiles, scaleFa
         const hlEnable = si === segments.length - 1
           ? `between(t,${segStart},${segEnd})`
           : `gte(t,${segStart})*lt(t,${segEnd})`;
-        let hlOpts = `textfile='${escapeFilterPath(fp)}':x=${escapeDrawtextExpr(karaokeXExpr)}:y=${escapeDrawtextExpr(yExpr)}:fontsize=${escapeDrawtextExpr(sizeExpr)}:fontcolor=${hlColor}:fontfile='${ffile}':enable='${escapeDrawtextExpr(hlEnable)}'`;
+        let hlOpts = `textfile='${escapeFilterPath(fp)}':x=${escapeDrawtextExpr(karaokeXExpr)}:y=${escapeDrawtextExpr(yExpr)}:fontsize=${escapeDrawtextExpr(sizeExpr)}:fontcolor=${hlFontColor}:fontfile='${ffile}':enable='${escapeDrawtextExpr(hlEnable)}'${karaokePillBox}`;
         hlOpts = appendDrawtextStyle(hlOpts, { includeBox: false });
         filters.push(`[${prevLabel}]drawtext=${hlOpts}[${out}]`);
         prevLabel = out;
@@ -579,7 +627,11 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
   const scrimTop = clampFinite(meta && meta.scrimTop, 0, 0.85, 0);
   const scrimBottom = clampFinite(meta && meta.scrimBottom, 0, 0.85, 0);
   const showProgressBar = Boolean(meta && meta.progressBar);
+  const progressBarColor = colorToHex(meta && meta.progressBarColor, '0x22D3EE');
   const showFrameBorder = Boolean(meta && meta.frameBorder);
+  const frameBorderColor = meta && meta.frameBorderColor
+    ? `${colorToHex(meta.frameBorderColor, '0xFFFFFF')}@0.6`
+    : 'white@0.28';
   const encoding = getEncodingSettings(exportConfig);
   const OUTPUT_W_DYN = encoding.width;
   const OUTPUT_H_DYN = encoding.height;
@@ -653,7 +705,7 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
         ? `${MAIN_Y_DYN - fb}+max(0,(${MAIN_SLOT_H_DYN}-h+${fb * 2})/2)${fmtSigned(tr.y * scaleFactor)}`
         : `${MAIN_Y_DYN - fb}${fmtSigned(tr.y * scaleFactor)}`;
       const mainFilterTail = fb > 0
-        ? `,format=rgba,pad=iw+${fb * 2}:ih+${fb * 2}:${fb}:${fb}:color=white@0.28,setsar=1`
+        ? `,format=rgba,pad=iw+${fb * 2}:ih+${fb * 2}:${fb}:${fb}:color=${frameBorderColor},setsar=1`
         : ',setsar=1';
       if (blurEnabled) {
         filters.push(`[${cardInput}]split=2[m${i}][bgr${i}]`);
@@ -756,7 +808,7 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     if (showProgressBar) {
       const barH = Math.max(2, Math.round(6 * scaleFactor));
       const safeClipDur = Math.max(0.05, clipDur).toFixed(3);
-      filters.push(`color=c=0x22D3EE@0.92:s=${OUTPUT_W_DYN}x${barH}:r=1:d=1,format=rgba[pbar${i}]`);
+      filters.push(`color=c=${progressBarColor}@0.92:s=${OUTPUT_W_DYN}x${barH}:r=1:d=1,format=rgba[pbar${i}]`);
       filters.push(
         `[${composedClipLabel}][pbar${i}]overlay=x='round(-W+W*min(1,t/${safeClipDur}))':y=0:format=auto:eof_action=repeat,setsar=1[c${i}pb]`
       );
@@ -922,6 +974,7 @@ module.exports = {
   collectPipInputs,
   OUTPUT_W,
   OUTPUT_H,
+  FONT_REGISTRY,
   FONT_PICKER_OPTIONS,
   resolveFont,
 };

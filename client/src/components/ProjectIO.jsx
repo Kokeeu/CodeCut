@@ -18,7 +18,15 @@ function LoadIcon() {
   );
 }
 
-export default function ProjectIO({ onSave, onLoad, compact }) {
+function ResetIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path d="M3 7a4.2 4.2 0 1 0 1.2-3M3 2.5v2.7h2.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export default function ProjectIO({ onSave, onLoad, onReset }) {
   const fileInputRef = useRef(null);
   const [error, setError] = useState(null);
 
@@ -80,6 +88,17 @@ export default function ProjectIO({ onSave, onLoad, compact }) {
       >
         <LoadIcon />
       </button>
+      {onReset && (
+        <button
+          type="button"
+          onClick={onReset}
+          title="Reiniciar proyecto"
+          aria-label="Reiniciar proyecto"
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-flare-soft hover:bg-flare/10 transition-all duration-150 focus-ring"
+        >
+          <ResetIcon />
+        </button>
+      )}
       <input ref={fileInputRef} type="file" accept=".json" onChange={handleLoad} className="hidden" />
       {error && (
         <span role="alert" className="absolute top-full mt-1 right-0 px-2.5 py-1 rounded-md text-[10px] text-flare-soft bg-editor-panel border border-flare/35 shadow-panel whitespace-nowrap z-50">

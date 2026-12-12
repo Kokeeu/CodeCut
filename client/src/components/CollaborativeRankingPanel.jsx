@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ColorField from './ColorField.jsx';
 import {
   MAX_COLLABORATIVE_PARTICIPANTS,
   clampCollaborativeTotal,
@@ -33,7 +34,7 @@ function ParticipantAvatar({ participant, onImageChange }) {
           (participant.name || '?').trim().charAt(0).toUpperCase() || '?'
         )}
       </span>
-      <span className="absolute inset-0 rounded-full bg-black/65 opacity-0 group-hover:opacity-100 flex items-center justify-center text-[9px] font-semibold text-white transition-opacity">
+      <span className="absolute inset-0 rounded-full bg-black/65 opacity-0 group-hover:opacity-100 flex items-center justify-center text-[10px] font-semibold text-white transition-opacity">
         Foto
       </span>
       <input
@@ -65,7 +66,7 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
   if (!ranking?.enabled) {
     return (
       <div className="p-3 rounded-xl bg-glass-panel border border-dashed border-glass-border text-center">
-        <p className="text-[11px] text-neutral-400">Aplica la plantilla Top Colaborativo para configurar participantes y notas.</p>
+        <p className="text-[11px] text-ink-muted">Aplica la plantilla Top Colaborativo para configurar participantes y notas.</p>
       </div>
     );
   }
@@ -138,14 +139,14 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
       <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div>
-            <div className="text-[10px] font-semibold text-neutral-500 uppercase tracking-wider">Participantes</div>
-            <div className="text-[9px] text-neutral-500 mt-0.5">La foto y el nombre se reutilizan en todo el proyecto.</div>
+            <div className="text-[10px] font-bold text-ink-muted uppercase tracking-wider">Participantes</div>
+            <div className="text-[10px] text-ink-muted mt-0.5">La foto y el nombre se reutilizan en todo el proyecto.</div>
           </div>
           <button
             type="button"
             onClick={addParticipant}
             disabled={participants.length >= MAX_COLLABORATIVE_PARTICIPANTS}
-            className="px-2 py-1 rounded-md bg-accent/15 border border-accent/25 text-accent text-[10px] font-semibold hover:bg-accent/25 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+            className="px-2 py-1 rounded-md bg-accent/15 border border-accent/30 text-signal text-[10px] font-semibold hover:bg-accent/25 disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-ring shrink-0"
           >
             + Añadir
           </button>
@@ -167,21 +168,22 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
                     className="w-full px-2 py-1.5 rounded-md text-[11px]"
                   />
                   <div className="flex items-center gap-1.5 mt-1.5">
-                    <input
-                      type="color"
+                    <ColorField
+                      size="sm"
                       value={participant.accent || PARTICIPANT_ACCENTS[index % PARTICIPANT_ACCENTS.length]}
-                      onChange={(event) => updateParticipant(participant.id, { accent: event.target.value })}
-                      className="w-7 h-6 rounded cursor-pointer bg-transparent"
+                      onChange={(color) => updateParticipant(participant.id, { accent: color })}
+                      swatches={PARTICIPANT_ACCENTS}
+                      ariaLabel={`Color de ${participant.name || `participante ${index + 1}`}`}
                       title="Color del participante"
                     />
-                    <span className="text-[9px] text-neutral-500 truncate flex-1">
-                      {participant.imageName || 'Haz clic en el círculo para subir una foto'}
+                    <span className="text-[10px] text-ink-muted truncate flex-1">
+                      {participant.imageName || 'Clic en el círculo para subir foto'}
                     </span>
                     {participants.length > 2 && (
                       <button
                         type="button"
                         onClick={() => removeParticipant(participant.id)}
-                        className="text-[9px] text-red-400 hover:text-red-300"
+                        className="text-[10px] font-semibold text-flare-soft hover:text-flare focus-ring rounded px-1"
                       >
                         Quitar
                       </button>
@@ -190,7 +192,7 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
                 </div>
               </div>
 
-              {!participantsOnly && <label className="flex items-center gap-2 mt-2 text-[10px] text-neutral-400">
+              {!participantsOnly && <label className="flex items-center gap-2 mt-2 text-[10px] text-ink-muted">
                 Nota de este clip
                 <input
                   type="number"
@@ -206,13 +208,13 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
             </div>
           ))}
         </div>
-        <div className="text-[9px] text-neutral-500 mt-2 text-right">
+        <div className="text-[10px] font-mono text-ink-muted mt-2 text-right">
           {participants.length}/{MAX_COLLABORATIVE_PARTICIPANTS} participantes
         </div>
       </div>
 
       {!participantsOnly && <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border">
-        <label className="flex items-center gap-2 text-[11px] text-neutral-300">
+        <label className="flex items-center gap-2 text-[11px] text-ink">
           Puntuación total de este clip
           <input
             type="number"
@@ -237,19 +239,19 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
             className="ml-auto w-20 px-2 py-1.5 rounded-md text-right font-mono text-[11px]"
           />
         </label>
-        <div className="mt-1 flex items-center justify-end gap-2 text-[9px] text-neutral-500">
+        <div className="mt-1 flex items-center justify-end gap-2 text-[10px] text-ink-muted">
           <span>Suma automática: {automaticTotal}</span>
           {hasManualTotal && (
             <button
               type="button"
               onClick={() => onRatingChange?.({ total: null })}
-              className="text-signal hover:text-signal/80 transition-colors"
+              className="text-signal hover:text-ink transition-colors focus-ring rounded px-1"
             >
               Usar suma
             </button>
           )}
         </div>
-        <label className="flex items-center gap-2 mt-2 text-[10px] text-neutral-400 cursor-pointer">
+        <label className="toggle-row mt-2">
           <input
             type="checkbox"
             checked={rating?.enabled !== false}
@@ -260,7 +262,7 @@ export default function CollaborativeRankingPanel({ meta, activeClip, onMetaChan
         </label>
       </div>}
 
-      {error && <p className="text-[10px] text-red-400">{error}</p>}
+      {error && <p className="text-[10px] text-flare-soft">{error}</p>}
     </div>
   );
 }

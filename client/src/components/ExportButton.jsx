@@ -12,6 +12,42 @@ import {
   getExportEncodingSummary,
 } from '../lib/exportSettings.js';
 
+function PlatformIcon({ platform }) {
+  if (platform === 'tiktok') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <path d="M10.8 2.5v8.2a2.8 2.8 0 1 1-2.2-2.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M10.8 4.4c.9 1.3 2.2 2.1 3.7 2.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (platform === 'reels') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="13" height="13" rx="3.2" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M2.5 6.8h13M6.2 2.5l1.6 4.3M11.2 2.5l1.6 4.3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M7.6 9.2l3.8 2.1-3.8 2.1V9.2Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (platform === 'shorts') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <path d="M12.4 3.2L6.2 6.8a1.9 1.9 0 0 0 .4 3.4l1.1.4-2.1 1.2a1.9 1.9 0 0 0 1.9 3.3l6.2-3.6a1.9 1.9 0 0 0-.4-3.4l-1.1-.4 2.1-1.2a1.9 1.9 0 0 0-1.9-3.3Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M8 7.5l3 1.7-3 1.7V7.5Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M3.5 5.5h11M3.5 9h11M3.5 12.5h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="7" cy="5.5" r="1.4" fill="var(--color-panel)" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="12" cy="9" r="1.4" fill="var(--color-panel)" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="8.5" cy="12.5" r="1.4" fill="var(--color-panel)" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 function formatProgress(progress) {
   const percent = Math.max(0, Math.min(100, progress * 100));
   if (percent > 0 && percent < 1) return '<1%';
@@ -161,14 +197,14 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
                   aria-pressed={config.platform === key}
                   onClick={() => applyPreset(key)}
                   className={[
-                    'px-1.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors border focus-ring',
+                    'px-1.5 py-2 rounded-lg text-[10px] font-medium transition-colors border focus-ring flex flex-col items-center gap-1',
                     config.platform === key
-                      ? 'border-accent bg-accent/15 text-signal'
+                      ? 'border-accent/45 bg-accent/15 text-signal'
                       : 'border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong',
                   ].join(' ')}
                 >
-                  <div className="text-base">{preset.icon}</div>
-                  <div className="truncate">{preset.label}</div>
+                  <PlatformIcon platform={key} />
+                  <div className="truncate w-full text-center">{preset.label}</div>
                 </button>
               ))}
             </div>
@@ -224,7 +260,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
               H.264 VBR · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps · AAC {encodingSummary.audioBitrateKbps} kbps · ≤~{encodingSummary.maxMegabytesPerMinute} MB/min
             </div>
             {encodingSummary.width >= 2160 && (
-              <div className="mt-1 text-[10px] leading-relaxed text-amber-300/90">
+              <div className="mt-1.5 px-2 py-1 rounded-md border border-flare/25 bg-flare/[0.08] text-[10px] leading-relaxed text-flare-soft">
                 Exportar 4K exige más CPU. Usa 1080p en calidad alta para obtener antes un archivo listo para TikTok.
               </div>
             )}

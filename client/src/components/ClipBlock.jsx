@@ -505,66 +505,76 @@ const ClipBlock = memo(function ClipBlock({
         </div>
       </div>
 
-      {/* Subcarril interactivo de rangos de texto */}
-      {texts.length > 0 && width >= 40 && (
-        <div className="absolute top-[22px] left-1 right-1 h-2.5 z-[11]">
-          {texts.slice(0, 6).map((text) => {
-            const tStart = Math.max(0, Number(text.startOffset) || 0);
-            const tEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Number(text.endOffset));
-            const startFrac = Math.max(0, Math.min(1, tStart / sourceDuration));
-            const endFrac = Math.max(startFrac, Math.min(1, tEnd / sourceDuration));
-            const isSel = text.id === selectedTextId && isActive;
-            const previewLabel = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto';
-            return (
-              <div
-                key={text.id}
-                role="button"
-                tabIndex={0}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectText?.(clip.id, text.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+      {/* Subcarril escalonado interactivo de rangos de texto */}
+      {texts.length > 0 && width >= 40 && (() => {
+        const visibleTexts = texts.filter((item) => !item.hidden);
+        if (visibleTexts.length === 0) return null;
+        const maxLanes = 4;
+        const selectedItem = isActive ? visibleTexts.find((item) => item.id === selectedTextId) : null;
+        const laneItems = selectedItem
+          ? [selectedItem, ...visibleTexts.filter((item) => item.id !== selectedItem.id)].slice(0, maxLanes)
+          : visibleTexts.slice(0, maxLanes);
+        return (
+          <div className="absolute top-[25px] left-1.5 right-1.5 z-[11]" style={{ height: `${laneItems.length * 8 + 2}px` }}>
+            {laneItems.map((text, laneIdx) => {
+              const tStart = Math.max(0, Number(text.startOffset) || 0);
+              const tEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Number(text.endOffset));
+              const startFrac = Math.max(0, Math.min(1, tStart / sourceDuration));
+              const endFrac = Math.max(startFrac, Math.min(1, tEnd / sourceDuration));
+              const isSel = text.id === selectedTextId && isActive;
+              const previewLabel = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto';
+              return (
+                <div
+                  key={text.id}
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
                     e.stopPropagation();
                     onSelectText?.(clip.id, text.id);
-                  }
-                }}
-                title={`${previewLabel} (${tStart.toFixed(1)}s – ${tEnd.toFixed(1)}s)`}
-                className={[
-                  'absolute top-0.5 rounded-full transition-all cursor-pointer focus-ring',
-                  isSel
-                    ? 'h-[6px] bg-signal shadow-[0_0_8px_rgba(34,211,238,0.95)] z-20'
-                    : 'h-[4px] bg-accent/65 hover:bg-signal/80 z-10',
-                ].join(' ')}
-                style={{
-                  left: `${startFrac * 100}%`,
-                  width: `${Math.max(4, (endFrac - startFrac) * 100)}%`,
-                }}
-              >
-                {isSel && onUpdateTextRange && (
-                  <>
-                    <span
-                      onPointerDown={startTextRangeDrag(text, 'start')}
-                      onClick={(e) => e.stopPropagation()}
-                      title="Arrastra para mover el inicio del texto"
-                      className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-3 rounded-sm bg-white border border-signal cursor-ew-resize"
-                    />
-                    <span
-                      onPointerDown={startTextRangeDrag(text, 'end')}
-                      onClick={(e) => e.stopPropagation()}
-                      title="Arrastra para mover el final del texto"
-                      className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-3 rounded-sm bg-white border border-signal cursor-ew-resize"
-                    />
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectText?.(clip.id, text.id);
+                    }
+                  }}
+                  title={`${previewLabel} (${tStart.toFixed(1)}s – ${tEnd.toFixed(1)}s)`}
+                  className={[
+                    'absolute rounded-full transition-colors cursor-pointer focus-ring',
+                    isSel
+                      ? 'h-[6px] bg-signal shadow-[0_0_8px_rgba(34,211,238,0.95)] z-20'
+                      : 'h-[5px] bg-accent/70 hover:bg-signal/85 z-10',
+                  ].join(' ')}
+                  style={{
+                    top: `${laneIdx * 8}px`,
+                    left: `${startFrac * 100}%`,
+                    width: `${Math.max(4, (endFrac - startFrac) * 100)}%`,
+                  }}
+                >
+                  {isSel && onUpdateTextRange && (
+                    <>
+                      <span
+                        onPointerDown={startTextRangeDrag(text, 'start')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Arrastra para mover el inicio del texto"
+                        className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm bg-white border border-signal cursor-ew-resize"
+                      />
+                      <span
+                        onPointerDown={startTextRangeDrag(text, 'end')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Arrastra para mover el final del texto"
+                        className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm bg-white border border-signal cursor-ew-resize"
+                      />
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Banda inferior: waveform recortado al tramo real en un solo SVG */}
       {waveformPath && (

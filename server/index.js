@@ -12,6 +12,7 @@ const youtubeRoute = require('./routes/youtube');
 const { startCleanupCron } = require('./lib/cron');
 const { jobCancelers, waitForPersistence } = require('./lib/jobs');
 const { initGpuEncoderProbe, getDetectedGpuEncoder } = require('./lib/gpuEncoders');
+const { FONT_REGISTRY } = require('./lib/ffmpegPipeline');
 
 if (ffmpegStatic) {
   console.log(`[server] FFmpeg binary: ${ffmpegStatic}`);
@@ -68,6 +69,18 @@ app.get('/api/health', (_req, res) => {
     ffmpegAvailable: Boolean(ffmpegStatic),
     gpuEncoder: getDetectedGpuEncoder(),
   });
+});
+
+app.get('/api/fonts/:id', (req, res) => {
+  const fontId = String(req.params.id || '').toLowerCase();
+  const fontPath = Object.prototype.hasOwnProperty.call(FONT_REGISTRY, fontId) ? FONT_REGISTRY[fontId] : null;
+  if (!fontPath || !fs.existsSync(fontPath)) {
+    res.status(404).json({ error: 'Fuente no encontrada.' });
+    return;
+  }
+  res.setHeader('Content-Type', 'font/ttf');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(fontPath);
 });
 
 app.use('/api/trim', trimRoute);

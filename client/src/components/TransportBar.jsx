@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.js';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.js';
 import RangeSlider from './RangeSlider.jsx';
 import PlaybackTime from './PlaybackTime.jsx';
 
@@ -88,7 +87,6 @@ export default function TransportBar({
   onSplit,
   onDuplicate,
   onDelete,
-  onReset,
   onFitZoom,
   clips,
   transitions,
@@ -98,24 +96,9 @@ export default function TransportBar({
   timelineZoom,
   onTimelineZoomChange,
 }) {
-  const [showMore, setShowMore] = useState(false);
-  const moreRef = useRef(null);
-
-  useEffect(() => {
-    if (!showMore) return undefined;
-    const close = (event) => {
-      if (!moreRef.current?.contains(event.target)) setShowMore(false);
-    };
-    const onKey = (event) => {
-      if (event.key === 'Escape') setShowMore(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [showMore]);
+  const stepZoom = (delta) => {
+    onTimelineZoomChange?.(clampZoom(timelineZoom + delta));
+  };
 
   return (
     <div className="h-12 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
@@ -156,48 +139,42 @@ export default function TransportBar({
       </div>
 
       <div className="flex items-center justify-end gap-1 min-w-0">
-        <div className="hidden md:flex items-center gap-1.5 w-36 lg:w-44">
-          <span className="text-[10px] font-mono text-ink-muted">−</span>
+        <div className="hidden md:flex items-center gap-1 w-44 lg:w-52">
+          <button
+            type="button"
+            onClick={() => stepZoom(-0.5)}
+            disabled={timelineZoom <= MIN_ZOOM}
+            title="Alejar línea de tiempo"
+            aria-label="Alejar línea de tiempo"
+            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
+          >
+            −
+          </button>
           <RangeSlider
             min={MIN_ZOOM}
             max={MAX_ZOOM}
             step={ZOOM_STEP}
             value={timelineZoom}
             onChange={(event) => onTimelineZoomChange?.(Number(event.target.value))}
-            className="flex-1"
+            className="flex-1 min-w-0"
             aria-label="Zoom de la línea de tiempo"
             title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
           />
-          <span className="text-[10px] font-mono text-ink-muted w-8 text-right">{timelineZoom.toFixed(1)}×</span>
+          <button
+            type="button"
+            onClick={() => stepZoom(0.5)}
+            disabled={timelineZoom >= MAX_ZOOM}
+            title="Acercar línea de tiempo"
+            aria-label="Acercar línea de tiempo"
+            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
+          >
+            +
+          </button>
+          <span className="text-[10px] font-mono text-ink-muted w-8 text-right tabular-nums shrink-0">{timelineZoom.toFixed(1)}×</span>
           {onFitZoom && (
             <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
               <FitZoomIcon />
             </ToolButton>
-          )}
-        </div>
-        <div ref={moreRef} className="relative">
-          <button
-            type="button"
-            aria-expanded={showMore}
-            aria-haspopup="menu"
-            onClick={() => setShowMore((open) => !open)}
-            title="Más acciones"
-            aria-label="Más acciones"
-            className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-ink-muted hover:text-ink hover:bg-white/5 hover:border-glass-border transition-colors focus-ring"
-          >
-            •••
-          </button>
-          {showMore && (
-            <div role="menu" className="absolute right-0 bottom-full mb-2 w-44 p-1.5 glass-floating rounded-xl z-50 animate-slide-up">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { setShowMore(false); onReset(); }}
-                className="w-full px-2.5 py-2 rounded-lg text-left text-[11px] text-flare-soft hover:bg-flare/15 transition-colors focus-ring"
-              >
-                Reiniciar proyecto
-              </button>
-            </div>
           )}
         </div>
       </div>

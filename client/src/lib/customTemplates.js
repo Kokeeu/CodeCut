@@ -16,6 +16,11 @@ export function loadCustomTemplates() {
   }
 }
 
+export function findCustomTemplateById(id) {
+  if (!id) return null;
+  return loadCustomTemplates().find((item) => item.id === id) || null;
+}
+
 export function saveCustomTemplates(templates) {
   if (typeof window === 'undefined') return false;
   try {
@@ -46,14 +51,17 @@ function serializeTemplateText(text, phase, clipSpeed = 1) {
     ...(text.themeRole ? { themeRole: text.themeRole } : {}),
     ...(text.dataKey ? { dataKey: text.dataKey } : {}),
     ...(text.dataLabel ? { dataLabel: text.dataLabel } : {}),
+    ...(text.autoRank ? { autoRank: text.autoRank } : {}),
+    ...(text.autoLabel ? { autoLabel: text.autoLabel } : {}),
     ...style,
   };
 }
 
-export function createCustomTemplateFromProject({ name, clips, transitions, meta }) {
+export function createCustomTemplateFromProject({ id = null, name, clips, transitions, meta }) {
   const safeName = String(name || '').trim() || 'Plantilla personalizada';
   const safeClips = Array.isArray(clips) ? clips : [];
-  const introClip = safeClips.find((c) => c.templatePhase === 'intro' || c.videoLayout === 'cover') || null;
+  const introClip = safeClips.find((c) => c.templatePhase === 'intro')
+    || (safeClips.length > 1 && safeClips[0]?.videoLayout === 'cover' ? safeClips[0] : null);
   const mainClip = safeClips.find((c) => c !== introClip && c.templatePhase !== 'outro') || safeClips[0] || null;
   const outroClip = safeClips.find((c) => c.templatePhase === 'outro') || null;
 
@@ -74,11 +82,12 @@ export function createCustomTemplateFromProject({ name, clips, transitions, meta
   const firstTransition = (transitions || []).find((t) => t && t.type && t.type !== 'none') || null;
 
   return {
-    id: nextId('custom-tpl'),
+    id: id || nextId('custom-tpl'),
     isCustom: true,
+    category: 'custom',
     name: safeName,
     badge: 'Personalizada',
-    description: `${texts.length} textos guardados desde tu proyecto.`,
+    description: `${texts.length} textos${outroTexts?.length ? ' + cierre CTA' : ''} guardados desde tu proyecto.`,
     font: mainClip?.texts?.[0]?.font || 'montserrat',
     color: mainClip?.texts?.[0]?.color || '#ffffff',
     blur: meta?.blur ?? 30,
@@ -86,7 +95,9 @@ export function createCustomTemplateFromProject({ name, clips, transitions, meta
     scrimTop: meta?.scrimTop ?? 0,
     scrimBottom: meta?.scrimBottom ?? 0,
     progressBar: Boolean(meta?.progressBar),
+    progressBarColor: meta?.progressBarColor ?? null,
     frameBorder: Boolean(meta?.frameBorder),
+    frameBorderColor: meta?.frameBorderColor ?? null,
     clipSequence: clipSequence.length > 0 ? clipSequence : ['main'],
     mainVideoLayout: mainClip?.videoLayout === 'cover' ? 'cover' : undefined,
     defaultTransition: firstTransition ? { ...firstTransition } : undefined,
@@ -94,6 +105,23 @@ export function createCustomTemplateFromProject({ name, clips, transitions, meta
     texts,
     ...(outroTexts?.length ? { outroTexts } : {}),
   };
+}
+
+export function renameCustomTemplate(list, id, nextName) {
+  const safeName = String(nextName || '').trim();
+  if (!safeName) return list;
+  return (list || []).map((item) => (item.id === id ? { ...item, name: safeName } : item));
+}
+
+export function updateCustomTemplateFromProject(list, id, projectData) {
+  const existing = (list || []).find((item) => item.id === id);
+  if (!existing) return list;
+  const updated = createCustomTemplateFromProject({
+    ...projectData,
+    id: existing.id,
+    name: existing.name,
+  });
+  return (list || []).map((item) => (item.id === id ? updated : item));
 }
 
 export function parseImportedTemplates(rawJson) {
@@ -105,6 +133,7 @@ export function parseImportedTemplates(rawJson) {
       ...item,
       id: nextId('custom-tpl'),
       isCustom: true,
+      category: 'custom',
       badge: item.badge || 'Importada',
     }));
 }

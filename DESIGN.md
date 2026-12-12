@@ -33,7 +33,7 @@ El morado deja de ser el color dominante. El azul concentra la interacción; el 
 ### Escritorio
 
 - Barra superior de 64 px con identidad, historial, métricas, autoguardado, proyecto y exportación.
-- Rail de herramientas de 60 px para Medios, Texto y Plantillas.
+- Rail de herramientas de 64 px para Medios, Texto, Plantillas y Lienzo.
 - Biblioteca con ancho inicial de 288 px, ajustable entre 240 y 380 px.
 - Lienzo flexible con barra contextual y escenario cuadriculado.
 - Inspector con ancho inicial de 344 px, ajustable entre 300 y 440 px.

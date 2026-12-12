@@ -76,6 +76,7 @@ const VideoPreview = forwardRef(function VideoPreview(
   const videoRef = useRef(null);
   const bgCanvasRef = useRef(null);
   const cardRef = useRef(null);
+  const stageBoxRef = useRef(null);
   const containerRef = useRef(null);
   const dragRef = useRef(null);
   const textRefs = useRef({});
@@ -101,6 +102,21 @@ const VideoPreview = forwardRef(function VideoPreview(
   const [cardH, setCardH] = useState(480);
   const [snapGuides, setSnapGuides] = useState(null);
   const [editingTextId, setEditingTextId] = useState(null);
+  const [fontsTick, setFontsTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts) return undefined;
+    let cancelled = false;
+    const bump = () => {
+      if (!cancelled) setFontsTick((n) => n + 1);
+    };
+    document.fonts.ready?.then(bump).catch(() => {});
+    document.fonts.addEventListener?.('loadingdone', bump);
+    return () => {
+      cancelled = true;
+      document.fonts.removeEventListener?.('loadingdone', bump);
+    };
+  }, []);
 
   const DISPLAY_SCALE = cardH / EXPORT_H;
 
@@ -494,7 +510,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       }
       return next;
     });
-  }, [selectedTextId, texts, cardH, clip?.id]);
+  }, [selectedTextId, texts, cardH, clip?.id, fontsTick]);
 
   const startVideoDrag = (e) => {
     if (e.target.closest('[data-inline-editor]') || e.target.closest('[data-text-toolbar]') || e.target.closest('[data-text-handle]')) return;
@@ -502,7 +518,7 @@ const VideoPreview = forwardRef(function VideoPreview(
     onSelectText?.(null);
     if (!clip || !onTransformChange) return;
     e.preventDefault();
-    cardRef.current?.setPointerCapture(e.pointerId);
+    stageBoxRef.current?.setPointerCapture(e.pointerId);
     const cur = clip.transform || { x: 0, y: 0, scale: 1 };
     dragRef.current = { kind: 'video', startX: e.clientX, startY: e.clientY, baseX: cur.x, baseY: cur.y, cur };
   };
@@ -514,7 +530,7 @@ const VideoPreview = forwardRef(function VideoPreview(
     onSelectText?.(textId);
     const text = texts.find((x) => x.id === textId);
     if (!text) return;
-    cardRef.current?.setPointerCapture(e.pointerId);
+    stageBoxRef.current?.setPointerCapture(e.pointerId);
     const otherX = texts.filter((item) => item.id !== textId).map((item) => Number(item.x) || 0);
     const otherY = texts.filter((item) => item.id !== textId).map((item) => Number(item.y) || 0);
     dragRef.current = {
@@ -542,7 +558,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       sw: { x: r.right, y: r.top },
       se: { x: r.left, y: r.top },
     }[corner];
-    cardRef.current?.setPointerCapture(e.pointerId);
+    stageBoxRef.current?.setPointerCapture(e.pointerId);
     dragRef.current = {
       kind: 'resize',
       textId: selectedTextId,
@@ -561,7 +577,7 @@ const VideoPreview = forwardRef(function VideoPreview(
     const r = el.getBoundingClientRect();
     const center = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
     const startAngle = Math.atan2(e.clientY - center.y, e.clientX - center.x) * (180 / Math.PI);
-    cardRef.current?.setPointerCapture(e.pointerId);
+    stageBoxRef.current?.setPointerCapture(e.pointerId);
     dragRef.current = {
       kind: 'rotate',
       textId: selectedTextId,
@@ -680,17 +696,24 @@ const VideoPreview = forwardRef(function VideoPreview(
   };
 
   return (
-    <div ref={containerRef} className="flex items-center justify-center w-full h-full p-4">
+    <div ref={containerRef} className="flex items-center justify-center w-full h-full p-5">
       <div
-        ref={cardRef}
-        onPointerDown={startVideoDrag}
+        ref={stageBoxRef}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="relative bg-black rounded-2xl overflow-hidden shadow-panel-lg ring-1 ring-white/[0.06] select-none"
+        className="relative select-none"
         style={{
           aspectRatio: '9 / 16',
           height: `${cardH}px`,
+          touchAction: 'none',
+        }}
+      >
+      <div
+        ref={cardRef}
+        onPointerDown={startVideoDrag}
+        className="relative w-full h-full bg-black rounded-2xl overflow-hidden shadow-panel-lg ring-1 ring-white/[0.06]"
+        style={{
           cursor: clip ? 'grab' : 'default',
           touchAction: 'none',
           boxShadow: '0 32px 80px -16px rgba(0, 5, 18, 0.9), 0 0 0 1px rgba(141, 185, 232, 0.12), 0 0 60px -20px rgba(22, 136, 255, 0.22)',
@@ -767,136 +790,6 @@ const VideoPreview = forwardRef(function VideoPreview(
           </div>
         )}
 
-        {handles && !editingText && (
-          <>
-            {CORNERS.map((corner) => (
-              <div
-                key={corner}
-                data-text-handle
-                onPointerDown={(e) => startResize(e, corner)}
-                className="bg-accent border-[1.5px] border-white rounded-[2px]"
-                style={{
-                  position: 'absolute',
-                  left: `${handles[corner].x - 5}px`,
-                  top: `${handles[corner].y - 5}px`,
-                  width: '10px',
-                  height: '10px',
-                  cursor: CORNER_CURSOR[corner],
-                  zIndex: 40,
-                  touchAction: 'none',
-                }}
-              />
-            ))}
-            {(() => {
-              const centerX = (handles.nw.x + handles.ne.x) / 2;
-              const rotTop = Math.max(8, handles.nw.y - 26);
-              const showToolbarAbove = handles.se.y > cardH - 54;
-              const toolbarTop = showToolbarAbove
-                ? Math.max(8, handles.nw.y - 62)
-                : Math.min(cardH - 36, handles.se.y + 10);
-              const cardW = cardH * (9 / 16);
-              const clampedCenterX = Math.max(86, Math.min(cardW - 86, centerX));
-              return (
-                <>
-                  <div
-                    className="pointer-events-none bg-signal/70"
-                    style={{
-                      position: 'absolute',
-                      left: `${centerX - 0.5}px`,
-                      top: `${rotTop + 12}px`,
-                      width: '1px',
-                      height: `${Math.max(4, handles.nw.y - (rotTop + 12))}px`,
-                      zIndex: 39,
-                    }}
-                  />
-                  <button
-                    type="button"
-                    data-text-handle
-                    onPointerDown={startRotate}
-                    onClick={(e) => e.stopPropagation()}
-                    title="Arrastra para rotar el texto (Alt para rotar sin ajuste)"
-                    aria-label="Rotar texto"
-                    className="rounded-full bg-editor-panel border-[1.5px] border-signal text-signal hover:bg-signal hover:text-editor-bg transition-colors flex items-center justify-center shadow-panel"
-                    style={{
-                      position: 'absolute',
-                      left: `${centerX - 8}px`,
-                      top: `${rotTop}px`,
-                      width: '16px',
-                      height: '16px',
-                      cursor: 'grab',
-                      zIndex: 41,
-                      touchAction: 'none',
-                    }}
-                  >
-                    <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <path d="M9.5 6a3.5 3.5 0 1 1-1.05-2.5M9.5 2.5v2h-2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-                  <div
-                    data-text-toolbar
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-editor-panel/95 border border-glass-border-strong shadow-panel-lg backdrop-blur-md"
-                    style={{
-                      position: 'absolute',
-                      left: `${clampedCenterX}px`,
-                      top: `${toolbarTop}px`,
-                      transform: 'translateX(-50%)',
-                      zIndex: 42,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setEditingTextId(selectedTextId)}
-                      title="Editar contenido"
-                      aria-label="Editar texto"
-                      className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink hover:bg-accent/20 hover:text-signal transition-colors focus-ring"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateText?.(selectedTextId, { x: 540, align: 'center' })}
-                      title="Centrar horizontalmente"
-                      aria-label="Centrar texto horizontalmente"
-                      className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
-                    >
-                      Centrar
-                    </button>
-                    {onDuplicateText && (
-                      <button
-                        type="button"
-                        onClick={() => onDuplicateText(selectedTextId)}
-                        title="Duplicar texto (Ctrl+D)"
-                        aria-label="Duplicar texto"
-                        className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
-                      >
-                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                          <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
-                          <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
-                        </svg>
-                      </button>
-                    )}
-                    {onDeleteText && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteText(selectedTextId)}
-                        title="Eliminar texto (Supr)"
-                        aria-label="Eliminar texto"
-                        className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
-                      >
-                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                          <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                </>
-              );
-            })()}
-          </>
-        )}
-
         {/* Guías magnéticas durante arrastre */}
         {snapGuides && (
           <div className="absolute inset-0 pointer-events-none z-[45]">
@@ -932,14 +825,17 @@ const VideoPreview = forwardRef(function VideoPreview(
             data-inline-editor
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="absolute left-2.5 right-2.5 bottom-3 z-[55] p-2 rounded-xl bg-editor-panel/95 border border-signal/45 shadow-panel-lg backdrop-blur-md"
+            className={[
+              'absolute left-2.5 right-2.5 z-[55] p-2 rounded-xl bg-editor-panel/95 border border-signal/45 shadow-panel-lg backdrop-blur-md',
+              (Number(editingText.y) || 0) > 1050 ? 'top-3' : 'bottom-3',
+            ].join(' ')}
           >
             <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-signal">Editar texto</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-signal">Editar texto</span>
               <button
                 type="button"
                 onClick={() => setEditingTextId(null)}
-                className="px-1.5 py-0.5 rounded bg-accent/20 text-[9px] font-semibold text-signal hover:bg-accent/30"
+                className="px-2 py-0.5 rounded bg-accent/20 text-[10px] font-semibold text-signal hover:bg-accent/30 focus-ring"
               >
                 Listo
               </button>
@@ -973,7 +869,7 @@ const VideoPreview = forwardRef(function VideoPreview(
               className="absolute top-0 left-0 right-0 bg-flare/[0.12] border-b border-dashed border-flare/50 flex items-end justify-center pb-1"
               style={{ height: '6.2%' }}
             >
-              <span className="text-[8px] font-mono uppercase tracking-wider text-flare/90">Barra superior</span>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-flare-soft">Barra superior</span>
             </div>
             <div
               className="absolute right-0 bg-flare/[0.12] border-l border-y border-dashed border-flare/50 flex flex-col items-center justify-center gap-2"
@@ -987,7 +883,7 @@ const VideoPreview = forwardRef(function VideoPreview(
               className="absolute bottom-0 left-0 right-0 bg-flare/[0.14] border-t border-dashed border-flare/55 flex items-start justify-center pt-1.5"
               style={{ height: '18%' }}
             >
-              <span className="text-[8px] font-mono uppercase tracking-wider text-flare/90">Zona descripción / TikTok</span>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-flare-soft">Zona descripción / TikTok</span>
             </div>
           </div>
         )}
@@ -1019,6 +915,157 @@ const VideoPreview = forwardRef(function VideoPreview(
             </div>
           </>
         )}
+      </div>
+
+      {/* Controles de texto fuera del overflow-hidden del video para evitar recortes */}
+      {handles && !editingText && (
+        <div className="absolute inset-0 pointer-events-none z-[60]">
+          {CORNERS.map((corner) => (
+            <div
+              key={corner}
+              data-text-handle
+              onPointerDown={(e) => startResize(e, corner)}
+              className="pointer-events-auto flex items-center justify-center group/corner"
+              style={{
+                position: 'absolute',
+                left: `${handles[corner].x - 11}px`,
+                top: `${handles[corner].y - 11}px`,
+                width: '22px',
+                height: '22px',
+                cursor: CORNER_CURSOR[corner],
+                touchAction: 'none',
+              }}
+            >
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-accent border-[1.5px] border-white shadow-panel group-hover/corner:scale-125 group-hover/corner:bg-signal transition-transform" />
+            </div>
+          ))}
+          {(() => {
+            const cardW = cardH * (9 / 16);
+            const centerX = (handles.nw.x + handles.ne.x) / 2;
+            const textNearBottom = handles.se.y > cardH - 46;
+            const textNearTop = handles.nw.y < 42;
+            let rotY;
+            let toolbarY;
+            let stemTop;
+            let stemHeight;
+            if (!textNearBottom) {
+              rotY = Math.max(-14, handles.nw.y - 30);
+              toolbarY = Math.min(cardH + 6, handles.se.y + 12);
+              stemTop = rotY + 12;
+              stemHeight = Math.max(0, handles.nw.y - stemTop);
+            } else if (!textNearTop) {
+              toolbarY = Math.max(-14, handles.nw.y - 40);
+              rotY = Math.min(cardH + 14, handles.se.y + 24);
+              stemTop = handles.se.y;
+              stemHeight = Math.max(0, rotY - 10 - stemTop);
+            } else {
+              rotY = Math.max(-14, handles.nw.y - 26);
+              toolbarY = Math.min(cardH - 34, handles.se.y - 34);
+              stemTop = rotY + 12;
+              stemHeight = Math.max(0, handles.nw.y - stemTop);
+            }
+            const clampedToolbarX = Math.max(76, Math.min(cardW - 76, centerX));
+            return (
+              <>
+                {stemHeight > 2 && (
+                  <div
+                    className="pointer-events-none bg-signal/75"
+                    style={{
+                      position: 'absolute',
+                      left: `${centerX - 0.5}px`,
+                      top: `${stemTop}px`,
+                      width: '1px',
+                      height: `${stemHeight}px`,
+                    }}
+                  />
+                )}
+                <button
+                  type="button"
+                  data-text-handle
+                  onPointerDown={startRotate}
+                  onClick={(e) => e.stopPropagation()}
+                  title="Arrastra para rotar el texto (Alt para rotar sin ajuste)"
+                  aria-label="Rotar texto"
+                  className="pointer-events-auto flex items-center justify-center group/rot focus-ring rounded-full"
+                  style={{
+                    position: 'absolute',
+                    left: `${centerX - 12}px`,
+                    top: `${rotY - 12}px`,
+                    width: '24px',
+                    height: '24px',
+                    cursor: 'grab',
+                    touchAction: 'none',
+                  }}
+                >
+                  <span className="w-[18px] h-[18px] rounded-full bg-editor-panel border-[1.5px] border-signal text-signal group-hover/rot:bg-signal group-hover/rot:text-editor-bg transition-colors flex items-center justify-center shadow-panel">
+                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <path d="M9.5 6a3.5 3.5 0 1 1-1.05-2.5M9.5 2.5v2h-2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                </button>
+                <div
+                  data-text-toolbar
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="pointer-events-auto flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-editor-panel/95 border border-glass-border-strong shadow-panel-lg backdrop-blur-md whitespace-nowrap"
+                  style={{
+                    position: 'absolute',
+                    left: `${clampedToolbarX}px`,
+                    top: `${toolbarY}px`,
+                    transform: 'translateX(-50%)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setEditingTextId(selectedTextId)}
+                    title="Editar contenido"
+                    aria-label="Editar texto"
+                    className="h-6 px-2 rounded text-[10px] font-semibold text-ink hover:bg-accent/20 hover:text-signal transition-colors focus-ring"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateText?.(selectedTextId, { x: 540, align: 'center' })}
+                    title="Centrar horizontalmente"
+                    aria-label="Centrar texto horizontalmente"
+                    className="h-6 px-2 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                  >
+                    Centrar
+                  </button>
+                  {onDuplicateText && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateText(selectedTextId)}
+                      title="Duplicar texto (Ctrl+D)"
+                      aria-label="Duplicar texto"
+                      className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+                        <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
+                      </svg>
+                    </button>
+                  )}
+                  {onDeleteText && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteText(selectedTextId)}
+                      title="Eliminar texto (Supr)"
+                      aria-label="Eliminar texto"
+                      className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
       </div>
     </div>
   );

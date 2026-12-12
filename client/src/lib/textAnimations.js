@@ -1,3 +1,8 @@
+function easeOutCubic(p) {
+  const clamped = Math.min(1, Math.max(0, p));
+  return 1 - ((1 - clamped) ** 3);
+}
+
 const ANIMATIONS = {
   'fade-in': {
     label: 'Fundido de entrada',
@@ -11,33 +16,83 @@ const ANIMATIONS = {
   'slide-up': {
     label: 'Deslizar hacia arriba',
     getPreviewStyle(progress, _tx, _ty, _text, displayScale = 1) {
-      const offset = 80 * displayScale * (1 - Math.min(1, Math.max(0, progress)));
+      const eased = easeOutCubic(progress);
+      const offset = 80 * displayScale * (1 - eased);
       return { transform: `translateY(${offset}px)` };
     },
     getFfmpegY(ty, animDur, s, scaleFactor = 1) {
       const dist = Math.round(80 * scaleFactor);
-      return `${ty}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
+      return `${ty}+${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
     },
   },
   'slide-left': {
     label: 'Deslizar desde la derecha',
     getPreviewStyle(progress, _tx, _ty, _text, displayScale = 1) {
-      const offset = 120 * displayScale * (1 - Math.min(1, Math.max(0, progress)));
+      const eased = easeOutCubic(progress);
+      const offset = 120 * displayScale * (1 - eased);
       return { transform: `translateX(${offset}px)` };
     },
     getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
       const dist = Math.round(120 * scaleFactor);
-      return `${baseXExpr}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
+      return `${baseXExpr}+${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
     },
   },
-  'typewriter': {
-    label: 'Máquina de escribir',
-    getPreviewStyle(progress, tx, ty, text) {
-      const len = (text || '').length;
-      const visibleChars = Math.floor(Math.min(1, Math.max(0, progress)) * len);
-      return { _visibleText: (text || '').slice(0, visibleChars) };
+  'slide-right': {
+    label: 'Deslizar desde la izquierda',
+    getPreviewStyle(progress, _tx, _ty, _text, displayScale = 1) {
+      const eased = easeOutCubic(progress);
+      const offset = -120 * displayScale * (1 - eased);
+      return { transform: `translateX(${offset}px)` };
     },
-    isTypewriter: true,
+    getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(120 * scaleFactor);
+      return `${baseXExpr}-${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
+    },
+  },
+  'scale-in': {
+    label: 'Escala suave',
+    getPreviewStyle(progress) {
+      const scale = 0.05 + 0.95 * easeOutCubic(progress);
+      return { transform: `scale(${scale})` };
+    },
+    getFfmpegFontSize(size, animDur, s) {
+      return `${size}*(0.05+0.95*(1-pow(1-min(1,max(0,(t-${s})/${animDur})),3)))`;
+    },
+  },
+  'pop': {
+    label: 'Pop elástico',
+    getPreviewStyle(progress) {
+      const p = Math.min(1, Math.max(0, progress));
+      let scale;
+      if (p < 0.55) {
+        scale = 0.05 + (p / 0.55) * 1.11;
+      } else if (p < 0.8) {
+        scale = 1.16 - ((p - 0.55) / 0.25) * 0.2;
+      } else {
+        scale = 0.96 + ((p - 0.8) / 0.2) * 0.04;
+      }
+      return { transform: `scale(${scale})` };
+    },
+    getFfmpegFontSize(size, animDur, s) {
+      return `${size}*if(lt(t-${s},${animDur}*0.55),0.05+((t-${s})/(${animDur}*0.55))*1.11,if(lt(t-${s},${animDur}*0.8),1.16-((t-${s}-${animDur}*0.55)/(${animDur}*0.25))*0.2,min(1,0.96+((t-${s}-${animDur}*0.8)/(${animDur}*0.2))*0.04)))`;
+    },
+  },
+  'zoom-out': {
+    label: 'Impacto (zoom-out)',
+    getPreviewStyle(progress) {
+      const p = Math.min(1, Math.max(0, progress));
+      const scale = 1 + 0.38 * ((1 - p) ** 3);
+      return {
+        transform: `scale(${scale})`,
+        opacity: Math.min(1, p * 2.5),
+      };
+    },
+    getFfmpegFontSize(size, animDur, s) {
+      return `${size}*(1+0.38*pow(1-min(1,max(0,(t-${s})/${animDur})),3))`;
+    },
+    getFfmpegEnable(animDur, s) {
+      return `min(1,max(0,(t-${s})/(${animDur}*0.4)))`;
+    },
   },
   'bounce': {
     label: 'Rebote',
@@ -57,14 +112,14 @@ const ANIMATIONS = {
       return `${size}*if(lt(t-${s},${animDur}*0.6),max(0.01,((t-${s})/(${animDur}*0.6))*1.2),if(lt(t-${s},${animDur}*0.8),1.2-((t-${s}-${animDur}*0.6)/(${animDur}*0.2))*0.2,1))`;
     },
   },
-  'scale-in': {
-    label: 'Escala de entrada',
-    getPreviewStyle(progress) {
-      return { transform: `scale(${Math.min(1, Math.max(0, progress))})` };
+  'typewriter': {
+    label: 'Máquina de escribir',
+    getPreviewStyle(progress, tx, ty, text) {
+      const len = (text || '').length;
+      const visibleChars = Math.floor(Math.min(1, Math.max(0, progress)) * len);
+      return { _visibleText: (text || '').slice(0, visibleChars) };
     },
-    getFfmpegFontSize(size, animDur, s) {
-      return `${size}*max(0.01,min(1,(t-${s})/${animDur}))`;
-    },
+    isTypewriter: true,
   },
   'karaoke': {
     label: 'Karaoke',
@@ -78,6 +133,7 @@ const ANIMATIONS = {
 export const OUT_ANIMATION_TYPES = [
   { value: 'fade-out', label: 'Fundido de salida' },
   { value: 'slide-down', label: 'Deslizar hacia abajo' },
+  { value: 'scale-out', label: 'Escala de salida' },
 ];
 
 export function getPreviewOutAnimationStyle(outAnimation, remainingSec, displayScale = 1) {
@@ -94,6 +150,12 @@ export function getPreviewOutAnimationStyle(outAnimation, remainingSec, displayS
       transform: `translateY(${80 * displayScale * progress}px)`,
     };
   }
+  if (outAnimation.type === 'scale-out') {
+    return {
+      opacityMultiplier: 1 - progress,
+      transform: `scale(${1 - 0.22 * progress})`,
+    };
+  }
   return {};
 }
 
@@ -104,6 +166,14 @@ export function getKaraokeTokens(text) {
     if (/\S/.test(part)) wordIndexes.push(i);
   });
   return { parts, wordIndexes };
+}
+
+export function getKaraokeActiveWordIndex(text, progress) {
+  const { wordIndexes } = getKaraokeTokens(text);
+  if (wordIndexes.length === 0) return -1;
+  const p = Math.min(1, Math.max(0, Number(progress) || 0));
+  if (p <= 0) return -1;
+  return Math.min(wordIndexes.length - 1, Math.floor(p * wordIndexes.length));
 }
 
 export function getKaraokeHighlight(text, progress) {

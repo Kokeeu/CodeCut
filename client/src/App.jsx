@@ -17,6 +17,7 @@ import PendingFilesBanner from './components/PendingFilesBanner.jsx';
 
 const MediaPreviewModal = lazy(() => import('./components/MediaPreviewModal.jsx'));
 const CollaborativeTopDialog = lazy(() => import('./components/CollaborativeTopDialog.jsx'));
+const QuickTextsDialog = lazy(() => import('./components/QuickTextsDialog.jsx'));
 const ShortcutOverlay = lazy(() => import('./components/ShortcutOverlay.jsx'));
 
 function useMediaQuery(query) {
@@ -60,7 +61,9 @@ export default function App() {
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
     handleDeleteFile,
-    handleAddText, handleAddTextsBatch, handleUpdateText, handleUpdateTextByClip, handleDeleteText, handleDuplicateText, handleReorderText, handleApplyTextStyleToAll,
+    handleAddText, handleAddTextsBatch, handleUpdateText, handleUpdateTextByClip, handleDeleteText, handleDuplicateText, handleReorderText,
+    handleApplyTextStyleToAll, handleCopyTextToAll, handleSyncTextContentToAll, handleBatchUpdateTexts, handleAutofillTextsFromFiles, handleAutoStackTexts,
+    handleChangeRankOrder, handleChangeClipPhase, handleApplyTemplateToClip,
     handleSplit, handleTransitionChange, handleApplyTransitionToAll,
     handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
     handleRestore,
@@ -75,6 +78,7 @@ export default function App() {
   const [confirmAction, setConfirmAction] = useState(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showTopData, setShowTopData] = useState(false);
+  const [showQuickTexts, setShowQuickTexts] = useState(false);
   const [exportConfig, setExportConfig] = useState(DEFAULT_EXPORT_CONFIG);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
@@ -108,6 +112,16 @@ export default function App() {
   }, []);
 
   const handleCloseTopData = useCallback(() => setShowTopData(false), []);
+
+  const handleOpenQuickTexts = useCallback(() => {
+    shuttleRef.current = { direction: 0, level: 0 };
+    previewRef.current?.stopRewind();
+    previewRef.current?.setPlaybackSpeed(1);
+    setIsPlaying(false);
+    setShowQuickTexts(true);
+  }, []);
+
+  const handleCloseQuickTexts = useCallback(() => setShowQuickTexts(false), []);
 
   const handleApplyEditorTemplate = useCallback((template, options) => {
     handleApplyTemplate(template, options);
@@ -321,7 +335,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (mediaPreviewFile || confirmAction) return;
+      if (mediaPreviewFile || confirmAction || showQuickTexts) return;
       if (showTopData && meta.collaborativeRanking?.enabled) return;
       if (showShortcuts && e.key !== '?' && e.key !== 'Escape') return;
       if (!showShortcuts && document.querySelector('[data-modal-open="true"]')) return;
@@ -438,7 +452,7 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
-    handleSplit, undo, isPlaying, mediaPreviewFile, showTopData,
+    handleSplit, undo, isPlaying, mediaPreviewFile, showTopData, showQuickTexts,
     showShortcuts, confirmAction, meta.collaborativeRanking?.enabled, activeClip, activeClipIndex,
     clips, selectedTextId, handleDeleteText, handleDuplicateText, handleDuplicateClip,
     handleUpdateText, handleAudioChange, handleTrimClipById, handleSeek, handleSelectClip,
@@ -565,6 +579,7 @@ export default function App() {
         totalDuration={totalDuration}
         onSave={handleSaveProject}
         onLoad={handleLoadProject}
+        onReset={requestResetProject}
         exportConfig={exportConfig}
         onExportConfigChange={setExportConfig}
         canUndo={undo.canUndo}
@@ -645,14 +660,20 @@ export default function App() {
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
               onApplyTemplate={handleApplyEditorTemplate}
+              onApplyTemplateToClip={handleApplyTemplateToClip}
               onApplyTheme={handleApplyTheme}
               activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
               clips={clips}
               transitions={transitions}
               meta={meta}
+              onMetaChange={setMeta}
               onAddText={handleAddText}
               onAddTextsBatch={handleAddTextsBatch}
+              onUpdateText={handleUpdateText}
+              onAutoStackTexts={handleAutoStackTexts}
+              onOpenQuickTexts={handleOpenQuickTexts}
+              onPlayStateChange={setIsPlaying}
               activeClip={activeClip}
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
@@ -705,7 +726,6 @@ export default function App() {
                 onSplit: handleSplit,
                 onDuplicate: handleDuplicateActiveClip,
                 onDelete: requestDeleteClip,
-                onReset: requestResetProject,
                 onFitZoom: handleFitZoom,
                 clips,
                 transitions,
@@ -763,6 +783,10 @@ export default function App() {
               onDuplicateText={handleDuplicateText}
               onPlayTextAnimation={handlePlayTextAnimation}
               onApplyTextStyleToAll={handleApplyTextStyleToAll}
+              onCopyTextToAll={handleCopyTextToAll}
+              onSyncTextContentToAll={handleSyncTextContentToAll}
+              onChangeClipPhase={handleChangeClipPhase}
+              onOpenQuickTexts={handleOpenQuickTexts}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
               onPipChange={handlePipChange}
@@ -809,14 +833,20 @@ export default function App() {
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
               onApplyTemplate={handleApplyEditorTemplate}
+              onApplyTemplateToClip={handleApplyTemplateToClip}
               onApplyTheme={handleApplyTheme}
               activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
               clips={clips}
               transitions={transitions}
               meta={meta}
+              onMetaChange={setMeta}
               onAddText={handleAddText}
               onAddTextsBatch={handleAddTextsBatch}
+              onUpdateText={handleUpdateText}
+              onAutoStackTexts={handleAutoStackTexts}
+              onOpenQuickTexts={handleOpenQuickTexts}
+              onPlayStateChange={setIsPlaying}
               activeClip={activeClip}
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
@@ -849,6 +879,10 @@ export default function App() {
               onDuplicateText={handleDuplicateText}
               onPlayTextAnimation={handlePlayTextAnimation}
               onApplyTextStyleToAll={handleApplyTextStyleToAll}
+              onCopyTextToAll={handleCopyTextToAll}
+              onSyncTextContentToAll={handleSyncTextContentToAll}
+              onChangeClipPhase={handleChangeClipPhase}
+              onOpenQuickTexts={handleOpenQuickTexts}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
               onPipChange={handlePipChange}
@@ -891,6 +925,20 @@ export default function App() {
         )}
         {showTopData && meta.collaborativeRanking?.enabled && (
           <CollaborativeTopDialog clips={clips} fileById={fileById} meta={meta} activeClipId={activeClipId} onUpdate={handleUpdateCollaborativeTop} onMetaChange={setMeta} onPrepareMissing={handlePrepareCollaborativeClips} onClose={handleCloseTopData} undo={undo} />
+        )}
+        {showQuickTexts && (
+          <QuickTextsDialog
+            clips={clips}
+            fileById={fileById}
+            meta={meta}
+            activeClipId={activeClipId}
+            onBatchUpdateTexts={handleBatchUpdateTexts}
+            onAutofillFromFiles={handleAutofillTextsFromFiles}
+            onChangeRankOrder={handleChangeRankOrder}
+            onChangeClipPhase={handleChangeClipPhase}
+            onSelectClip={handleSelectClip}
+            onClose={handleCloseQuickTexts}
+          />
         )}
         {showShortcuts && (
           <ShortcutOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />

@@ -124,7 +124,7 @@ export default function ClipCropControls({
           type="button"
           onClick={handleDetectCurrent}
           disabled={!file?.url || Boolean(busyMode)}
-          className="flex-1 h-8 px-2.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-40 disabled:pointer-events-none text-white text-[10px] font-semibold transition-colors focus-ring"
+          className="flex-1 h-8 px-2.5 rounded-lg bg-accent/15 border border-accent/35 hover:bg-accent/25 hover:border-accent/50 disabled:opacity-40 disabled:pointer-events-none text-signal text-[10px] font-semibold transition-colors focus-ring"
           title="Analiza varios fotogramas del clip y recorta automáticamente las franjas negras"
         >
           {busyMode === 'single' ? 'Detectando...' : 'Quitar bordes negros'}
@@ -134,7 +134,7 @@ export default function ClipCropControls({
             type="button"
             onClick={handleDetectAll}
             disabled={Boolean(busyMode)}
-            className="h-8 px-2.5 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] disabled:opacity-40 disabled:pointer-events-none text-neutral-300 text-[10px] font-semibold transition-colors focus-ring"
+            className="h-8 px-2.5 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] disabled:opacity-40 disabled:pointer-events-none text-ink text-[10px] font-semibold transition-colors focus-ring"
             title="Detecta y quita bordes negros en todos los clips del proyecto"
           >
             {busyMode === 'all' ? 'Analizando...' : 'Todos'}
@@ -154,7 +154,7 @@ export default function ClipCropControls({
                 'h-7 rounded-lg border text-[10px] font-semibold transition-colors focus-ring',
                 isSelected
                   ? 'bg-accent/15 border-accent/35 text-signal'
-                  : 'bg-glass-panel border-glass-border text-neutral-400 hover:text-neutral-200',
+                  : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink',
               ].join(' ')}
             >
               {preset.label}
@@ -187,7 +187,7 @@ export default function ClipCropControls({
             <button
               type="button"
               onClick={handleApplyCurrentToAll}
-              className="flex-1 h-7 px-2 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] text-neutral-300 text-[10px] font-semibold transition-colors focus-ring"
+              className="flex-1 h-7 px-2 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] text-ink text-[10px] font-semibold transition-colors focus-ring"
               title="Copiar este mismo recorte a todos los clips"
             >
               Aplicar a todos
@@ -196,7 +196,7 @@ export default function ClipCropControls({
           <button
             type="button"
             onClick={() => onCropChange?.(DEFAULT_CROP)}
-            className="h-7 px-2.5 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] text-neutral-400 hover:text-neutral-100 text-[10px] font-semibold transition-colors focus-ring"
+            className="h-7 px-2.5 rounded-lg border border-glass-border bg-glass-panel hover:bg-white/[0.06] text-ink-muted hover:text-ink text-[10px] font-semibold transition-colors focus-ring"
           >
             Restablecer
           </button>

@@ -45,7 +45,7 @@ Por clip: trim, recorte `crop` opcional (antes del `split`), video principal esc
 
 Tipos `xfade`: `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`, `slideleft`, `slideright`, `circleopen`, `circleclose`. Un tipo desconocido cae a `fade`. Duración acotada para que ningún clip quede en cero.
 
-Fuentes de `FONT_REGISTRY`: Inter, Montserrat, Bebas Neue, Poppins, Oswald, Pacifico, Anton. Arial es fallback de sistema. Un id nuevo necesita TTF en `assets/fonts/` y el par en el cliente.
+Fuentes de `FONT_REGISTRY` (17 TTF en `assets/fonts/`, expuestas también por `GET /api/fonts/:id`): Inter, Montserrat, Bebas Neue, Poppins, Oswald, Pacifico, Anton, Playfair Display, Cinzel, Syne, Bangers, Orbitron, Space Grotesk, Rubik, Caveat, Permanent Marker y JetBrains Mono. Arial es fallback de sistema. Un id nuevo necesita TTF en `assets/fonts/` y el par en el cliente.
 
 ## Seguridad operativa
 

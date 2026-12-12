@@ -9,7 +9,7 @@ export const PIP_POSITIONS = [
 
 const OPTION_BASE = 'rounded-lg border text-[10px] font-semibold transition-colors focus-ring';
 const OPTION_ACTIVE = 'bg-accent/15 border-accent/35 text-signal';
-const OPTION_IDLE = 'bg-glass-panel border-glass-border text-neutral-400 hover:text-neutral-200';
+const OPTION_IDLE = 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink';
 
 export default function PipPicker({ pip, files, onChange }) {
   const enabled = pip?.enabled ?? false;

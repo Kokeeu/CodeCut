@@ -452,3 +452,127 @@ Para que *"lo que ves en el editor sea exactamente lo que se exporta"*:
 1. Exportar un proyecto con texto rotado sin fondo (y con sombra/espaciado/animación de salida), karaoke centrado con color activo, PIP con velocidad `1.5×` + `borderRadius` + opacidad `60%`, degradados `scrim` y ranking colaborativo en 4K: comparar fotograma a fotograma contra el preview.
 2. Probar en el editor el tirador de rotación y la barra flotante sobre textos, el selector visual de fuentes, el subcarril interactivo de textos en el timeline, *«Previsualizar transición»*, el importador `.lrc`/`.srt`, el cierre `outro`/CTA y el guardado/importación de plantillas personalizadas.
 3. Si el equipo cuenta con GPU compatible, abrir Ajustes de exportación, activar el interruptor de aceleración GPU y confirmar la mejora de velocidad (o el fallback limpio a CPU si no hay soporte).
+
+---
+
+## 7. Auditoría y Evolución v2 — Diseño de herramientas, Fuentes/Temas 2.0 y Plantillas/Textos (2026-12-12)
+
+Tras cerrar las fases 1–7, una auditoría directa sobre los componentes de herramientas, `TemplatesPanel`, `CardTemplate`, `templateThemes`, `fonts`, `PropertiesPanel`, `VideoPreview` y `ClipBlock` detectó dos oportunidades grandes:
+
+1. **Roturas visuales y fricciones de ergonomía en la zona de herramientas**: varios controles se recortan, colisionan o obligan a hacer scroll excesivo, además de conservar restos visuales fuera del sistema de `DESIGN.md`.
+2. **Desaprovechamiento del motor creativo en plantillas, temas y fuentes**: el motor de preview y exportación ya soporta tipografía avanzada, sombras, `maxWidth`, `outAnimation`, `scrim`, `progressBar` y `frameBorder`, pero las 6 plantillas, los 6 temas y el catálogo de 7 fuentes todavía operan con capacidades básicas.
+
+### 7.1 Problemas de diseño y ergonomía detectados en la zona de herramientas
+
+#### Roturas visuales activas (elementos cortados, aplastados o fuera del sistema)
+- **Desplegable de fuentes recortado por `InspectorSection` (`PropertiesPanel.jsx:54, 233`)**: `InspectorSection` aplica `overflow-hidden` sobre `<details>`, lo que recorta el listbox `absolute` de `VisualFontSelect` cuando la sección se acerca al borde o cambia de alto. **Solución**: renderizar el menú mediante `createPortal` (posicionado con `getBoundingClientRect`) o retirar `overflow-hidden` del cuerpo abierto.
+- **Flecha del popover de transiciones recortada (`TransitionPicker.jsx:298, 306-315`)**: el contenedor tiene `overflowY: 'auto'` y dibuja la flecha rotada en `top: -5px` / `bottom: -5px` *dentro* del mismo contenedor con scroll, cortándola visualmente. **Solución**: separar un wrapper externo (que aloja la flecha sin `overflow`) del cuerpo interno scrollable.
+- **Barra superior del lienzo saturada en pantallas medianas (`CanvasWorkspace.jsx:73-128`)**: con los paneles abiertos en `1280–1440px`, al lienzo central le quedan `~580px`, pero la barra `h-11` mete a la vez ruta/nombre (`max-w-[26vw]`), reloj, `INTRO`, `Recorte`, `Silencio`, transición, `Clip X de Y`, `Zona TikTok`, `Guías` y `1080 × 1920`, provocando compresión y cortes. **Solución**: reducir el chrome a dos grupos limpios (identidad compacta + acciones de lienzo) y agrupar los estados del clip en una píldora resumida o tooltip/subbarra discreta.
+- **Barra flotante y tirador de rotación de texto colisionan y se recortan (`VideoPreview.jsx:690, 770-896`)**: `cardRef` usa `overflow-hidden`, por lo que al seleccionar textos cerca de los bordes (como las cabeceras de plantilla en `y: 122–132`) el tirador de rotación (`16×16px`), los handles de esquina (`10×10px`) y la barra flotante se cortan o se superponen entre sí (`toolbarTop` vs `rotTop` cuando `showToolbarAbove` es true). **Solución**: separar la capa de controles interactivos *fuera* del `overflow-hidden` del video (en un overlay hermano alineado al lienzo), agrandar la zona táctil/hitbox de handles (`20–24px` con indicador visual limpio) y resolver colisiones entre barra flotante y tirador de rotación.
+- **Selectores de color nativos desalineados (`PropertiesPanel.jsx:358, 444, 492, 516, 528`, `CollaborativeRankingPanel.jsx:171`, `index.css`)**: `<input type="color">` carece de estilos `::-webkit-color-swatch-wrapper` / `::-webkit-color-swatch`, mostrando un botón gris nativo de Windows con borde blanco que rompe la estética glass oscura. **Solución**: crear un componente `ColorField` unificado (muestra circular/redondeada limpia + hex clicable + *swatches* del tema activo).
+- **Slider de volumen aplastado (`AudioPanel.jsx:13-41`)**: en `300px` de ancho mínimo del inspector, meter `[Audio activo] + Volumen + Slider + 100%` en una sola fila deja el slider en `~50px` útiles. **Solución**: mover el toggle de silencio/estado a una cabecera de fila propia y dar al slider de volumen el 100% del ancho de su fila.
+- **Subcarril de textos apilado e inusable en `ClipBlock.jsx:509-567`**: todas las barras de texto comparten `top-0.5` dentro de `h-2.5` (`10px`), así que los 4–6 textos de una plantilla se superponen exactamente uno encima del otro (solo se puede pulsar el último) y chocan con la cabecera `h-6` en `top-[22px]`. **Solución**: apilar los carriles visibles en franjas escalonadas limpias o mostrar un indicador de textos expandible / pista dedicada para el texto seleccionado con etiquetas legibles y asas amplias.
+- **Restos visuales fuera de `DESIGN.md`**:
+  - Microtexto `8–9px` y grises de bajo contraste (`neutral-500/600/700`) aún presentes en `ToolRail.jsx:56-67`, `LeftSidebar.jsx:192-193, 326, 401`, `PropertiesPanel.jsx:61, 64, 103, 165, 177`, `CanvasWorkspace.jsx:48, 76-78, 92, 102-123` y `CollaborativeRankingPanel.jsx:141-263`.
+  - `text-red-400` en `CollaborativeRankingPanel.jsx:184, 263` (en lugar de `flare`), `text-amber-300/90` y emojis (`preset.icon`) en `ExportButton.jsx:170, 227` (en lugar de SVG geométricos).
+  - Controles de zoom incompletos en `TransportBar.jsx:160`: el símbolo `−` es un `<span>` no clicable y falta el botón `+`; además el menú `•••` (`178-202`) solo contiene una acción (`Reiniciar proyecto`).
+  - Jerarquía inconsistente de botones: acciones secundarias dentro del inspector usan `bg-accent` sólido (`ClipCropControls`, `ClipTrim`) compitiendo visualmente con el botón principal `Exportar`.
+
+#### Incomodidades de ergonomía y flujo de herramientas
+- **Inspector de clip con exceso de scroll y ámbitos mezclados (`PropertiesPanel.jsx:657-726`)**: arranca con 4 secciones abiertas a la vez (`~1,100px` de alto), empujando `Velocidad`, `Audio` y `PIP` fuera de pantalla; además mezcla `Lienzo` (ajustes globales de `meta` que afectan a *todo* el video) junto a ajustes del clip individual sin separación visual clara.
+- **Inspector de texto sin atajos de precisión ni jerarquía (`PropertiesPanel.jsx:298-551`)**: `Fondo, contorno y sombra` arranca cerrada pese a que casi todos los textos de plantilla usan fondo/contorno; `TextPicker` oculta la barra de scroll (`no-scrollbar`) sin indicar que hay más textos; faltan resets rápidos por control (ej. doble clic o botón `0°` en rotación/espaciado) y steppers `−`/`+` para ajustes finos.
+- **`ClipTrim` sobredimensionado en el inspector (`ClipTrim.jsx:18-25, 66-92, 247-341`)**: formatea tiempos como `00:00:00.000` (con horas y milisegundos para clips de pocos segundos), usa flechas Unicode `◀`/`▶` en vez de SVG y ocupa demasiado alto abierto por defecto cuando el timeline ya permite recortar arrastrando bordes.
+- **Pestaña *Medios* con botones de importación empujados al fondo (`LeftSidebar.jsx:175-185`, `FilePool.jsx:95-153`)**: cada tarjeta de video mide `~96px` con dos botones apilados (`+ Línea de tiempo` y `Vista previa`), empujando `Añadir videos` y `Importar desde YouTube` fuera de vista cuando hay varios archivos. Fijar la barra de importación arriba y compactar las tarjetas (clic en miniatura = vista previa; botón `+` directo = añadir al timeline) mejora drásticamente la comodidad.
+- **`ToolRail` subutilizado (`ToolRail.jsx`)**: solo aloja 3 accesos y deja la mayor parte de la barra vacía; conviene elevar el contraste/tamaño de etiquetas (`10px`) y valorar una 4.ª vista dedicada a **Lienzo / Estilo global** (o accesos directos de estudio) para no mezclar `meta` global dentro del inspector de clip.
+- **Panel de `TemplatesPanel` apretado en `240–288px` (`TemplatesPanel.jsx:190-220, 322-357, 374`)**: dos miniaturas lado a lado a `height={156}` (`88×156px` c/u) apenas dejan leer textos; los temas en 2 columnas y las acciones de *Mis plantillas* (`Usar`, `JSON`, `×`) se comprimen en anchos reducidos.
+
+---
+
+### Fase 8 — Rediseño y corrección visual de la zona de herramientas (UI/UX)
+**Objetivo**: eliminar todas las roturas visuales activas, unificar al 100% los componentes con `DESIGN.md` y reorganizar las herramientas para que editar sea rápido, limpio y sin scroll innecesario.
+
+- [x] **Corregir roturas activas de layout y clipping**:
+  - Sacar el dropdown de `VisualFontSelect` de `overflow-hidden` mediante `createPortal` + posicionamiento dinámico (con ajuste automático arriba/abajo si está cerca del borde inferior).
+  - Separar contenedor externo + cuerpo scrollable en `TransitionPicker.jsx` para que la flecha del popover nunca se recorte.
+  - Desacoplar los handles de texto, el tirador de rotación y la barra flotante del `overflow-hidden` de `cardRef` en `VideoPreview.jsx`, ampliar las áreas de agarre (hitboxes de `20–24px`) y evitar colisiones entre barra flotante y tirador de rotación en textos altos/bajos.
+  - Rediseñar la barra superior de `CanvasWorkspace.jsx` para que nunca se aplaste en `1280–1440px` (título truncado limpio, estados del clip consolidados y botones de lienzo con tamaño consistente).
+  - Reorganizar `AudioPanel.jsx` en dos filas limpias (cabecera con toggle silencio + barra completa de volumen 0–200% + fades) para que el slider nunca quede aplastado en `300px`.
+  - Rediseñar el subcarril de textos en `ClipBlock.jsx` (carriles escalonados o pista de texto activo no solapada) evitando que los 4–6 textos queden superpuestos en una única línea de `10px`.
+- [x] **Higiene visual y componentes unificados (`index.css`, `ColorField.jsx`, `ToolRail.jsx`, `ExportButton.jsx`, `CollaborativeRankingPanel.jsx`, `TransportBar.jsx`)**:
+  - Crear componente compartido `ColorField` (swatch redondeado sin marco gris nativo de Windows, entrada hex editable y paleta rápida con colores del tema activo).
+  - Erradicar los últimos usos de `text-[8px]`/`text-[9px]`, `neutral-500/600/700`, `text-red-400` y `text-amber-300/90` en `ToolRail`, `LeftSidebar`, `PropertiesPanel`, `CanvasWorkspace`, `CollaborativeRankingPanel` y `ExportButton`; sustituir emojis de plataformas en `ExportButton` por íconos SVG geométricos.
+  - Unificar jerarquía de botones en todo el editor: primario sólido solo para la acción principal (`Exportar` / confirmar modal), secundario acentuado translúcido (`bg-accent/15`) y neutro glass para herramientas del inspector.
+  - Convertir `−` / `+` del zoom en `TransportBar.jsx` en botones clicables reales y reubicar `Reiniciar proyecto` al menú de proyecto (eliminando el menú `•••` de una sola opción en el timeline).
+- [x] **Ergonomía de herramientas e inspector (`LeftSidebar.jsx`, `FilePool.jsx`, `PropertiesPanel.jsx`, `ClipTrim.jsx`, `ToolRail.jsx`)**:
+  - **Pestaña Medios**: fijar arriba la barra compacta de importación (`+ Videos`, `Carpeta`, `YouTube`) y hacer tarjetas de `FilePool` más compactas y escaneables (miniatura clicable para vista previa + acción rápida `+` al timeline).
+  - **Separación de ámbito global vs clip**: diferenciar visualmente los ajustes globales del proyecto (`Lienzo`: blur, scrims, barra de progreso, marco 16:9) —en una pestaña/herramienta dedicada en `ToolRail` o bloque claramente etiquetado como *Global · Todo el video*— y ajustar qué secciones arrancan abiertas por defecto en el inspector de clip (`Transformación` + `Audio`/`Velocidad` accesibles sin scrollear `1,100px`, `Recorte temporal` compacto/colapsable).
+  - **Inspector de texto más cómodo**: abrir por defecto o destacar controles de `Fondo/Contorno` cuando están activos, añadir flechas o degradado indicador de scroll en `TextPicker`, botones de reset rápido (`0°`, `Auto`) y steppers `−`/`+` en tamaño y rotación.
+  - **Compactar `ClipTrim`**: mostrar timecode legible `m:ss.d` (omitiendo `00:` de horas en videos `<1 h`), usar íconos SVG en lugar de `◀`/`▶` e indicar los atajos `I` / `O`.
+
+**Estado de la Fase 8 (cerrada el 2026-12-12)**
+- Verificación estática: parseo JSX (`esbuild.transformSync`) superado en los 22 componentes `.jsx` tocados, 0 imports relativos rotos y `git diff --check` limpio. Sin ejecución de tests, build ni servidores (pendiente prueba manual del desarrollador).
+
+**Qué debe verificar el desarrollador tras Fase 8**
+1. Seleccionar un texto arriba y abajo del lienzo 9:16: comprobar que los 4 handles de esquina, el tirador de rotación y la barra flotante no se recortan ni chocan entre sí, y que `VisualFontSelect` y `ColorField` despliegan su popover entero sin recorte (incluyendo la paleta del tema activo).
+2. Abrir la pestaña *Medios* con varios videos (barra de subida/YouTube fija arriba, clic en miniatura abre vista previa), abrir la nueva pestaña *Lienzo* en el rail izquierdo, revisar que la barra superior de `CanvasWorkspace` no se aplasta en 1280–1440 px y que `AudioPanel` da ancho completo al slider de volumen.
+3. En el timeline, comprobar los carriles escalonados de textos en `ClipBlock`, la flecha intacta de `TransitionPicker`, los botones clicables `−`/`+` del zoom y el botón *Reiniciar proyecto* junto a Guardar/Cargar en `TopBar`.
+
+---
+
+### Fase 9 — Fuentes 2.0 y Temas 2.0 (Identidad visual completa)
+**Objetivo**: multiplicar la variedad estética real de los videos con un catálogo curado de tipografías (preview ↔ FFmpeg) y temas que transformen el acabado visual completo, no solo 2–3 colores.
+
+- [x] **Ampliar catálogo de fuentes (contrato compartido cliente + servidor)**:
+  - Descargados y verificados los 10 `.ttf` OFL en `server/assets/fonts/` (`PlayfairDisplay-Bold`, `Cinzel-Bold`, `Syne-ExtraBold`, `Bangers-Regular`, `Orbitron-Bold`, `SpaceGrotesk-Bold`, `Rubik-Bold`, `Caveat-Bold`, `PermanentMarker-Regular`, `JetBrainsMono-Bold`) y registrados en `FONT_REGISTRY` (`server/lib/ffmpegPipeline.js`), `FONT_OPTIONS`/`FONT_CSS` (`client/src/lib/fonts.js`) y `client/index.html`.
+  - Agrupadas las 18 fuentes por categoría en `VisualFontSelect` (*Impacto / Display*, *Modernas / Sans*, *Editorial / Serif*, *Manuscritas*, *Técnicas / Mono*).
+  - Expuesto `GET /api/fonts/:id` en `server/index.js` (allowlisted estrictamente por `FONT_REGISTRY`) para entrega local cacheada de los TTF.
+- [x] **Evolucionar motor de temas (`client/src/lib/templateThemes.js`, `ClipMedia.jsx`, `ffmpegPipeline.js`)**:
+  - Cada tema controla acabado del titular (`stroke`, `glow`, `soft-shadow`, `hard-shadow`), radio y borde de badges, espaciado/mayúsculas de kickers, `karaokeColor`, `progressBarColor` y `frameBorderColor` (con paridad completa en `ClipMedia.jsx`, `CardTemplate.jsx` y `ffmpegPipeline.js`).
+  - Añadidos 7 temas nuevos (*Manga / Tinta*, *Atardecer*, *Violeta Synth*, *Editorial Claro*, *Fuego Épico*, *Cielo Pastel*, *Hielo Ártico*), sumando 14 temas integrados.
+  - Añadido creador de **Tema rápido personalizado** en `TemplatesPanel.jsx` (nombre, color de acento, pastillas oscuras/claras y fuente principal, persistido en `codecut-custom-themes-v1`).
+
+---
+
+### Fase 10 — Plantillas y Textos 2.0 (Calidad editorial y corrección de *Mis plantillas*)
+**Objetivo**: actualizar las plantillas existentes para explotar todo el motor visual, sumar estilos modernos de texto con paridad preview ↔ export y corregir las limitaciones del panel de plantillas.
+
+- [x] **Rediseñar las 6 plantillas integradas (`client/src/lib/projectDefaults.js`, `clipTemplates.js`, `CardTemplate.jsx`)**:
+  - Actualizadas con `maxWidth`, `autoFit`, `bgPaddingX`/`bgPaddingY`, `letterSpacing`, `uppercase`, bordes/barras de acento, sombras suaves, `outAnimation`, `scrimTop`/`scrimBottom`, `progressBar`/`frameBorder` con color del tema y las nuevas fuentes.
+  - Hecho dinámico `TOP {N}` (`autoLabel: 'top-count'`) en la intro de *Top Musical* y refinada la jerarquía sin prefijos forzados en *Opening Anime*.
+  - Actualizado `CardTemplate.jsx` para renderizar fielmente todos los estilos tipográficos, degradados, bordes, barra de acento, `scrim`, `progressBar` y `frameBorder`.
+- [x] **Nuevos estilos y animaciones de texto (paridad preview ↔ export en `ClipMedia.jsx`, `textBadgeOverlay.js`, `textAnimations.js`, `ffmpegPipeline.js`)**:
+  - Añadidos `bgBorderWidth`/`bgBorderColor`, `bgAccentBar`/`bgAccentColor`, `fontWeight` (`400–900`), `gradientEnabled`/`gradientColor`, `shadowOffsetX`/`shadowOffsetY` (sombras duras estilo manga) y `autoFit` (auto-ajuste de tamaño al `maxWidth`), exportados como PNG a resolución nativa vía `textBadgeOverlay.js`.
+  - Aplicado *ease-out* cúbico a `slide-up`, `slide-left` y `scale-in` + añadidas `slide-right`, `pop`, `zoom-out` y salida `scale-out` en cliente y servidor.
+  - Añadido modo karaoke con pill/resaltado detrás de la palabra activa (`karaokeBgEnabled`/`karaokeBgColor`) y 6 *chips* de estilo rápido de 1 clic (`TEXT_STYLE_CHIPS`) en `PropertiesPanel.jsx`.
+- [x] **Pulido de `TemplatesPanel.jsx` y correcciones de *Mis plantillas***:
+  - Resaltada la plantilla activa (`meta.templateId`), añadidos filtros por categoría (*Todas*, *Música*, *Anime*, *Rankings*, *Estético*, *Mías*), vista previa grande (`height={224}`) con selector de fase `Intro · Tarjeta · Cierre` (incluyendo `outro`) y botón *«Solo clip»*.
+  - Corregido `useProjectState.js` (`activeTemplate` resuelve también plantillas personalizadas) y `customTemplates.js` (serializa `autoRank`/`autoLabel`, colores de barra/marco, y añade `renameCustomTemplate`/`updateCustomTemplateFromProject` + miniatura `<CardTemplate>` en *Mis plantillas*).
+- [x] **Ampliado el catálogo a 10 plantillas integradas**: añadidas *Versus 1 vs 1* (`autoLabel: 'round'`), *Ficha y Veredicto*, *Hook y Dato* y *Reels Minimal*.
+
+---
+
+### Fase 11 — Flujo rápido de edición de textos entre clips
+**Objetivo**: reducir al mínimo el trabajo repetitivo al montar videos de 5–10 clips con cualquier plantilla.
+
+- [x] **Autocompletar desde nombres de archivo en todas las plantillas**: `applyClipTemplate` reutiliza `parseSongFilename` para rellenar `song`, `artist` y `header` en plantillas generales, más acción *«Rellenar»* en `QuickTextsDialog.jsx`.
+- [x] **Propagación y sincronización de textos entre clips (`projectDocument.js`, `useProjectState.js`, `PropertiesPanel.jsx`)**:
+  - Añadidas acciones de reducer `text/copied-to-all`, `texts/content-synced`, `texts/batch-updated` y `meta/rank-order-updated`.
+  - Añadidos botones *«Copiar a todos los clips»* (con `copyGroupId` para marcas de agua/etiquetas), *«Sincronizar texto»* y *«Aplicar estilo a todos los clips»* ampliado (`dataKey`/`copyGroupId`/`themeRole`).
+- [x] **Edición ágil por proyecto y control de fases (`LeftSidebar.jsx`, `QuickTextsDialog.jsx`, `PropertiesPanel.jsx`)**:
+  - Añadida tarjeta *«Campos rápidos»* en la pestaña Texto + diálogo opcional `QuickTextsDialog.jsx` (*«Todos los clips…»*) con edición en tabla, selector de fase por clip, autocompletado desde archivos y selector de numeración (`#05→#01`, `#01→#05`, `5.→1.`, `1.→5.`).
+  - Añadido selector directo de fase (`Intro · Tarjeta · Cierre`) en el inspector del clip.
+- [x] **Sincronización al vuelo y alineación rápida (`LeftSidebar.jsx`, `PropertiesPanel.jsx`)**:
+  - Añadido modo *«Al ritmo (Espacio)»* (tap-to-sync) dentro de *Importar letra* para marcar inicios de verso en tiempo real desde `playbackClock`.
+  - Añadidos botones de alineación en zona segura (`Centro H`, `Superior`, `Centro V`, `Inferior`) en el inspector de texto y acción *«Espaciar»* (`handleAutoStackTexts`) en *Capas del clip*.
+
+**Estado de las Fases 9, 10 y 11 (cerradas el 2026-12-12)**
+- Verificación estática: `node --check` superado en los 26 `.js` de `server/`, parseo con `esbuild` en los 44 `.js` y 50 `.jsx` de `client/src/`, `0` imports relativos rotos, 17/17 TTF verificados en `server/assets/fonts/`, `0` discrepancias de contrato (10 plantillas, 14 temas, 18 fuentes, 10 animaciones) y `git diff --check` limpio. Sin ejecución de tests, build ni servidores.
+
+**Qué debe verificar el desarrollador tras Fases 9–11**
+1. Probar las nuevas fuentes categorizadas en `VisualFontSelect` (*Playfair Display*, *Cinzel*, *Syne*, *Bangers*, *Orbitron*, *Rubik*, *Caveat*, *JetBrains Mono*) y los nuevos temas (*Manga / Tinta*, *Atardecer*, *Violeta Synth*, *Editorial Claro*, *Cielo Pastel*, más crear/aplicar un **Tema propio**): confirmar que barra de progreso, marco 16:9, sombras/glow y karaoke adoptan el tema tanto en preview como en el MP4 exportado.
+2. Probar las 10 plantillas (incluyendo *Versus 1 vs 1*, *Ficha y Veredicto*, *Hook y Dato*, *Reels Minimal* y `TOP {N}` dinámico en *Top Musical*), cambiar de fase con `Intro · Tarjeta · Cierre` en las tarjetas, aplicar *«Solo clip»*, guardar/renombrar/actualizar una plantilla personalizada y añadir un clip nuevo para confirmar que hereda la plantilla personalizada y sus contadores.
+3. Probar los nuevos estilos de texto (chips rápidos, peso, degradado, borde fino + barra lateral, sombra dura X/Y, auto-fit, animaciones `pop`/`zoom-out`/`slide-right`/`scale-out` y karaoke pill) y exportar un clip para verificar paridad preview ↔ MP4.
+4. Probar *Campos rápidos*, *Todos los clips…* (`QuickTextsDialog`), *Rellenar desde archivos*, *Copiar a todos los clips*, *Sincronizar texto*, *Espaciar* capas y el modo *Al ritmo (Espacio)* para letras.
+
+**Estado actual de la hoja de ruta (2026-12-12)**
+- **Fases 1 a 11**: todas implementadas (verificación estática completada; pendiente la revisión y prueba manual del desarrollador).

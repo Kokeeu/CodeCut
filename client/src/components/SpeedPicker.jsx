@@ -13,7 +13,7 @@ export default function SpeedPicker({ speed, onChange }) {
             'h-7 rounded-lg border text-[10px] font-mono font-semibold transition-colors focus-ring',
             speed === s
               ? 'bg-accent/15 border-accent/35 text-signal'
-              : 'bg-glass-panel border-glass-border text-neutral-400 hover:text-neutral-200',
+              : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink',
           ].join(' ')}
         >
           {SPEED_LABELS[s] || `${s}x`}

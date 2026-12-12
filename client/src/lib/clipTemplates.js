@@ -4,6 +4,13 @@ import { resolveTemplateWithTheme } from './templateThemes.js';
 
 const STYLE_KEYS = Object.keys(DEFAULT_TEXT_STYLE);
 
+export const RANK_ORDER_OPTIONS = [
+  { value: 'descending', label: 'Cuenta regresiva (#05 → #01)' },
+  { value: 'ascending', label: 'Ascendente (#01 → #05)' },
+  { value: 'plain-descending', label: 'Numérico regresivo (5. → 1.)' },
+  { value: 'plain-ascending', label: 'Numérico ascendente (1. → 5.)' },
+];
+
 export const DEFAULT_OUTRO_TEXTS = [
   {
     id: 'tpl-outro-1',
@@ -11,17 +18,21 @@ export const DEFAULT_OUTRO_TEXTS = [
     themeRole: 'pill-accent',
     text: '¿CUÁL FUE TU FAVORITO?',
     x: 540,
-    y: 660,
-    size: 32,
-    font: 'montserrat',
+    y: 632,
+    size: 28,
+    font: 'spacegrotesk',
     color: '#060b15',
     align: 'center',
+    uppercase: true,
+    letterSpacing: 2.5,
     bgEnabled: true,
     bgColor: '#22d3ee',
-    bgPadding: 14,
-    bgRadius: 10,
+    bgPaddingX: 24,
+    bgPaddingY: 9,
+    bgRadius: 999,
     bgOpacity: 0.96,
-    animation: { type: 'scale-in', duration: 0.35 },
+    animation: { type: 'pop', duration: 0.35 },
+    outAnimation: { type: 'fade-out', duration: 0.2 },
     delaySec: 0,
   },
   {
@@ -30,15 +41,22 @@ export const DEFAULT_OUTRO_TEXTS = [
     themeRole: 'hero',
     text: 'SÍGUEME PARA MÁS',
     x: 540,
-    y: 770,
+    y: 750,
     size: 104,
     font: 'anton',
     color: '#ffffff',
     align: 'center',
+    maxWidth: 920,
+    autoFit: true,
     strokeEnabled: true,
     strokeColor: '#060b15',
-    strokeWidth: 5,
+    strokeWidth: 4,
+    shadowEnabled: true,
+    shadowColor: '#060b15',
+    shadowBlur: 16,
+    shadowOffsetY: 5,
     animation: { type: 'slide-up', duration: 0.4 },
+    outAnimation: { type: 'fade-out', duration: 0.2 },
     delaySec: 0.1,
   },
   {
@@ -47,22 +65,29 @@ export const DEFAULT_OUTRO_TEXTS = [
     themeRole: 'pill-dark',
     text: 'GUARDA Y COMENTA ABAJO',
     x: 540,
-    y: 960,
-    size: 34,
-    font: 'montserrat',
+    y: 950,
+    size: 30,
+    font: 'jetbrainsmono',
     color: '#e2e8f0',
     align: 'center',
+    uppercase: true,
+    letterSpacing: 2,
     bgEnabled: true,
     bgColor: '#060b15',
-    bgPadding: 14,
+    bgPaddingX: 22,
+    bgPaddingY: 10,
     bgRadius: 10,
-    bgOpacity: 0.82,
+    bgOpacity: 0.84,
+    bgBorderWidth: 1.5,
+    bgBorderColor: '#22d3ee',
     animation: { type: 'fade-in', duration: 0.4 },
+    outAnimation: { type: 'fade-out', duration: 0.2 },
     delaySec: 0.25,
   },
 ];
 
 export function resolveTemplatePhase(template, clipIndex = 0, includeIntro = true, options = {}) {
+  if (options.forcedPhase) return options.forcedPhase;
   const clipCount = Number.isInteger(options.clipCount) ? options.clipCount : 0;
   if (options.includeOutro && clipCount >= 2 && clipIndex === clipCount - 1) {
     return 'outro';
@@ -86,11 +111,18 @@ function pickTextStyle(text) {
 export function resolveAutoText(text, options = {}) {
   const mainIndex = Number.isInteger(options.mainIndex) ? options.mainIndex : 0;
   const mainCount = Math.max(1, Number.isInteger(options.mainCount) ? options.mainCount : 1);
-  if (text.autoRank === 'descending') {
+  const rankMode = options.rankOrder || text.autoRank;
+  if (text.autoRank) {
+    if (rankMode === 'ascending') {
+      return `#${String(mainIndex + 1).padStart(2, '0')}`;
+    }
+    if (rankMode === 'plain-descending') {
+      return `${Math.max(1, mainCount - mainIndex)}.`;
+    }
+    if (rankMode === 'plain-ascending') {
+      return `${mainIndex + 1}.`;
+    }
     return `#${String(Math.max(1, mainCount - mainIndex)).padStart(2, '0')}`;
-  }
-  if (text.autoRank === 'ascending') {
-    return `#${String(mainIndex + 1).padStart(2, '0')}`;
   }
   if (text.autoLabel === 'opening') {
     return `OPENING #${String(mainIndex + 1).padStart(2, '0')}`;
@@ -98,23 +130,37 @@ export function resolveAutoText(text, options = {}) {
   if (text.autoLabel === 'scene') {
     return `${String(mainIndex + 1).padStart(2, '0')}  •  ESCENA`;
   }
+  if (text.autoLabel === 'round') {
+    return `ROUND #${String(mainIndex + 1).padStart(2, '0')}`;
+  }
+  if (text.autoLabel === 'top-count') {
+    return `TOP ${mainCount}`;
+  }
   return text.text;
 }
 
-export function resequenceTemplateClips(clips) {
+export function resequenceTemplateClips(clips, rankOrder = null) {
   if (!Array.isArray(clips) || clips.length === 0) return clips;
   const mainCount = clips.filter((clip) => clip.templatePhase !== 'intro' && clip.templatePhase !== 'outro').length || clips.length;
   let mainIndex = 0;
   let changed = false;
 
   const next = clips.map((clip) => {
-    if (clip.templatePhase === 'intro' || clip.templatePhase === 'outro') return clip;
-    const index = mainIndex;
-    mainIndex += 1;
+    const isIntroOrOutro = clip.templatePhase === 'intro' || clip.templatePhase === 'outro';
+    const index = isIntroOrOutro ? 0 : mainIndex;
+    if (!isIntroOrOutro) mainIndex += 1;
+
     let clipChanged = false;
     const texts = (clip.texts || []).map((text) => {
+      if (isIntroOrOutro) {
+        if (text.autoLabel !== 'top-count') return text;
+        const value = resolveAutoText(text, { mainIndex: 0, mainCount });
+        if (value === text.text) return text;
+        clipChanged = true;
+        return { ...text, text: value };
+      }
       if (!text.autoRank && !text.autoLabel) return text;
-      const value = resolveAutoText(text, { mainIndex: index, mainCount });
+      const value = resolveAutoText(text, { mainIndex: index, mainCount, rankOrder });
       if (value === text.text) return text;
       clipChanged = true;
       return { ...text, text: value };
@@ -154,10 +200,13 @@ export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants
   const texts = isOutro
     ? themedOutroTexts
     : phase
-      ? template.texts.filter((text) => text.phase === phase)
-      : template.texts;
+      ? (template.texts || []).filter((text) => text.phase === phase)
+      : (template.texts || []);
   const previousFields = template.collaborativeRanking ? getCollaborativeFields(clip) : {};
-  const song = isCollaborativeSong ? parseSongFilename(options.fileName, options.filenameFormat) : {};
+  const parsedFromFile = !isOutro && options.fileName
+    ? parseSongFilename(options.fileName, options.filenameFormat || 'artist-song')
+    : {};
+  const song = { ...parsedFromFile };
   if (isCollaborativeSong && !song.artist) song.artist = options.defaultArtist || '';
 
   return {
@@ -195,7 +244,15 @@ export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants
       }
       if (!template.collaborativeRanking && text.dataKey && !text.autoRank && !text.autoLabel) {
         const previousValue = options.previousData?.[text.dataKey];
-        if (typeof previousValue === 'string' && previousValue.trim()) resolvedText = previousValue;
+        if (typeof previousValue === 'string' && previousValue.trim()) {
+          resolvedText = previousValue;
+        } else if (options.autofillFromFile !== false && !isIntro && !isOutro) {
+          if (text.dataKey === 'song' && song.song) resolvedText = song.song;
+          else if (text.dataKey === 'artist' && song.artist) resolvedText = song.artist;
+          else if (text.dataKey === 'header' && song.song) {
+            resolvedText = song.artist ? `${song.song} — ${song.artist}` : song.song;
+          }
+        }
       }
 
       return {
@@ -206,7 +263,7 @@ export function applyClipTemplate(clip, rawTemplate, clipIndex = 0, participants
         ...(text.themeRole ? { themeRole: text.themeRole } : {}),
         ...(text.dataKey ? { dataKey: text.dataKey } : {}),
         ...(text.dataLabel ? { dataLabel: text.dataLabel } : {}),
-        ...(text.autoRank ? { autoRank: text.autoRank } : {}),
+        ...(text.autoRank ? { autoRank: options.rankOrder || text.autoRank } : {}),
         ...(text.autoLabel ? { autoLabel: text.autoLabel } : {}),
         x: text.x,
         y: text.y,

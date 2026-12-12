@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { FONT_CSS } from '../../lib/fonts.js';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
-import { getAnimation, getKaraokeHighlight, getPreviewOutAnimationStyle } from '../../lib/textAnimations.js';
+import { getAnimation, getKaraokeActiveWordIndex, getKaraokeHighlight, getKaraokeTokens, getPreviewOutAnimationStyle } from '../../lib/textAnimations.js';
+import { resolveAutoFitFontSize } from '../../lib/textBadgeOverlay.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../../lib/projectDefaults.js';
 import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.js';
@@ -24,6 +25,21 @@ export default function ClipMedia({
   onPlay, onPause,
 }) {
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
+  const [, setFontsTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts) return undefined;
+    let cancelled = false;
+    const bump = () => {
+      if (!cancelled) setFontsTick((n) => n + 1);
+    };
+    document.fonts.ready?.then(bump).catch(() => {});
+    document.fonts.addEventListener?.('loadingdone', bump);
+    return () => {
+      cancelled = true;
+      document.fonts.removeEventListener?.('loadingdone', bump);
+    };
+  }, []);
 
   useEffect(() => {
     const v = videoRef?.current;
@@ -48,7 +64,9 @@ export default function ClipMedia({
   const scrimTop = Math.max(0, Math.min(0.85, Number(meta?.scrimTop) || 0));
   const scrimBottom = Math.max(0, Math.min(0.85, Number(meta?.scrimBottom) || 0));
   const showProgressBar = Boolean(meta?.progressBar);
+  const progressBarColor = meta?.progressBarColor || '#22d3ee';
   const showFrameBorder = Boolean(meta?.frameBorder) && !introActive;
+  const frameBorderCss = meta?.frameBorderColor ? hexToRgba(meta.frameBorderColor, 0.6) : 'rgba(255,255,255,0.28)';
   const clipProgress = clipSourceDur > 0 ? Math.max(0, Math.min(1, currentOffset / clipSourceDur)) : 0;
 
   const coverCropStyle = cropActive
@@ -123,7 +141,7 @@ export default function ClipMedia({
               objectFit: 'cover',
             }) : mainCropLayout ? {
               ...mainCropLayout.videoStyle,
-              ...(showFrameBorder ? { boxShadow: `0 0 0 ${Math.max(1, 3 * displayScale)}px rgba(255,255,255,0.28)` } : {}),
+              ...(showFrameBorder ? { boxShadow: `0 0 0 ${Math.max(1, 3 * displayScale)}px ${frameBorderCss}` } : {}),
             } : {
               position: 'absolute',
               width: `${OUTPUT_WIDTH * Math.max(0.1, Math.min(10, transform.scale || 1)) * displayScale}px`,
@@ -132,7 +150,7 @@ export default function ClipMedia({
               top: `${MAIN_VIDEO_Y * displayScale}px`,
               transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
               ...(showFrameBorder ? {
-                border: `${Math.max(1, 3 * displayScale)}px solid rgba(255,255,255,0.28)`,
+                border: `${Math.max(1, 3 * displayScale)}px solid ${frameBorderCss}`,
                 boxSizing: 'content-box',
                 marginTop: `-${Math.max(1, 3 * displayScale)}px`,
               } : {}),
@@ -199,7 +217,7 @@ export default function ClipMedia({
           style={{
             height: `${Math.max(2, 6 * displayScale)}px`,
             width: `${(clipProgress * 100).toFixed(2)}%`,
-            backgroundColor: 'rgba(34, 211, 238, 0.92)',
+            backgroundColor: hexToRgba(progressBarColor, 0.92),
             zIndex: 16,
           }}
         />
@@ -227,6 +245,7 @@ export default function ClipMedia({
         const resolvedBaseText = text.uppercase ? rawText.toUpperCase() : rawText;
         let displayText = resolvedBaseText;
         let karaokeHighlight = '';
+        let karaokeActiveWordIdx = -1;
         const isKaraoke = text.animation?.type === 'karaoke' && isVisible;
 
         if (text.animation?.type && isVisible) {
@@ -239,6 +258,7 @@ export default function ClipMedia({
             displayText = resolvedBaseText.slice(0, Math.floor(progress * resolvedBaseText.length));
           } else if (animation.isKaraoke) {
             karaokeHighlight = getKaraokeHighlight(resolvedBaseText, progress);
+            karaokeActiveWordIdx = getKaraokeActiveWordIndex(resolvedBaseText, progress);
           } else if (animation.getPreviewStyle) {
             animationStyle = animation.getPreviewStyle(progress, text.x, text.y, resolvedBaseText, displayScale) || {};
           }
@@ -262,8 +282,15 @@ export default function ClipMedia({
         const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || 1.2));
         const letterSpacingPx = (Number(text.letterSpacing) || 0) * displayScale;
         const maxWidthPx = Number(text.maxWidth) > 0 ? Math.max(40, Number(text.maxWidth)) * displayScale : 0;
+        const fittedSize = resolveAutoFitFontSize(text, rawText);
+        const hasBg = Boolean(text.bgEnabled);
+        const hasAccentBar = hasBg && Boolean(text.bgAccentBar);
+        const accentBarW = hasAccentBar ? Math.max(2, Math.round(6 * displayScale)) : 0;
         const padX = Number(text.bgPaddingX ?? text.bgPadding ?? 12) * displayScale;
+        const padLeft = padX + (hasAccentBar ? accentBarW + 6 * displayScale : 0);
         const padY = Number(text.bgPaddingY ?? text.bgPadding ?? 12) * displayScale;
+        const bgBorderWidth = hasBg ? Math.max(0, Math.min(8, Number(text.bgBorderWidth) || 0)) * displayScale : 0;
+        const useGradient = Boolean(text.gradientEnabled && text.gradientColor && !isKaraoke);
 
         const textStyle = {
           position: 'absolute',
@@ -271,15 +298,19 @@ export default function ClipMedia({
           top: `${(text.y || 0) * displayScale}px`,
           color: text.color || '#ffffff',
           fontFamily: FONT_CSS[text.font] || FONT_CSS.inter,
-          fontSize: `${Math.max(12, Math.min(400, text.size || 60)) * displayScale}px`,
-          fontWeight: 700,
+          fontSize: `${fittedSize * displayScale}px`,
+          fontWeight: Number(text.fontWeight) || 700,
           lineHeight: lineHeightRatio,
-          letterSpacing: letterSpacingPx ? `${letterSpacingPx}px` : undefined,
+          letterSpacing: letterSpacingPx ? `${letterSpacingPx}px` : '0px',
+          fontFeatureSettings: 'normal',
+          width: maxWidthPx ? 'max-content' : undefined,
           maxWidth: maxWidthPx ? `${maxWidthPx}px` : undefined,
+          boxSizing: maxWidthPx ? 'content-box' : undefined,
           cursor: interactive ? 'move' : 'default',
           userSelect: 'none',
           whiteSpace: maxWidthPx ? 'pre-wrap' : 'pre',
           wordBreak: maxWidthPx ? 'break-word' : undefined,
+          overflowWrap: maxWidthPx ? 'break-word' : undefined,
           textAlign: text.align || 'left',
           outline: selected ? '1.5px dashed #1688ff' : 'none',
           outlineOffset: '4px',
@@ -287,6 +318,7 @@ export default function ClipMedia({
           transformOrigin: text.align === 'center' ? 'center top' : (text.align === 'right' ? 'right top' : 'left top'),
           transform: transforms.length ? transforms.join(' ') : undefined,
           pointerEvents: interactive ? 'auto' : 'none',
+          overflow: hasAccentBar ? 'hidden' : undefined,
           ...animationProperties,
           opacity: finalOpacity,
         };
@@ -295,15 +327,72 @@ export default function ClipMedia({
           textStyle.paintOrder = 'stroke fill';
         }
         if (text.shadowEnabled) {
-          textStyle.textShadow = `0 ${Math.round(3 * displayScale)}px ${Math.max(0, Number(text.shadowBlur ?? 12)) * displayScale}px ${text.shadowColor || '#000000'}`;
-        } else if (!text.bgEnabled && !(text.strokeEnabled && text.strokeWidth > 0)) {
+          const sx = (Number(text.shadowOffsetX) || 0) * displayScale;
+          const sy = (Number.isFinite(Number(text.shadowOffsetY)) ? Number(text.shadowOffsetY) : 3) * displayScale;
+          const sb = Math.max(0, Number(text.shadowBlur ?? 12)) * displayScale;
+          textStyle.textShadow = `${sx}px ${sy}px ${sb}px ${text.shadowColor || '#000000'}`;
+        } else if (!hasBg && !(text.strokeEnabled && text.strokeWidth > 0)) {
           textStyle.textShadow = '0 2px 8px rgba(0,0,0,0.7)';
         }
-        if (text.bgEnabled) {
+        if (hasBg) {
           textStyle.backgroundColor = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
-          textStyle.padding = `${padY}px ${padX}px`;
+          textStyle.padding = `${padY}px ${padX}px ${padY}px ${padLeft}px`;
           textStyle.borderRadius = `${(text.bgRadius ?? 8) * displayScale}px`;
+          if (bgBorderWidth > 0) {
+            textStyle.border = `${Math.max(1, bgBorderWidth)}px solid ${text.bgBorderColor || '#22d3ee'}`;
+          }
         }
+        const gradientInnerStyle = useGradient
+          ? {
+              backgroundImage: `linear-gradient(135deg, ${text.color || '#ffffff'}, ${text.gradientColor})`,
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+            }
+          : undefined;
+
+        const renderKaraokeBody = () => {
+          if (text.karaokeBgEnabled) {
+            const { parts, wordIndexes } = getKaraokeTokens(displayText);
+            const activePartIdx = karaokeActiveWordIdx >= 0 ? wordIndexes[karaokeActiveWordIdx] : -1;
+            const pillBg = hexToRgba(text.karaokeBgColor || text.karaokeColor || '#22d3ee', 0.9);
+            return (
+              <span>
+                {parts.map((part, idx) => {
+                  const isWord = /\S/.test(part);
+                  if (!isWord) return <span key={idx}>{part}</span>;
+                  const isActiveWord = idx === activePartIdx;
+                  const isSpoken = activePartIdx >= 0 && idx < activePartIdx;
+                  return (
+                    <span
+                      key={idx}
+                      style={isActiveWord ? {
+                        backgroundColor: pillBg,
+                        color: text.color || '#ffffff',
+                        padding: `${Math.max(1, 3 * displayScale)}px ${Math.max(2, 6 * displayScale)}px`,
+                        borderRadius: `${Math.max(2, 6 * displayScale)}px`,
+                      } : {
+                        opacity: isSpoken ? 1 : 0.35,
+                      }}
+                    >
+                      {part}
+                    </span>
+                  );
+                })}
+              </span>
+            );
+          }
+          return (
+            <span style={{ position: 'relative', display: 'inline-block' }}>
+              <span style={{ opacity: 0.35 }}>{displayText}</span>
+              {karaokeHighlight && (
+                <span style={{ position: 'absolute', left: 0, top: 0, color: text.karaokeColor || text.color || '#ffffff' }}>
+                  {karaokeHighlight}
+                </span>
+              )}
+            </span>
+          );
+        };
 
         return (
           <div
@@ -325,16 +414,22 @@ export default function ClipMedia({
             } : undefined}
             style={textStyle}
           >
-            {isKaraoke ? (
-              <span style={{ position: 'relative', display: 'inline-block' }}>
-                <span style={{ opacity: 0.35 }}>{displayText}</span>
-                {karaokeHighlight && (
-                  <span style={{ position: 'absolute', left: 0, top: 0, color: text.karaokeColor || text.color || '#ffffff' }}>
-                    {karaokeHighlight}
-                  </span>
-                )}
-              </span>
-            ) : displayText}
+            {hasAccentBar && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: `${accentBarW}px`,
+                  backgroundColor: text.bgAccentColor || text.bgBorderColor || '#22d3ee',
+                }}
+              />
+            )}
+            {isKaraoke ? renderKaraokeBody() : (
+              gradientInnerStyle ? <span style={gradientInnerStyle}>{displayText}</span> : displayText
+            )}
           </div>
         );
       })}

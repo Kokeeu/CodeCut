@@ -16,12 +16,15 @@ function formatTime(seconds) {
 }
 
 function formatTimeInput(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00:00.000';
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00.00';
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = Math.floor(seconds % 60);
-  const ms = Math.floor((seconds % 1) * 1000);
-  return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${ms.toString().padStart(3, '0')}`;
+  const cs = Math.floor((seconds % 1) * 100);
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
+  }
+  return `${m}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
 }
 
 function parseTimeInput(str) {
@@ -47,7 +50,21 @@ function parseTimeInput(str) {
 const MIN_GAP = 0.1;
 const FRAME_DURATION = 1 / 30;
 
-const STEP_BUTTON_CLASS = 'w-7 h-7 shrink-0 rounded-lg border border-glass-border bg-glass-panel text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.06] text-[9px] transition-colors focus-ring';
+const STEP_BUTTON_CLASS = 'w-7 h-7 shrink-0 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:bg-white/[0.06] inline-flex items-center justify-center transition-colors focus-ring';
+
+function StepArrow({ direction }) {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+      <path
+        d={direction < 0 ? 'M6.5 2L3.5 5l3 3' : 'M3.5 2l3 3-3 3'}
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function TimecodeField({ label, seconds, onCommit, onStep }) {
   const [draft, setDraft] = useState(null);
@@ -64,7 +81,7 @@ function TimecodeField({ label, seconds, onCommit, onStep }) {
     <div className="flex items-center gap-1.5 min-w-0">
       <span className="control-label w-9 shrink-0">{label}</span>
       <button type="button" onClick={() => onStep(-1)} className={STEP_BUTTON_CLASS} title="Retroceder 1 fotograma" aria-label={`${label}: retroceder 1 fotograma`}>
-        ◀
+        <StepArrow direction={-1} />
       </button>
       <input
         type="text"
@@ -88,7 +105,7 @@ function TimecodeField({ label, seconds, onCommit, onStep }) {
         aria-label={`${label} del recorte`}
       />
       <button type="button" onClick={() => onStep(1)} className={STEP_BUTTON_CLASS} title="Avanzar 1 fotograma" aria-label={`${label}: avanzar 1 fotograma`}>
-        ▶
+        <StepArrow direction={1} />
       </button>
     </div>
   );
@@ -253,21 +270,23 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
           <button
             type="button"
             onClick={setInPoint}
-            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] text-white font-semibold transition-colors focus-ring"
-            title="Marcar el punto actual como inicio"
+            className="h-7 px-2 rounded-lg border border-accent/35 bg-accent/15 hover:bg-accent/25 text-[10px] text-signal font-semibold transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
+            title="Marcar el punto actual como inicio (I)"
           >
-            Marcar inicio
+            <span>Marcar inicio</span>
+            <span className="font-mono text-[10px] opacity-75">I</span>
           </button>
           <button
             type="button"
             onClick={setOutPoint}
-            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] text-white font-semibold transition-colors focus-ring"
-            title="Marcar el punto actual como fin"
+            className="h-7 px-2 rounded-lg border border-accent/35 bg-accent/15 hover:bg-accent/25 text-[10px] text-signal font-semibold transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
+            title="Marcar el punto actual como fin (O)"
           >
-            Marcar fin
+            <span>Marcar fin</span>
+            <span className="font-mono text-[10px] opacity-75">O</span>
           </button>
         </div>
-        <div className="text-[10px] text-neutral-400 font-mono text-center tabular-nums">
+        <div className="text-[10px] text-ink-muted font-mono text-center tabular-nums">
           Duración: {formatTime(Math.max(0, clip.sourceEnd - clip.sourceStart))}
         </div>
       </div>
@@ -317,7 +336,7 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between text-[10px] text-neutral-500 font-mono mt-1">
+      <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono mt-1">
         <span>0:00</span>
         <span>{formatTime(safeDuration)}</span>
       </div>

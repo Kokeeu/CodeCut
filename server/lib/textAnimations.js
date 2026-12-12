@@ -7,13 +7,19 @@ const ANIMATIONS = {
   'slide-up': {
     getFfmpegY(ty, animDur, s, scaleFactor = 1) {
       const dist = Math.round(80 * scaleFactor);
-      return `${ty}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
+      return `${ty}+${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
     },
   },
   'slide-left': {
     getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
       const dist = Math.round(120 * scaleFactor);
-      return `${baseXExpr}+${dist}*(1-min(1,max(0,(t-${s})/${animDur})))`;
+      return `${baseXExpr}+${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
+    },
+  },
+  'slide-right': {
+    getFfmpegX(baseXExpr, animDur, s, scaleFactor = 1) {
+      const dist = Math.round(120 * scaleFactor);
+      return `${baseXExpr}-${dist}*pow(1-min(1,max(0,(t-${s})/${animDur})),3)`;
     },
   },
   'typewriter': {
@@ -26,7 +32,20 @@ const ANIMATIONS = {
   },
   'scale-in': {
     getFfmpegFontSize(size, animDur, s) {
-      return `${size}*max(0.01,min(1,(t-${s})/${animDur}))`;
+      return `${size}*(0.05+0.95*(1-pow(1-min(1,max(0,(t-${s})/${animDur})),3)))`;
+    },
+  },
+  'pop': {
+    getFfmpegFontSize(size, animDur, s) {
+      return `${size}*if(lt(t-${s},${animDur}*0.55),0.05+((t-${s})/(${animDur}*0.55))*1.11,if(lt(t-${s},${animDur}*0.8),1.16-((t-${s}-${animDur}*0.55)/(${animDur}*0.25))*0.2,min(1,0.96+((t-${s}-${animDur}*0.8)/(${animDur}*0.2))*0.04)))`;
+    },
+  },
+  'zoom-out': {
+    getFfmpegFontSize(size, animDur, s) {
+      return `${size}*(1+0.38*pow(1-min(1,max(0,(t-${s})/${animDur})),3))`;
+    },
+    getFfmpegEnable(animDur, s) {
+      return `min(1,max(0,(t-${s})/(${animDur}*0.4)))`;
     },
   },
   'karaoke': {
