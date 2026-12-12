@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CardTemplate from './CardTemplate.jsx';
 import ColorField from './ColorField.jsx';
 import { TEMPLATE_CATEGORIES } from '../lib/projectDefaults.js';
+import { THEME_BADGE_STYLE_OPTIONS } from '../lib/badgeDrawers.js';
 import { DEFAULT_OUTRO_TEXTS } from '../lib/clipTemplates.js';
 import {
   DEFAULT_THEME_ID,
@@ -168,6 +169,7 @@ export default function TemplatesPanel({
   const [themeDraftAccent, setThemeDraftAccent] = useState('#22d3ee');
   const [themeDraftMode, setThemeDraftMode] = useState('dark');
   const [themeDraftFont, setThemeDraftFont] = useState('syne');
+  const [themeDraftBadgeStyle, setThemeDraftBadgeStyle] = useState('doodle');
   const [customTemplates, setCustomTemplates] = useState(() => loadCustomTemplates());
   const [customName, setCustomName] = useState('');
   const [showSaveForm, setShowSaveForm] = useState(false);
@@ -210,6 +212,7 @@ export default function TemplatesPanel({
       accent: themeDraftAccent,
       mode: themeDraftMode,
       displayFont: themeDraftFont,
+      badgeStyle: themeDraftBadgeStyle,
     });
     const next = [...customThemes, theme];
     setCustomThemes(next);
@@ -373,6 +376,30 @@ export default function TemplatesPanel({
               <option key={f.value} value={f.value}>{f.label}</option>
             ))}
           </select>
+          <div>
+            <div className="text-[10px] text-ink-muted mb-1">Estilo de badge</div>
+            <div className="grid grid-cols-4 gap-1" role="group" aria-label="Estilo de badge del tema">
+              {THEME_BADGE_STYLE_OPTIONS.map((opt) => {
+                const active = themeDraftBadgeStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setThemeDraftBadgeStyle(opt.value)}
+                    className={[
+                      'h-6 rounded-md border text-[10px] font-semibold focus-ring transition-colors truncate',
+                      active
+                        ? 'bg-accent/15 border-accent/40 text-signal'
+                        : 'bg-black/20 border-glass-border text-ink-muted hover:text-ink',
+                    ].join(' ')}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <button
             type="submit"
             className="w-full h-7 rounded-lg bg-accent/15 border border-accent/35 hover:bg-accent/25 text-[10px] font-semibold text-signal focus-ring"

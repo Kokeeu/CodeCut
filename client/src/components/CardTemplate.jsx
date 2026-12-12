@@ -2,7 +2,7 @@ import { useRef, useEffect, useState } from 'react';
 import { FONT_CSS } from '../lib/fonts.js';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.jsx';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../lib/projectDefaults.js';
-import { resolveAutoFitFontSize } from '../lib/textBadgeOverlay.js';
+import { isStyledBadgeText, renderStyledBadgePreview, resolveAutoFitFontSize } from '../lib/textBadgeOverlay.js';
 
 const EXPORT_H = 1920;
 const EXPORT_W = 1080;
@@ -48,7 +48,7 @@ export default function CardTemplate({
 }) {
   const videoRef = useRef(null);
   const bgRef = useRef(null);
-  const [, setFontsTick] = useState(0);
+  const [fontsTick, setFontsTick] = useState(0);
 
   useEffect(() => {
     if (typeof document === 'undefined' || !document.fonts) return undefined;
@@ -234,6 +234,47 @@ export default function CardTemplate({
 
       {texts && texts.length > 0 && texts.map((tx) => {
         const align = tx.align || 'left';
+        const transforms = [
+          align === 'center' ? 'translateX(-50%)' : align === 'right' ? 'translateX(-100%)' : null,
+          tx.rotation ? `rotate(${tx.rotation}deg)` : null,
+        ].filter(Boolean);
+        const styledBadge = isStyledBadgeText(tx, themeId)
+          ? renderStyledBadgePreview(tx, { themeId, scale: 1.5, fontsTick })
+          : null;
+        if (styledBadge) {
+          return (
+            <div
+              key={tx.id}
+              className="pointer-events-none"
+              style={{
+                position: 'absolute',
+                left: `${(tx.x || 0) * ds}px`,
+                top: `${(tx.y || 0) * ds}px`,
+                width: `${styledBadge.boxWidth * ds}px`,
+                height: `${styledBadge.boxHeight * ds}px`,
+                transformOrigin: align === 'center' ? 'center top' : align === 'right' ? 'right top' : 'left top',
+                transform: transforms.length ? transforms.join(' ') : undefined,
+                zIndex: 20,
+              }}
+            >
+              <img
+                src={styledBadge.dataUrl}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                style={{
+                  position: 'absolute',
+                  left: `${-styledBadge.bleedLeft * ds}px`,
+                  top: `${-styledBadge.bleedTop * ds}px`,
+                  width: `${styledBadge.logicalWidth * ds}px`,
+                  height: `${styledBadge.logicalHeight * ds}px`,
+                  maxWidth: 'none',
+                  pointerEvents: 'none',
+                }}
+              />
+            </div>
+          );
+        }
         const rawText = String(tx.text || '');
         const displayText = tx.uppercase ? rawText.toUpperCase() : rawText;
         const fittedSize = resolveAutoFitFontSize(tx, rawText);
@@ -246,10 +287,6 @@ export default function CardTemplate({
         const padY = Number(tx.bgPaddingY ?? tx.bgPadding ?? 12) * ds;
         const bgBorderWidth = hasBg ? Math.max(0, Math.min(8, Number(tx.bgBorderWidth) || 0)) * ds : 0;
         const letterSpacingPx = (Number(tx.letterSpacing) || 0) * ds;
-        const transforms = [
-          align === 'center' ? 'translateX(-50%)' : align === 'right' ? 'translateX(-100%)' : null,
-          tx.rotation ? `rotate(${tx.rotation}deg)` : null,
-        ].filter(Boolean);
         const style = {
           position: 'absolute',
           left: `${(tx.x || 0) * ds}px`,

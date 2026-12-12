@@ -510,7 +510,7 @@ const VideoPreview = forwardRef(function VideoPreview(
       }
       return next;
     });
-  }, [selectedTextId, texts, cardH, clip?.id, fontsTick]);
+  }, [selectedTextId, texts, cardH, clip?.id, fontsTick, meta?.themeId]);
 
   const startVideoDrag = (e) => {
     if (e.target.closest('[data-inline-editor]') || e.target.closest('[data-text-toolbar]') || e.target.closest('[data-text-handle]')) return;

@@ -48,6 +48,9 @@ export function buildExportClips(files, clips, ratingOverlayBlobs = [], textOver
           autoLabel: _autoLabel,
           copyGroupId: _copyGroupId,
           hidden: _hidden,
+          badgeStyle: _badgeStyle,
+          badgeSubtitle: _badgeSubtitle,
+          badgeSubtitlePosition: _badgeSubtitlePosition,
           ...rest
         } = text;
         return [{

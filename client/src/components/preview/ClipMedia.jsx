@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FONT_CSS } from '../../lib/fonts.js';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
 import { getAnimation, getKaraokeActiveWordIndex, getKaraokeHighlight, getKaraokeTokens, getPreviewOutAnimationStyle } from '../../lib/textAnimations.js';
-import { resolveAutoFitFontSize } from '../../lib/textBadgeOverlay.js';
+import { isStyledBadgeText, renderStyledBadgePreview, resolveAutoFitFontSize } from '../../lib/textBadgeOverlay.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../../lib/projectDefaults.js';
 import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.js';
@@ -25,7 +25,7 @@ export default function ClipMedia({
   onPlay, onPause,
 }) {
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
-  const [, setFontsTick] = useState(0);
+  const [fontsTick, setFontsTick] = useState(0);
 
   useEffect(() => {
     if (typeof document === 'undefined' || !document.fonts) return undefined;
@@ -279,6 +279,69 @@ export default function ClipMedia({
         const { transform: _transform, _karaokeHighlight, _visibleText, ...animationProperties } = animationStyle;
         const baseOpacity = !isVisible && selected ? 0.3 : (animationProperties.opacity ?? 1);
         const finalOpacity = baseOpacity * (outStyle.opacityMultiplier ?? 1);
+
+        const styledBadge = !isKaraoke && isStyledBadgeText(text, meta?.themeId)
+          ? renderStyledBadgePreview(text, { themeId: meta?.themeId, scale: 2, fontsTick })
+          : null;
+
+        if (styledBadge) {
+          const badgeBoxStyle = {
+            position: 'absolute',
+            left: `${(text.x || 0) * displayScale}px`,
+            top: `${(text.y || 0) * displayScale}px`,
+            width: `${styledBadge.boxWidth * displayScale}px`,
+            height: `${styledBadge.boxHeight * displayScale}px`,
+            cursor: interactive ? 'move' : 'default',
+            userSelect: 'none',
+            outline: selected ? '1.5px dashed #1688ff' : 'none',
+            outlineOffset: '4px',
+            zIndex: selected ? 30 : 20,
+            transformOrigin: text.align === 'center' ? 'center top' : (text.align === 'right' ? 'right top' : 'left top'),
+            transform: transforms.length ? transforms.join(' ') : undefined,
+            pointerEvents: interactive ? 'auto' : 'none',
+            ...animationProperties,
+            opacity: finalOpacity,
+          };
+          return (
+            <div
+              key={text.id}
+              data-text-item={interactive ? true : undefined}
+              ref={interactive ? (element) => {
+                if (element) textRefs.current[text.id] = element;
+                else delete textRefs.current[text.id];
+              } : undefined}
+              onPointerDown={interactive ? (event) => startTextDrag(event, text.id) : undefined}
+              onClick={interactive ? (event) => {
+                event.stopPropagation();
+                onSelectText?.(text.id);
+              } : undefined}
+              onDoubleClick={interactive ? (event) => {
+                event.stopPropagation();
+                onSelectText?.(text.id);
+                onEditTextInline?.(text.id);
+              } : undefined}
+              style={badgeBoxStyle}
+            >
+              <img
+                src={styledBadge.dataUrl}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                style={{
+                  position: 'absolute',
+                  left: `${-styledBadge.bleedLeft * displayScale}px`,
+                  top: `${-styledBadge.bleedTop * displayScale}px`,
+                  width: `${styledBadge.logicalWidth * displayScale}px`,
+                  height: `${styledBadge.logicalHeight * displayScale}px`,
+                  maxWidth: 'none',
+                  pointerEvents: 'none',
+                  userSelect: 'none',
+                }}
+              />
+            </div>
+          );
+        }
+
         const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || 1.2));
         const letterSpacingPx = (Number(text.letterSpacing) || 0) * displayScale;
         const maxWidthPx = Number(text.maxWidth) > 0 ? Math.max(40, Number(text.maxWidth)) * displayScale : 0;

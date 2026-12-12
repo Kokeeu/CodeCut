@@ -144,7 +144,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
     await start(async () => {
       const [ratingOverlayBlobs, textOverlaysByClip] = await Promise.all([
         Promise.all(clips.map((clip) => renderCollaborativeOverlay(meta, clip, config))),
-        renderClipTextBadgeOverlays(clips, config),
+        renderClipTextBadgeOverlays(clips, config, meta),
       ]);
       return createExportFormData({
         files,

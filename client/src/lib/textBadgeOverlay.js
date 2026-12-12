@@ -1,10 +1,25 @@
 import { getExportEncodingSummary } from './exportSettings.js';
 import { FONT_CSS } from './fonts.js';
+import {
+  computeBadgeAnchorFraction,
+  computeRotatedBounds,
+  drawLineWithSpacing,
+  drawStyledBadgeToCanvas,
+  hexToRgba,
+  measureLineWidth,
+  resolveBadgeConfig,
+  resolveEffectiveBadgeStyle,
+  wrapTextLines,
+} from './badgeDrawers.js';
+
+export { computeBadgeAnchorFraction, wrapTextLines };
 
 const BASE_EXPORT_WIDTH = 1080;
 const DEFAULT_LINE_HEIGHT = 1.2;
 const NON_OVERLAY_ANIMATIONS = new Set(['typewriter', 'karaoke']);
 const OVERLAY_ONLY_ANIMATIONS = new Set(['pop', 'zoom-out', 'slide-right']);
+const PREVIEW_CACHE_MAX = 120;
+const styledBadgePreviewCache = new Map();
 
 let sharedMeasureCtx = null;
 function getMeasureCtx() {
@@ -16,16 +31,6 @@ function getMeasureCtx() {
   return sharedMeasureCtx;
 }
 
-function hexToRgba(hex, alpha) {
-  const raw = String(hex || '#000000').trim().replace(/^#/, '');
-  const valid = /^[0-9a-fA-F]{6}$/.test(raw) ? raw : '000000';
-  const r = parseInt(valid.slice(0, 2), 16);
-  const g = parseInt(valid.slice(2, 4), 16);
-  const b = parseInt(valid.slice(4, 6), 16);
-  const a = Math.max(0, Math.min(1, Number.isFinite(Number(alpha)) ? Number(alpha) : 0.7));
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
-}
-
 function drawRoundedRect(ctx, x, y, width, height, radius) {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   ctx.beginPath();
@@ -35,18 +40,6 @@ function drawRoundedRect(ctx, x, y, width, height, radius) {
   ctx.arcTo(x, y + height, x, y, r);
   ctx.arcTo(x, y, x + width, y, r);
   ctx.closePath();
-}
-
-function measureLineWidth(ctx, line, letterSpacingPx) {
-  if (!line) return 0;
-  if (!letterSpacingPx) return ctx.measureText(line).width;
-  const chars = Array.from(line);
-  let total = 0;
-  for (let i = 0; i < chars.length; i += 1) {
-    total += ctx.measureText(chars[i]).width;
-    if (i < chars.length - 1) total += letterSpacingPx;
-  }
-  return Math.max(0, total);
 }
 
 export function resolveAutoFitFontSize(text, rawContent) {
@@ -81,56 +74,118 @@ export function resolveAutoFitFontSize(text, rawContent) {
   return fitted;
 }
 
-function drawLineWithSpacing(ctx, line, anchorX, y, align, letterSpacingPx, mode) {
-  if (!line) return;
-  if (!letterSpacingPx) {
-    ctx.textAlign = align;
-    if (mode === 'stroke') ctx.strokeText(line, anchorX, y);
-    else ctx.fillText(line, anchorX, y);
-    return;
-  }
-  const totalWidth = measureLineWidth(ctx, line, letterSpacingPx);
-  let cursorX = align === 'center'
-    ? anchorX - totalWidth / 2
-    : align === 'right'
-      ? anchorX - totalWidth
-      : anchorX;
-  ctx.textAlign = 'left';
-  for (const ch of Array.from(line)) {
-    if (mode === 'stroke') ctx.strokeText(ch, cursorX, y);
-    else ctx.fillText(ch, cursorX, y);
-    cursorX += ctx.measureText(ch).width + letterSpacingPx;
-  }
+export function isStyledBadgeText(text, themeOrId = null) {
+  if (!text) return false;
+  if (!String(text.text || '').trim()) return false;
+  return Boolean(resolveEffectiveBadgeStyle(text, themeOrId));
 }
 
-export function wrapTextLines(ctx, rawText, maxWidthPx, letterSpacingPx = 0) {
-  const paragraphs = String(rawText || '').split(/\r?\n/);
-  if (!maxWidthPx || maxWidthPx <= 0) return paragraphs;
-  const result = [];
-  for (const paragraph of paragraphs) {
-    if (!paragraph) {
-      result.push('');
-      continue;
-    }
-    const words = paragraph.split(/(\s+)/);
-    let current = '';
-    for (const token of words) {
-      if (!token) continue;
-      const candidate = current + token;
-      if (current && measureLineWidth(ctx, candidate.trimEnd(), letterSpacingPx) > maxWidthPx) {
-        result.push(current.trimEnd());
-        current = token.trimStart();
-      } else {
-        current = candidate;
-      }
-    }
-    if (current || paragraphs.length === 1) result.push(current.trimEnd());
-  }
-  return result.length > 0 ? result : [''];
+function buildStyledPreviewCacheKey(text, themeOrId, scale, fontsTick) {
+  const themeSig = themeOrId && typeof themeOrId === 'object'
+    ? `${themeOrId.id || ''}:${themeOrId.style?.badgeStyle || ''}:${themeOrId.colors?.accent || ''}:${themeOrId.colors?.surface || ''}`
+    : String(themeOrId || 'default');
+  return [
+    text.text || '',
+    text.uppercase ? 1 : 0,
+    Number(text.size) || 28,
+    text.font || '',
+    Number(text.fontWeight) || 700,
+    text.color || '',
+    text.align || 'left',
+    text.bgColor || '',
+    text.bgOpacity ?? 0.7,
+    text.bgPadding ?? 12,
+    text.bgPaddingX ?? '',
+    text.bgPaddingY ?? '',
+    text.bgBorderWidth ?? 0,
+    text.bgBorderColor || '',
+    text.bgAccentBar ? 1 : 0,
+    text.bgAccentColor || '',
+    text.letterSpacing ?? 0,
+    text.lineHeight ?? 1.2,
+    text.maxWidth ?? 0,
+    text.autoFit ? 1 : 0,
+    text.badgeStyle || '',
+    text.badgeSubtitle || '',
+    text.badgeSubtitlePosition || 'bottom',
+    text.themeRole || '',
+    text.dataKey || '',
+    themeSig,
+    Number(scale).toFixed(2),
+    fontsTick || 0,
+  ].join('\u001f');
 }
 
-export function estimateTextBoxHeight(text) {
+export function renderStyledBadgePreview(text, options = {}) {
+  const themeOrId = options.theme ?? options.themeId ?? null;
+  if (!isStyledBadgeText(text, themeOrId)) return null;
+  if (typeof document === 'undefined') return null;
+
+  const scale = Math.max(0.5, Math.min(4, Number(options.scale) || 2));
+  const fontsTick = Number(options.fontsTick) || 0;
+  const key = buildStyledPreviewCacheKey(text, themeOrId, scale, fontsTick);
+
+  const cached = styledBadgePreviewCache.get(key);
+  if (cached) {
+    styledBadgePreviewCache.delete(key);
+    styledBadgePreviewCache.set(key, cached);
+    return cached;
+  }
+
+  const rendered = drawStyledBadgeToCanvas(text, {
+    theme: options.theme,
+    themeId: options.themeId,
+    scale,
+    includeRotation: false,
+  });
+  if (!rendered) return null;
+
+  let dataUrl = '';
+  try {
+    dataUrl = rendered.canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+
+  const entry = {
+    dataUrl,
+    style: rendered.style,
+    boxWidth: rendered.boxWidth,
+    boxHeight: rendered.boxHeight,
+    bleedLeft: rendered.bleedLeft,
+    bleedRight: rendered.bleedRight,
+    bleedTop: rendered.bleedTop,
+    bleedBottom: rendered.bleedBottom,
+    offsetX: rendered.bleedLeft,
+    offsetY: rendered.bleedTop,
+    canvasWidth: rendered.canvasWidth,
+    canvasHeight: rendered.canvasHeight,
+    logicalWidth: rendered.logicalWidth,
+    logicalHeight: rendered.logicalHeight,
+    anchorX: rendered.anchorX,
+    anchorY: rendered.anchorY,
+  };
+
+  if (styledBadgePreviewCache.size >= PREVIEW_CACHE_MAX) {
+    const oldestKey = styledBadgePreviewCache.keys().next().value;
+    styledBadgePreviewCache.delete(oldestKey);
+  }
+  styledBadgePreviewCache.set(key, entry);
+  return entry;
+}
+
+export function estimateTextBoxHeight(text, themeId = null) {
   if (!text) return 0;
+  if (isStyledBadgeText(text, themeId)) {
+    const cfg = resolveBadgeConfig(text, themeId);
+    if (cfg) {
+      const bottomExtra = cfg.subtitle && cfg.subtitlePosition === 'bottom'
+        ? cfg.subHeight + cfg.subGap + (cfg.style === 'manga' ? 10 : 6)
+        : 0;
+      const shadowExtra = cfg.style === 'doodle' || cfg.style === 'manga' ? 6 : 0;
+      return Math.ceil(cfg.boxHeight + bottomExtra + shadowExtra);
+    }
+  }
   const rawContent = String(text.text || '');
   const content = text.uppercase ? rawContent.toUpperCase() : rawContent;
   const fittedSize = resolveAutoFitFontSize(text, rawContent);
@@ -179,39 +234,27 @@ export function isBadgeOverlayCandidate(text) {
   return false;
 }
 
-export function computeBadgeAnchorFraction(align) {
-  if (align === 'center') return 0.5;
-  if (align === 'right') return 1;
-  return 0;
-}
-
-function computeRotatedBounds(width, height, originX, originY, angleRad) {
-  const cos = Math.cos(angleRad);
-  const sin = Math.sin(angleRad);
-  const corners = [
-    [-originX, -originY],
-    [width - originX, -originY],
-    [width - originX, height - originY],
-    [-originX, height - originY],
-  ];
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const [cx, cy] of corners) {
-    const rx = cx * cos - cy * sin;
-    const ry = cx * sin + cy * cos;
-    if (rx < minX) minX = rx;
-    if (rx > maxX) maxX = rx;
-    if (ry < minY) minY = ry;
-    if (ry > maxY) maxY = ry;
-  }
-  return { minX, maxX, minY, maxY };
-}
-
-export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
+export async function renderTextBadgeOverlay(text, scaleFactor = 1, options = {}) {
   if (!isBadgeOverlayCandidate(text)) return null;
   if (typeof document === 'undefined') return null;
+
+  const themeOrId = options?.theme ?? options?.themeId ?? null;
+  if (isStyledBadgeText(text, themeOrId)) {
+    const rendered = drawStyledBadgeToCanvas(text, {
+      theme: options?.theme,
+      themeId: options?.themeId,
+      scale: scaleFactor,
+      includeRotation: true,
+    });
+    if (!rendered) return null;
+    const blob = await new Promise((resolve) => rendered.canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return null;
+    return {
+      blob,
+      anchorX: rendered.anchorX,
+      anchorY: rendered.anchorY,
+    };
+  }
 
   const scale = Math.max(0.5, Math.min(4, Number(scaleFactor) || 1));
   const rawContent = String(text.text || '');
@@ -412,10 +455,11 @@ export function measureKaraokeTextWidth(text) {
   return Math.round(maxW);
 }
 
-export async function renderClipTextBadgeOverlays(clips, exportConfig) {
+export async function renderClipTextBadgeOverlays(clips, exportConfig, meta = null) {
   if (!Array.isArray(clips) || clips.length === 0) return [];
   const summary = getExportEncodingSummary(exportConfig);
   const scaleFactor = (summary.width || BASE_EXPORT_WIDTH) / BASE_EXPORT_WIDTH;
+  const themeId = meta?.themeId || null;
 
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
@@ -433,7 +477,7 @@ export async function renderClipTextBadgeOverlays(clips, exportConfig) {
           const karaokeBaseWidth = measureKaraokeTextWidth(text);
           return karaokeBaseWidth ? { karaokeBaseWidth } : null;
         }
-        return renderTextBadgeOverlay(text, scaleFactor);
+        return renderTextBadgeOverlay(text, scaleFactor, { themeId });
       })
     ))
   );

@@ -19,7 +19,7 @@ El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. 
 | Lienzo, drag de textos, PIP visual | `src/components/VideoPreview.jsx`, `src/components/preview/ClipMedia.jsx` |
 | Inspector | `src/components/PropertiesPanel.jsx` |
 | Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.js` |
-| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/templateData.js`, `src/lib/customTemplates.js` |
+| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/badgeDrawers.js`, `src/lib/templateData.js`, `src/lib/customTemplates.js` |
 | Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.js`, `src/hooks/useExportJob.js` |
 | YouTube en el cliente | `src/lib/youtubeImport.js`, `src/components/YouTubeImporter.jsx` |
 | Ranking colaborativo | `src/lib/collaborativeRanking.js`, `src/lib/collaborativeProject.js`, `src/components/CollaborativeTopDialog.jsx` |
@@ -80,9 +80,9 @@ Cambio de posición base del video: `MAIN_Y` en `CardTemplate.jsx`, `MAIN_VIDEO_
 
 ## Export e importación
 
-`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking (escalados a resolución de exportación) viajan en `ratingOverlays` y los textos enriquecidos renderizados en `textBadgeOverlay.js` (badges, rotación, sombras, salto de línea, mayúsculas, espaciado, animaciones de salida o contorno animado) viajan en `textOverlays` con `overlayFileIndex`, `overlayAnchorX` y `overlayAnchorY` (mientras karaoke envía `karaokeBaseWidth` para centrar/alinear en FFmpeg). No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
+`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking (escalados a resolución de exportación) viajan en `ratingOverlays` y los textos enriquecidos renderizados en `textBadgeOverlay.js` y `badgeDrawers.js` (badges procedurales `editorial`/`doodle`/`manga`/`cyber` con subtítulo opcional, badges clásicas, rotación, sombras, salto de línea, mayúsculas, espaciado, animaciones de salida o contorno animado) viajan en `textOverlays` con `overlayFileIndex`, `overlayAnchorX` y `overlayAnchorY` (mientras karaoke envía `karaokeBaseWidth` para centrar/alinear en FFmpeg). No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
 
-El export quita `collaborativeField`, `themeRole`, `dataKey`, `dataLabel`, `autoRank`, `autoLabel`, `copyGroupId` y `hidden` de los textos, así como `themeId`, `templateId`, `rankOrder` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.16) y autoguardado sí conservan los campos de plantilla, los campos vinculados, `copyGroupId`, el tema y los colores de barra/marco.
+El export quita `collaborativeField`, `themeRole`, `dataKey`, `dataLabel`, `autoRank`, `autoLabel`, `copyGroupId`, `hidden`, `badgeStyle`, `badgeSubtitle` y `badgeSubtitlePosition` de los textos, así como `themeId`, `templateId`, `rankOrder` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.17) y autoguardado sí conservan los campos de plantilla, los campos vinculados, `badgeStyle`, `badgeSubtitle`, `badgeSubtitlePosition`, `copyGroupId`, el tema y los colores de barra/marco.
 
 YouTube en el cliente solo normaliza enlaces HTTPS de un video (`watch`, `youtu.be`, `shorts`, `embed`). Rechaza playlists, cuentas, directos y URLs con usuario, contraseña o puerto distinto de 443. La descarga ocurre en el servidor.
 

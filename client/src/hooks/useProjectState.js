@@ -41,6 +41,7 @@ const TEXT_STYLE_KEYS = [
   'x', 'y', 'size', 'font', 'fontWeight', 'color', 'align', 'animation', 'outAnimation',
   'bgEnabled', 'bgColor', 'bgPadding', 'bgPaddingX', 'bgPaddingY', 'bgRadius', 'bgOpacity',
   'bgBorderWidth', 'bgBorderColor', 'bgAccentBar', 'bgAccentColor',
+  'badgeStyle', 'badgeSubtitlePosition',
   'strokeEnabled', 'strokeColor', 'strokeWidth',
   'shadowEnabled', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY',
   'gradientEnabled', 'gradientColor',
@@ -558,7 +559,7 @@ export default function useProjectState() {
     const placed = [];
     visible.forEach((text) => {
       const y = Number(text.y) || 0;
-      const estHeight = estimateTextBoxHeight(text);
+      const estHeight = estimateTextBoxHeight(text, meta?.themeId);
       const start = Math.max(0, Number(text.startOffset) || 0);
       const end = text.endOffset == null ? clipDur : Math.min(clipDur, Math.max(start, Number(text.endOffset)));
       let minAllowedY = -Infinity;
@@ -579,7 +580,7 @@ export default function useProjectState() {
     if (Object.keys(updates).length > 0) {
       dispatchDocument({ type: 'texts/batch-updated', updatesByClip: { [activeClip.id]: updates } }, 'auto-stack-texts');
     }
-  }, [activeClip, dispatchDocument]);
+  }, [activeClip, meta?.themeId, dispatchDocument]);
 
   const handleChangeRankOrder = useCallback((rankOrder) => {
     dispatchDocument({ type: 'meta/rank-order-updated', rankOrder }, 'rank-order');

@@ -10,6 +10,7 @@ import TextContentInput from './TextContentInput.jsx';
 import ColorField from './ColorField.jsx';
 import { hasCrop, normalizeCrop } from '../lib/crop.js';
 import { FONT_CSS, FONT_OPTIONS, getGroupedFontOptions } from '../lib/fonts.js';
+import { BADGE_STYLE_OPTIONS, resolveEffectiveBadgeStyle } from '../lib/badgeDrawers.js';
 import { TEXT_STYLE_CHIPS } from '../lib/textPresets.js';
 import { getAnimationTypes, OUT_ANIMATION_TYPES } from '../lib/textAnimations.js';
 import CollaborativeRankingPanel from './CollaborativeRankingPanel.jsx';
@@ -408,8 +409,11 @@ function SelectedTextEditor({
   const currentRot = Math.round(text.rotation || 0);
   const currentSpacing = Number(text.letterSpacing || 0);
   const currentLineHeight = Number(text.lineHeight || 1.2);
+  const selectedBadgeStyle = text.badgeStyle || 'classic';
+  const effectiveBadgeStyle = resolveEffectiveBadgeStyle(text, themeId);
+  const effectiveBadgeLabel = BADGE_STYLE_OPTIONS.find((opt) => opt.value === effectiveBadgeStyle)?.label || null;
   const decorationBadges = [
-    text.bgEnabled ? 'Fondo' : null,
+    text.bgEnabled ? (effectiveBadgeLabel ? `Badge · ${effectiveBadgeLabel}` : 'Fondo') : null,
     text.strokeEnabled ? 'Borde' : null,
     text.shadowEnabled ? 'Sombra' : null,
   ].filter(Boolean);
@@ -858,6 +862,73 @@ function SelectedTextEditor({
         </label>
         {text.bgEnabled && (
           <div className="mt-2 space-y-2">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="control-label">Estilo de badge</span>
+                {selectedBadgeStyle === 'auto' && effectiveBadgeLabel && (
+                  <span className="text-[10px] font-mono text-signal">{effectiveBadgeLabel}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Estilo de badge">
+                {BADGE_STYLE_OPTIONS.map((option) => {
+                  const active = selectedBadgeStyle === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdate({ badgeStyle: option.value })}
+                      className={[
+                        'h-6 px-1.5 rounded-md border text-[10px] font-semibold transition-colors focus-ring truncate',
+                        active
+                          ? 'bg-accent/15 border-accent/40 text-signal'
+                          : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink',
+                      ].join(' ')}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {effectiveBadgeStyle && (
+              <div className="space-y-1.5 pt-1 border-t border-glass-border/60">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="badge-subtitle-input" className="control-label">Subtítulo de badge</label>
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-black/25 border border-glass-border" role="group" aria-label="Posición del subtítulo de badge">
+                    {[
+                      { value: 'bottom', label: 'Abajo' },
+                      { value: 'top', label: 'Arriba' },
+                    ].map((pos) => {
+                      const active = (text.badgeSubtitlePosition || 'bottom') === pos.value;
+                      return (
+                        <button
+                          key={pos.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onUpdate({ badgeSubtitlePosition: pos.value })}
+                          className={[
+                            'h-5 px-1.5 rounded text-[10px] font-semibold transition-colors focus-ring',
+                            active ? 'bg-accent/20 text-signal' : 'text-ink-muted hover:text-ink',
+                          ].join(' ')}
+                        >
+                          {pos.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <input
+                  id="badge-subtitle-input"
+                  type="text"
+                  value={text.badgeSubtitle || ''}
+                  maxLength={48}
+                  placeholder="Ej. 音楽発見 · NOW PLAYING"
+                  onChange={(event) => onUpdate({ badgeSubtitle: event.target.value })}
+                  className="w-full h-7 !px-2 !py-0 !text-[11px]"
+                />
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <ColorField
                 size="sm"
@@ -881,11 +952,13 @@ function SelectedTextEditor({
               <RangeSlider min="0" max="48" step="1" value={padY} onChange={(event) => onUpdate({ bgPaddingY: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Margen vertical del fondo" />
               <span className="control-value">{padY}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="control-label w-14 shrink-0">Radio</span>
-              <RangeSlider min="0" max="40" step="1" value={Math.min(40, text.bgRadius ?? 8)} onChange={(event) => onUpdate({ bgRadius: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Radio del fondo" />
-              <span className="control-value">{text.bgRadius >= 40 ? 'Pill' : (text.bgRadius ?? 8)}</span>
-            </div>
+            {!effectiveBadgeStyle && (
+              <div className="flex items-center gap-2">
+                <span className="control-label w-14 shrink-0">Radio</span>
+                <RangeSlider min="0" max="40" step="1" value={Math.min(40, text.bgRadius ?? 8)} onChange={(event) => onUpdate({ bgRadius: Number(event.target.value) })} className="flex-1 min-w-0" aria-label="Radio del fondo" />
+                <span className="control-value">{text.bgRadius >= 40 ? 'Pill' : (text.bgRadius ?? 8)}</span>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <ColorField
                 size="sm"

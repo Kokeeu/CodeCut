@@ -8,6 +8,14 @@ export const TEMPLATE_THEMES = [
     description: 'Paleta propia de cada plantilla',
     swatches: ['#1688ff', '#22d3ee', '#ff2d78'],
     isDefault: true,
+    fonts: {
+      badge: null,
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'sans',
+    },
+    style: {
+      badgeStyle: 'doodle',
+    },
   },
   {
     id: 'neon-cyber',
@@ -21,6 +29,9 @@ export const TEMPLATE_THEMES = [
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'orbitron',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -37,6 +48,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'glow',
+      badgeStyle: 'cyber',
       badgeRadius: 10,
       badgeBorderWidth: 1.5,
       kickerSpacing: 2.5,
@@ -61,6 +73,9 @@ export const TEMPLATE_THEMES = [
       body: 'montserrat',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'cinzel',
+      badgeSubtitle: 'oswald',
+      cjk: 'serif',
     },
     colors: {
       primary: '#ffffff',
@@ -77,6 +92,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'stroke',
+      badgeStyle: 'manga',
       badgeRadius: 8,
       badgeBorderWidth: 1.5,
       kickerSpacing: 3,
@@ -101,6 +117,9 @@ export const TEMPLATE_THEMES = [
       body: 'rubik',
       script: 'permanentmarker',
       mono: 'jetbrainsmono',
+      badge: 'rubik',
+      badgeSubtitle: 'poppins',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -117,6 +136,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'stroke',
+      badgeStyle: 'doodle',
       badgeRadius: 10,
       badgeBorderWidth: 0,
       kickerSpacing: 2,
@@ -141,6 +161,9 @@ export const TEMPLATE_THEMES = [
       body: 'rubik',
       script: 'permanentmarker',
       mono: 'jetbrainsmono',
+      badge: 'bangers',
+      badgeSubtitle: 'oswald',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -157,6 +180,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'hard-shadow',
+      badgeStyle: 'manga',
       badgeRadius: 2,
       badgeBorderWidth: 2,
       kickerSpacing: 2.5,
@@ -181,6 +205,9 @@ export const TEMPLATE_THEMES = [
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'syne',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'sans',
     },
     colors: {
       primary: '#fff7ed',
@@ -197,6 +224,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'glow',
+      badgeStyle: 'cyber',
       badgeRadius: 12,
       badgeBorderWidth: 1.5,
       kickerSpacing: 2,
@@ -221,6 +249,9 @@ export const TEMPLATE_THEMES = [
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'spacegrotesk',
+      badgeSubtitle: 'poppins',
+      cjk: 'sans',
     },
     colors: {
       primary: '#faf5ff',
@@ -237,6 +268,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'glow',
+      badgeStyle: 'doodle',
       badgeRadius: 10,
       badgeBorderWidth: 1.5,
       kickerSpacing: 2.5,
@@ -261,6 +293,9 @@ export const TEMPLATE_THEMES = [
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'syne',
+      badgeSubtitle: 'spacegrotesk',
+      cjk: 'sans',
     },
     colors: {
       primary: '#f8fafc',
@@ -277,6 +312,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'doodle',
       badgeRadius: 999,
       badgeBorderWidth: 1,
       kickerSpacing: 2,
@@ -301,6 +337,9 @@ export const TEMPLATE_THEMES = [
       body: 'montserrat',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'playfair',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'serif',
     },
     colors: {
       primary: '#fff7f8',
@@ -317,6 +356,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'editorial',
       badgeRadius: 6,
       badgeBorderWidth: 1,
       kickerSpacing: 3.5,
@@ -341,6 +381,9 @@ export const TEMPLATE_THEMES = [
       body: 'inter',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'playfair',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'serif',
     },
     colors: {
       primary: '#ffffff',
@@ -357,6 +400,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'editorial',
       badgeRadius: 4,
       badgeBorderWidth: 1.5,
       kickerSpacing: 3,
@@ -382,6 +426,9 @@ export const TEMPLATE_THEMES = [
       body: 'rubik',
       script: 'permanentmarker',
       mono: 'jetbrainsmono',
+      badge: 'anton',
+      badgeSubtitle: 'oswald',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -398,6 +445,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'hard-shadow',
+      badgeStyle: 'manga',
       badgeRadius: 6,
       badgeBorderWidth: 1.5,
       kickerSpacing: 2,
@@ -422,6 +470,9 @@ export const TEMPLATE_THEMES = [
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'poppins',
+      badgeSubtitle: 'rubik',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -438,6 +489,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'doodle',
       badgeRadius: 999,
       badgeBorderWidth: 1.5,
       kickerSpacing: 1.5,
@@ -463,6 +515,9 @@ export const TEMPLATE_THEMES = [
       body: 'inter',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'spacegrotesk',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'sans',
     },
     colors: {
       primary: '#f0f9ff',
@@ -479,6 +534,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'editorial',
       badgeRadius: 8,
       badgeBorderWidth: 1,
       kickerSpacing: 2.5,
@@ -503,6 +559,9 @@ export const TEMPLATE_THEMES = [
       body: 'inter',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: 'montserrat',
+      badgeSubtitle: 'jetbrainsmono',
+      cjk: 'sans',
     },
     colors: {
       primary: '#ffffff',
@@ -519,6 +578,7 @@ export const TEMPLATE_THEMES = [
     },
     style: {
       heroStyle: 'soft-shadow',
+      badgeStyle: 'editorial',
       badgeRadius: 4,
       badgeBorderWidth: 1,
       kickerSpacing: 3,
@@ -532,6 +592,60 @@ export const TEMPLATE_THEMES = [
     },
   },
 ];
+
+const VALID_THEME_BADGE_STYLES = new Set(['editorial', 'doodle', 'manga', 'cyber']);
+const BADGE_CAPABLE_DISPLAY_FONTS = new Set([
+  'spacegrotesk', 'rubik', 'syne', 'orbitron', 'playfair', 'cinzel', 'bangers', 'anton',
+]);
+const SERIF_BADGE_FONTS = new Set(['playfair', 'cinzel']);
+
+export function inferThemeBadgeStyle(theme) {
+  const explicit = theme?.style?.badgeStyle;
+  if (VALID_THEME_BADGE_STYLES.has(explicit)) return explicit;
+  if (theme?.style?.lightSurface) return 'editorial';
+  if (theme?.style?.heroStyle === 'hard-shadow') return 'manga';
+  if (theme?.style?.heroStyle === 'glow') return 'cyber';
+  return 'doodle';
+}
+
+function deriveCustomBadgeFonts(displayFont, badgeStyle) {
+  let badge = BADGE_CAPABLE_DISPLAY_FONTS.has(displayFont) ? displayFont : null;
+  if (!badge) {
+    if (badgeStyle === 'cyber') badge = 'orbitron';
+    else if (badgeStyle === 'manga') badge = 'oswald';
+    else if (badgeStyle === 'editorial') badge = 'montserrat';
+    else badge = 'rubik';
+  }
+  const badgeSubtitle = badgeStyle === 'manga'
+    ? 'oswald'
+    : badgeStyle === 'doodle'
+      ? 'poppins'
+      : 'jetbrainsmono';
+  const cjk = SERIF_BADGE_FONTS.has(badge) || SERIF_BADGE_FONTS.has(displayFont) ? 'serif' : 'sans';
+  return { badge, badgeSubtitle, cjk };
+}
+
+function normalizeCustomTheme(item) {
+  const resolvedBadgeStyle = inferThemeBadgeStyle(item);
+  const existingFonts = item.fonts || {};
+  const fallbackBadge = existingFonts.badge || existingFonts.heading || existingFonts.display || 'spacegrotesk';
+  const fallbackSubtitle = existingFonts.badgeSubtitle || existingFonts.mono || existingFonts.body || 'jetbrainsmono';
+  const fallbackCjk = existingFonts.cjk
+    || (SERIF_BADGE_FONTS.has(fallbackBadge) || SERIF_BADGE_FONTS.has(existingFonts.display) ? 'serif' : 'sans');
+  return {
+    ...item,
+    fonts: {
+      ...existingFonts,
+      badge: fallbackBadge,
+      badgeSubtitle: fallbackSubtitle,
+      cjk: fallbackCjk,
+    },
+    style: {
+      ...(item.style || {}),
+      badgeStyle: resolvedBadgeStyle,
+    },
+  };
+}
 
 function isLightHex(hex) {
   const clean = String(hex || '').replace(/^#/, '');
@@ -549,7 +663,9 @@ export function loadCustomThemes() {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item) => item && typeof item === 'object' && item.id && item.name && item.colors && item.fonts);
+    return parsed
+      .filter((item) => item && typeof item === 'object' && item.id && item.name && item.colors && item.fonts)
+      .map(normalizeCustomTheme);
   } catch {
     return [];
   }
@@ -565,13 +681,18 @@ export function saveCustomThemes(themes) {
   }
 }
 
-export function createCustomTheme({ name, accent = '#22d3ee', mode = 'dark', displayFont = 'anton' }) {
+export function createCustomTheme({ name, accent = '#22d3ee', mode = 'dark', displayFont = 'anton', badgeStyle = null }) {
   const safeAccent = /^#[0-9a-fA-F]{6}$/.test(String(accent || '')) ? accent.toLowerCase() : '#22d3ee';
   const isLight = mode === 'light';
   const surface = isLight ? '#faf7f2' : '#080e1c';
   const accentInk = isLightHex(safeAccent) ? '#080e1c' : '#ffffff';
   const muted = isLight ? '#111827' : '#e2e8f0';
   const safeName = String(name || '').trim() || 'Mi tema';
+  const safeDisplayFont = displayFont || 'anton';
+  const resolvedBadgeStyle = VALID_THEME_BADGE_STYLES.has(badgeStyle)
+    ? badgeStyle
+    : (isLight ? 'editorial' : 'cyber');
+  const badgeFonts = deriveCustomBadgeFonts(safeDisplayFont, resolvedBadgeStyle);
   const uid = `custom-theme-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
   return {
@@ -582,11 +703,14 @@ export function createCustomTheme({ name, accent = '#22d3ee', mode = 'dark', dis
     swatches: [safeAccent, isLight ? '#faf7f2' : '#ffffff', surface],
     blur: 35,
     fonts: {
-      display: displayFont || 'anton',
+      display: safeDisplayFont,
       heading: 'montserrat',
       body: 'poppins',
       script: 'caveat',
       mono: 'jetbrainsmono',
+      badge: badgeFonts.badge,
+      badgeSubtitle: badgeFonts.badgeSubtitle,
+      cjk: badgeFonts.cjk,
     },
     colors: {
       primary: '#ffffff',
@@ -603,6 +727,7 @@ export function createCustomTheme({ name, accent = '#22d3ee', mode = 'dark', dis
     },
     style: {
       heroStyle: isLight ? 'soft-shadow' : 'glow',
+      badgeStyle: resolvedBadgeStyle,
       badgeRadius: 10,
       badgeBorderWidth: 1.5,
       kickerSpacing: 2,
@@ -685,10 +810,17 @@ export function applyThemeToText(text, theme) {
   const role = inferRole(text);
   const { colors, fonts, style = {} } = theme;
   const patch = {};
+  const isClassicBadge = text.badgeStyle === 'classic';
+  const rawContent = String(text.text || '');
+  const canAutoUpgradeBadge = !isClassicBadge
+    && text.badgeStyle == null
+    && !rawContent.includes('\n')
+    && rawContent.length <= 48;
+  const badgeFont = fonts.badge || fonts.heading;
 
   switch (role) {
     case 'pill-accent':
-      patch.font = fonts.heading;
+      patch.font = isClassicBadge ? fonts.heading : badgeFont;
       patch.color = colors.accentInk;
       patch.bgEnabled = true;
       patch.bgColor = colors.accent;
@@ -696,11 +828,12 @@ export function applyThemeToText(text, theme) {
       patch.bgBorderWidth = 0;
       patch.strokeEnabled = false;
       patch.shadowEnabled = false;
+      if (canAutoUpgradeBadge) patch.badgeStyle = 'auto';
       if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
       if (style.kickerUppercase !== undefined) patch.uppercase = style.kickerUppercase;
       break;
     case 'pill-dark':
-      patch.font = fonts.mono || fonts.heading;
+      patch.font = isClassicBadge ? (fonts.mono || fonts.heading) : badgeFont;
       patch.color = colors.muted;
       patch.bgEnabled = true;
       patch.bgColor = colors.surface;
@@ -709,10 +842,11 @@ export function applyThemeToText(text, theme) {
       patch.bgBorderColor = colors.border || colors.accent;
       patch.strokeEnabled = false;
       patch.shadowEnabled = false;
+      if (canAutoUpgradeBadge) patch.badgeStyle = 'auto';
       if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
       break;
     case 'pill-surface-accent':
-      patch.font = fonts.heading;
+      patch.font = isClassicBadge ? fonts.heading : badgeFont;
       patch.color = style.lightSurface ? colors.accent : colors.accent;
       patch.bgEnabled = true;
       patch.bgColor = colors.surface;
@@ -721,6 +855,7 @@ export function applyThemeToText(text, theme) {
       patch.bgBorderColor = colors.border || colors.accent;
       patch.strokeEnabled = false;
       patch.shadowEnabled = false;
+      if (canAutoUpgradeBadge) patch.badgeStyle = 'auto';
       break;
     case 'hero':
       patch.font = fonts.display;
@@ -772,13 +907,14 @@ export function applyThemeToText(text, theme) {
       break;
     case 'kicker':
     default:
-      patch.font = fonts.mono || fonts.heading;
+      patch.font = text.bgEnabled && !isClassicBadge ? badgeFont : (fonts.mono || fonts.heading);
       patch.color = colors.muted;
       if (text.bgEnabled) {
         patch.bgColor = colors.surface;
         patch.bgRadius = style.badgeRadius ?? text.bgRadius ?? 8;
         patch.bgBorderWidth = style.badgeBorderWidth ?? 0;
         patch.bgBorderColor = colors.border || colors.accent;
+        if (canAutoUpgradeBadge) patch.badgeStyle = 'auto';
       }
       if (style.kickerSpacing !== undefined) patch.letterSpacing = style.kickerSpacing;
       break;
@@ -814,6 +950,7 @@ export function resolveTemplateWithTheme(template, themeId) {
 
 const ORIGINAL_ROLE_KEYS = [
   'font', 'color', 'bgEnabled', 'bgColor', 'bgRadius', 'bgBorderWidth', 'bgBorderColor',
+  'badgeStyle',
   'strokeEnabled', 'strokeColor', 'strokeWidth',
   'shadowEnabled', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY',
   'letterSpacing', 'uppercase', 'karaokeColor', 'karaokeBgColor',
@@ -865,7 +1002,7 @@ export function applyThemeToDocument(document, themeId, templates = []) {
             if (orig[key] !== undefined) restored[key] = orig[key];
             else if (key === 'bgEnabled' || key === 'strokeEnabled' || key === 'shadowEnabled' || key === 'uppercase') restored[key] = false;
             else if (key === 'bgBorderWidth' || key === 'letterSpacing' || key === 'shadowOffsetX') restored[key] = 0;
-            else if (key === 'karaokeColor' || key === 'karaokeBgColor') restored[key] = null;
+            else if (key === 'karaokeColor' || key === 'karaokeBgColor' || key === 'badgeStyle') restored[key] = null;
           }
           return restored;
         }),
