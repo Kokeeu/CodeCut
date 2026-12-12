@@ -64,7 +64,12 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
     if (disabled) return;
     setShowSettings(false);
 
-    const missingFiles = files.filter((f) => !f.file);
+    const usedFileIds = new Set();
+    clips.forEach((clip) => {
+      if (clip.fileId) usedFileIds.add(clip.fileId);
+      if (clip.pip?.enabled && clip.pip?.fileId) usedFileIds.add(clip.pip.fileId);
+    });
+    const missingFiles = files.filter((f) => usedFileIds.has(f.id) && !f.file);
     if (missingFiles.length > 0) {
       fail(new Error('Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
       return;

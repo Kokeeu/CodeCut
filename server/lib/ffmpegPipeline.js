@@ -132,11 +132,11 @@ function buildClipInputOptions(clips, inputPaths, pipInputIndexByClip) {
 }
 
 function escapeFilterPath(p) {
-  return String(p).replace(/\\/g, '/').replace(/:/g, '\\:');
+  return String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "'\\''");
 }
 
 function escapeFilterPathQuoted(p) {
-  return String(p).replace(/\\/g, '/');
+  return String(p).replace(/\\/g, '/').replace(/'/g, "'\\''");
 }
 
 function escapeDrawtextString(s) {
@@ -639,7 +639,8 @@ function buildFilterGraph(clips, transitions, meta, textFiles, exportConfig, pip
     let composedClipLabel = `c${i}pre`;
     if (pip && pip.enabled && Number.isInteger(pipIdx)) {
       const rect = getPipRect(pip, OUTPUT_W_DYN, OUTPUT_H_DYN);
-      const opacity = Math.max(0.05, Math.min(1, Number(pip.opacity) ?? 1));
+      const rawOpacity = Number(pip.opacity);
+      const opacity = Number.isFinite(rawOpacity) ? Math.max(0.05, Math.min(1, rawOpacity)) : 1;
       const bw = pip.border ? Math.max(1, Math.round((Number(pip.borderWidth) || 4) * (OUTPUT_W_DYN / OUTPUT_W))) : 0;
       let pipChain = `[${pipIdx}:v]setpts=PTS-STARTPTS,fps=${outputFps},scale=${rect.width}:${rect.height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${rect.width}:${rect.height},format=rgba`;
       if (opacity < 0.999) {
@@ -786,10 +787,14 @@ function runPipeline({ inputPaths, clips, transitions, meta, outputPath, onLog, 
   totalDuration = Math.max(0.05, totalDuration);
   const totalFrames = Math.max(1, Math.round(totalDuration * encoding.fps));
 
+  const filterScriptPath = path.join(TEMP_DIR, `filter-${runId}.txt`);
+  fs.writeFileSync(filterScriptPath, filterGraph, 'utf8');
+
   const runner = runFfmpeg({
     inputPaths,
     inputOptions,
     filterGraph,
+    filterScriptPath,
     outputPath,
     encoding,
     audioRate: AUDIO_RATE,
@@ -798,7 +803,10 @@ function runPipeline({ inputPaths, clips, transitions, meta, outputPath, onLog, 
     onLog,
     onProgress,
   });
-  const promise = runner.finally(() => cleanupTextFiles(textFiles));
+  const promise = runner.finally(() => {
+    cleanupTextFiles(textFiles);
+    safeUnlink(filterScriptPath);
+  });
   promise._kill = runner._kill;
   return promise;
 }

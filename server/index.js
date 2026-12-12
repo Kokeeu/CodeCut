@@ -54,7 +54,7 @@ app.use(cors({
 }));
 app.use(compression({
   filter: (req, res) => {
-    if (req.path.includes('/progress/')) return false;
+    if (req.path.endsWith('/progress') || req.path.includes('/progress/')) return false;
     return compression.filter(req, res);
   },
 }));

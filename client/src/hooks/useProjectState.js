@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useUndoableState from './useUndoableState.js';
 import {
   DEFAULT_AUDIO,
@@ -22,7 +22,7 @@ import {
   normalizeTransitions,
   reduceProjectDocument,
 } from '../lib/projectDocument.js';
-import { MAX_MEDIA_FILES, PERSISTENT_MEDIA_MAX_BYTES } from '../lib/mediaImport.js';
+import { MAX_MEDIA_FILES, PERSISTENT_MEDIA_MAX_BYTES, probeMediaUrl } from '../lib/mediaImport.js';
 import { extractWaveform } from '../lib/waveform.js';
 import { getPlaybackClock, setPlaybackClock } from '../lib/playbackClock.js';
 import {
@@ -57,24 +57,16 @@ function base64ToBlobUrl(base64) {
   }
 }
 
-function probeDuration(url) {
-  return new Promise((resolve) => {
-    if (!url) {
-      resolve(0);
-      return;
-    }
-    const v = document.createElement('video');
-    v.preload = 'metadata';
-    const done = (value) => {
-      v.removeAttribute('src');
-      v.load();
-      resolve(value);
-    };
-    v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : 0);
-    v.onerror = () => done(0);
-    v.src = url;
-  });
+function pickDefined(source, keys) {
+  const out = {};
+  if (!source || typeof source !== 'object') return out;
+  for (const key of keys) {
+    if (source[key] !== undefined) out[key] = source[key];
+  }
+  return out;
 }
+
+const DEFAULT_TEXT_STYLE_KEYS = Object.keys(DEFAULT_TEXT_STYLE);
 
 function hydrateMediaRecord(row, fallbackId) {
   if (!row || !row.blob) return null;
@@ -112,6 +104,23 @@ export default function useProjectState() {
     const target = clipId === undefined ? activeClipId : clipId;
     setPlaybackClock(target, offset);
   }, [activeClipId]);
+
+  useEffect(() => {
+    if (clips.length === 0) {
+      if (activeClipId !== null) setActiveClip(null, 0);
+      if (selectedTextId !== null) setSelectedTextId(null);
+      return;
+    }
+    const current = clips.find((clip) => clip.id === activeClipId);
+    if (!current) {
+      setActiveClip(clips[0].id, 0);
+      setSelectedTextId(null);
+      return;
+    }
+    if (selectedTextId && !(current.texts || []).some((text) => text.id === selectedTextId)) {
+      setSelectedTextId(null);
+    }
+  }, [clips, activeClipId, selectedTextId, setActiveClip]);
 
   const fileById = useMemo(() => {
     const m = {};
@@ -681,15 +690,7 @@ export default function useProjectState() {
           endOffset: t.endOffset,
           animation: t.animation || null,
           ...DEFAULT_TEXT_STYLE,
-          bgEnabled: t.bgEnabled,
-          bgColor: t.bgColor,
-          bgPadding: t.bgPadding,
-          bgRadius: t.bgRadius,
-          bgOpacity: t.bgOpacity,
-          strokeEnabled: t.strokeEnabled,
-          strokeColor: t.strokeColor,
-          strokeWidth: t.strokeWidth,
-          rotation: t.rotation,
+          ...pickDefined(t, DEFAULT_TEXT_STYLE_KEYS),
         })),
       };
     });
@@ -710,19 +711,32 @@ export default function useProjectState() {
 
     const fileIdMap = {};
     const newFiles = [];
+    const referencedNames = [];
     for (const c of data.clips || []) {
-      if (!c.fileName || fileIdMap[c.fileName]) continue;
-      const id = nextId('file');
-      fileIdMap[c.fileName] = id;
-      const stored = await getMediaFileByName(c.fileName);
+      for (const name of [c.fileName, c.pip?.fileName]) {
+        if (!name || fileIdMap[name]) continue;
+        fileIdMap[name] = nextId('file');
+        referencedNames.push(name);
+      }
+    }
+
+    for (const name of referencedNames) {
+      const id = fileIdMap[name];
+      const stored = await getMediaFileByName(name);
       const hydrated = hydrateMediaRecord(stored, id);
       if (hydrated) {
-        const duration = await probeDuration(hydrated.url);
-        newFiles.push({ ...hydrated, id, name: c.fileName, duration });
+        const probed = await probeMediaUrl(hydrated.url);
+        newFiles.push({
+          ...hydrated,
+          id,
+          name,
+          duration: probed.duration,
+          thumbnail: probed.thumbnail,
+        });
       } else {
         newFiles.push({
           id,
-          name: c.fileName,
+          name,
           file: null,
           url: null,
           duration: 0,
@@ -752,12 +766,14 @@ export default function useProjectState() {
       const stored = (await getMediaFile(f.id)) || (await getMediaFileByName(f.name));
       const hydrated = hydrateMediaRecord(stored, f.id);
       if (hydrated) {
-        const duration = f.duration || (await probeDuration(hydrated.url)) || 0;
+        const probed = await probeMediaUrl(hydrated.url);
+        const duration = f.duration || probed.duration || 0;
         newFiles.push({
           ...hydrated,
           id: f.id,
           name: f.name,
           duration,
+          thumbnail: probed.thumbnail,
           waveform: f.waveform || null,
           filmstrip: f.filmstripBase64 ? base64ToBlobUrl(f.filmstripBase64) : null,
           filmstripBase64: f.filmstripBase64 || null,

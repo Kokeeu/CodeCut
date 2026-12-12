@@ -5,6 +5,11 @@ const SNAP_POINTS = {
   full: '92vh',
 };
 
+const SNAP_RATIOS = {
+  half: 0.6,
+  full: 0.92,
+};
+
 export default function BottomSheet({ open, onClose, children, title, initialSnap = 'half' }) {
   const sheetRef = useRef(null);
   const dragRef = useRef(null);
@@ -20,7 +25,9 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
 
   const onTouchStart = (e) => {
     const t = e.touches[0];
-    dragRef.current = { startY: t.clientY, currentY: t.clientY, baseHeight: SNAP_POINTS[snap] };
+    const measuredHeight = sheetRef.current?.getBoundingClientRect().height;
+    const basePx = measuredHeight || (window.innerHeight * (SNAP_RATIOS[snap] || 0.6));
+    dragRef.current = { startY: t.clientY, currentY: t.clientY, basePx };
     setDragging(true);
   };
 
@@ -30,8 +37,7 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
     dragRef.current.currentY = t.clientY;
     const delta = dragRef.current.startY - t.clientY;
     if (sheetRef.current) {
-      const basePx = parseFloat(dragRef.current.baseHeight);
-      const newHeight = Math.max(120, Math.min(window.innerHeight * 0.95, basePx + delta));
+      const newHeight = Math.max(120, Math.min(window.innerHeight * 0.95, dragRef.current.basePx + delta));
       sheetRef.current.style.height = `${newHeight}px`;
     }
   };
@@ -39,24 +45,26 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
   const onTouchEnd = () => {
     if (!dragRef.current || !sheetRef.current) return;
     const delta = dragRef.current.startY - dragRef.current.currentY;
-    const heightPx = parseFloat(sheetRef.current.style.height);
-    const vh = window.innerHeight;
+    const heightPx = parseFloat(sheetRef.current.style.height) || sheetRef.current.getBoundingClientRect().height;
+    const vh = window.innerHeight || 1;
     setDragging(false);
-    if (delta < -100) {
+    if (delta > 100) {
       setSnap('full');
-    } else if (delta > 100) {
+    } else if (delta < -100) {
       if (snap === 'full') {
         setSnap('half');
       } else {
-        onClose();
+        sheetRef.current.style.height = '';
         dragRef.current = null;
+        onClose();
         return;
       }
     } else {
       const ratio = heightPx / vh;
       if (ratio < 0.3) {
-        onClose();
+        sheetRef.current.style.height = '';
         dragRef.current = null;
+        onClose();
         return;
       } else if (ratio > 0.75) {
         setSnap('full');

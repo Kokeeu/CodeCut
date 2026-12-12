@@ -1,5 +1,7 @@
+import { createPortal } from 'react-dom';
+
 export default function FullscreenLoader({ message = 'Cargando…' }) {
-  return (
+  const overlay = (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
       <div className="glass-floating rounded-2xl p-8 w-full max-w-sm flex flex-col items-center text-center animate-scale-in">
         <div className="relative w-14 h-14 mb-5">
@@ -12,4 +14,6 @@ export default function FullscreenLoader({ message = 'Cargando…' }) {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay;
 }

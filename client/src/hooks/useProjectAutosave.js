@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const STORAGE_KEY = 'codecut-autosave';
 const DEBOUNCE_MS = 2000;
@@ -7,6 +7,7 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
   const [hasSavedData, setHasSavedData] = useState(false);
   const [status, setStatus] = useState('idle');
   const timerRef = useRef(null);
+  const idleTimerRef = useRef(null);
   const lastSavedRef = useRef(null);
 
   useEffect(() => {
@@ -21,6 +22,9 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
     } catch {
       // ignore
     }
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -29,7 +33,7 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       try {
-        const snapshot = {
+        const payload = {
           files: (files || []).map((f) => ({
             id: f.id,
             name: f.name,
@@ -40,14 +44,17 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
           clips,
           transitions,
           meta,
-          savedAt: Date.now(),
         };
-        const serialized = JSON.stringify(snapshot);
-        if (serialized !== lastSavedRef.current) {
-          localStorage.setItem(STORAGE_KEY, serialized);
-          lastSavedRef.current = serialized;
+        const serializedPayload = JSON.stringify(payload);
+        if (serializedPayload !== lastSavedRef.current) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, savedAt: Date.now() }));
+          lastSavedRef.current = serializedPayload;
           setStatus('saved');
-          setTimeout(() => setStatus('idle'), 1500);
+          if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+          idleTimerRef.current = setTimeout(() => {
+            setStatus('idle');
+            idleTimerRef.current = null;
+          }, 1500);
         }
       } catch {
         setStatus('error');
@@ -59,7 +66,7 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
     };
   }, [files, clips, transitions, meta]);
 
-  const restore = () => {
+  const restore = useCallback(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) return null;
@@ -67,13 +74,22 @@ export default function useProjectAutosave({ files, clips, transitions, meta }) 
     } catch {
       return null;
     }
-  };
+  }, []);
 
-  const dismiss = () => {
-    localStorage.removeItem(STORAGE_KEY);
+  const dismiss = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     setHasSavedData(false);
     lastSavedRef.current = null;
-  };
+  }, []);
 
-  return { hasSavedData, status, restore, dismiss };
+  return useMemo(() => ({
+    hasSavedData,
+    status,
+    restore,
+    dismiss,
+  }), [hasSavedData, status, restore, dismiss]);
 }

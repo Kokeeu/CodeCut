@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 
 const MAX_VIDEO_FILES = 10;
+const MAX_RATING_OVERLAY_FILES = 60;
 const MAX_TEXT_OVERLAY_FILES = 60;
 const MAX_FILE_MB = Number(process.env.MAX_UPLOAD_FILE_MB) || 1024;
 const MAX_TOTAL_MB = Number(process.env.MAX_UPLOAD_TOTAL_MB) || 2048;
@@ -31,7 +32,7 @@ function acceptUpload(_request, file, callback) {
 }
 
 function getUploadLimits() {
-  const maxFiles = MAX_VIDEO_FILES * 2 + MAX_TEXT_OVERLAY_FILES;
+  const maxFiles = MAX_VIDEO_FILES + MAX_RATING_OVERLAY_FILES + MAX_TEXT_OVERLAY_FILES;
   return {
     fileSize: MAX_FILE_MB * 1024 * 1024,
     files: maxFiles,
@@ -80,6 +81,7 @@ async function validateUploadSet(videoFiles, overlayFiles = [], textOverlayFiles
 
 module.exports = {
   MAX_VIDEO_FILES,
+  MAX_RATING_OVERLAY_FILES,
   MAX_TEXT_OVERLAY_FILES,
   acceptUpload,
   getUploadLimits,

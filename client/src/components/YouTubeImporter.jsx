@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   extractMediaMetadata,
   MAX_MEDIA_FILES,
@@ -280,8 +281,8 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
         {remainingSlots <= 0 ? 'Biblioteca llena' : 'Importar desde YouTube'}
       </button>
 
-      {open && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6">
+      {open && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-6">
           <button className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={closeDialog} aria-label="Cerrar importador" />
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-2xl bg-editor-panel border border-glass-border shadow-2xl flex flex-col">
             <div className="flex items-center gap-3 px-4 sm:px-5 py-4 border-b border-glass-border">
@@ -379,7 +380,8 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

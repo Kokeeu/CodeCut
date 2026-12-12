@@ -97,7 +97,7 @@ function cleanupOldTempFiles() {
         if (isProtected(filePath, activePaths)) continue;
         const stat = fs.statSync(filePath);
         if (!stat.isFile() || now - stat.mtimeMs <= MAX_AGE_MS) continue;
-        if (activePaths.hasActiveExport && /^text-.*\.txt$/.test(file)) continue;
+        if (activePaths.hasActiveExport && /^(?:text|filter)-.*\.txt$/.test(file)) continue;
         fs.unlinkSync(filePath);
         deleted++;
       } catch (err) {

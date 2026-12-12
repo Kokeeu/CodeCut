@@ -579,6 +579,7 @@ const VideoPreview = forwardRef(function VideoPreview(
           (() => {
             const outgoingLayer = (
               <div
+                key="outgoing"
                 className="absolute inset-0 overflow-hidden"
                 style={{ zIndex: transStyles && !transStyles.incomingOnTop ? 3 : 1, ...((transStyles && transStyles.outgoing) || {}) }}
               >
@@ -610,6 +611,7 @@ const VideoPreview = forwardRef(function VideoPreview(
             );
             const incomingLayer = incoming?.clip && incoming.fileUrl ? (
               <div
+                key="incoming"
                 className="absolute inset-0 overflow-hidden pointer-events-none"
                 style={{ zIndex: transStyles && transStyles.incomingOnTop ? 3 : 1, ...((transStyles && transStyles.incoming) || {}) }}
               >
@@ -627,12 +629,11 @@ const VideoPreview = forwardRef(function VideoPreview(
                 />
               </div>
             ) : null;
-            const first = transStyles && !transStyles.incomingOnTop ? incomingLayer : outgoingLayer;
-            const second = transStyles && !transStyles.incomingOnTop ? outgoingLayer : incomingLayer;
+            // Stacking order is governed by zIndex so React never remounts <video> elements mid-transition.
             return (
               <>
-                {first}
-                {second}
+                {outgoingLayer}
+                {incomingLayer}
                 {transStyles?.veil && (
                   <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 4, ...transStyles.veil }} />
                 )}
@@ -739,13 +740,13 @@ const VideoPreview = forwardRef(function VideoPreview(
         {showSafeZone && (
           <div className="absolute inset-0 pointer-events-none z-[48]">
             <div
-              className="absolute top-0 left-0 right-0 bg-flare/12 border-b border-dashed border-flare/50 flex items-end justify-center pb-1"
+              className="absolute top-0 left-0 right-0 bg-flare/[0.12] border-b border-dashed border-flare/50 flex items-end justify-center pb-1"
               style={{ height: '6.2%' }}
             >
               <span className="text-[8px] font-mono uppercase tracking-wider text-flare/90">Barra superior</span>
             </div>
             <div
-              className="absolute right-0 bg-flare/12 border-l border-y border-dashed border-flare/50 flex flex-col items-center justify-center gap-2"
+              className="absolute right-0 bg-flare/[0.12] border-l border-y border-dashed border-flare/50 flex flex-col items-center justify-center gap-2"
               style={{ top: '48%', bottom: '18%', width: '14%' }}
             >
               <span className="w-3.5 h-3.5 rounded-full border border-flare/60" />
@@ -753,7 +754,7 @@ const VideoPreview = forwardRef(function VideoPreview(
               <span className="w-3.5 h-3.5 rounded-full border border-flare/60" />
             </div>
             <div
-              className="absolute bottom-0 left-0 right-0 bg-flare/14 border-t border-dashed border-flare/55 flex items-start justify-center pt-1.5"
+              className="absolute bottom-0 left-0 right-0 bg-flare/[0.14] border-t border-dashed border-flare/55 flex items-start justify-center pt-1.5"
               style={{ height: '18%' }}
             >
               <span className="text-[8px] font-mono uppercase tracking-wider text-flare/90">Zona descripción / TikTok</span>

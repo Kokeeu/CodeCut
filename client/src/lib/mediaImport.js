@@ -19,9 +19,12 @@ export function validateMediaFile(file) {
   return null;
 }
 
-export function extractMediaMetadata(file) {
+export function probeMediaUrl(url) {
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
+    if (!url) {
+      resolve({ duration: 0, thumbnail: null, failed: true });
+      return;
+    }
     const video = document.createElement('video');
     video.preload = 'metadata';
     video.muted = true;
@@ -29,14 +32,13 @@ export function extractMediaMetadata(file) {
     video.src = url;
 
     let done = false;
-    const finish = (duration, thumbnail) => {
+    const finish = (duration, thumbnail, failed = false) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-
       video.removeAttribute('src');
       video.load();
-      resolve({ file, url, duration, thumbnail, waveform: null, filmstrip: null });
+      resolve({ duration, thumbnail, failed });
     };
 
     const timer = setTimeout(() => finish(0, null), 6000);
@@ -69,13 +71,23 @@ export function extractMediaMetadata(file) {
         captureFrame(duration);
       }
     };
-    video.onerror = () => {
-      clearTimeout(timer);
-      URL.revokeObjectURL(url);
-      if (!done) {
-        done = true;
-        resolve(null);
-      }
-    };
+    video.onerror = () => finish(0, null, true);
   });
+}
+
+export async function extractMediaMetadata(file) {
+  const url = URL.createObjectURL(file);
+  const probed = await probeMediaUrl(url);
+  if (probed.failed) {
+    URL.revokeObjectURL(url);
+    return null;
+  }
+  return {
+    file,
+    url,
+    duration: probed.duration,
+    thumbnail: probed.thumbnail,
+    waveform: null,
+    filmstrip: null,
+  };
 }

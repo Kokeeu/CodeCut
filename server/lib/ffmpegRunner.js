@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process');
 const ffmpegPath = require('ffmpeg-static');
 const { parseFfmpegProgress } = require('./ffmpegProgress');
 
-function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, outputPath, encoding, audioRate }) {
+function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, filterScriptPath, outputPath, encoding, audioRate }) {
   const args = ['-hide_banner', '-y'];
   inputPaths.forEach((inputPath, index) => {
     const opt = inputOptions[index];
@@ -18,7 +18,9 @@ function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, outputPat
     args.push('-i', inputPath);
   });
   args.push(
-    '-filter_complex', filterGraph,
+    ...(filterScriptPath
+      ? ['-filter_complex_script', filterScriptPath]
+      : ['-filter_complex', filterGraph]),
     '-map', '[vout]',
     '-map', '[aout]',
     '-c:v', 'libx264',
@@ -47,6 +49,7 @@ function runFfmpeg({
   inputPaths,
   inputOptions = [],
   filterGraph,
+  filterScriptPath,
   outputPath,
   encoding,
   audioRate,
@@ -57,7 +60,7 @@ function runFfmpeg({
   stallTimeoutMs = 5 * 60 * 1000,
 }) {
   if (!ffmpegPath) throw new Error('FFmpeg binary is not available.');
-  const args = buildFfmpegArgs({ inputPaths, inputOptions, filterGraph, outputPath, encoding, audioRate });
+  const args = buildFfmpegArgs({ inputPaths, inputOptions, filterGraph, filterScriptPath, outputPath, encoding, audioRate });
   let child = null;
   let cancel = () => {};
 
@@ -125,8 +128,10 @@ function runFfmpeg({
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
-    const command = `${ffmpegPath} ${args.map((arg) => JSON.stringify(arg)).join(' ')}`;
-    onLog?.('start', command);
+    if (onLog) {
+      const command = `${ffmpegPath} ${args.map((arg) => JSON.stringify(arg)).join(' ')}`;
+      onLog('start', command);
+    }
     onProgress?.(0.005);
     resetStallTimer();
 

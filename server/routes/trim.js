@@ -5,6 +5,7 @@ const fs = require('fs');
 const { safeUnlinkAll, OUTPUT_W, OUTPUT_H } = require('../lib/ffmpegPipeline');
 const {
   MAX_VIDEO_FILES,
+  MAX_RATING_OVERLAY_FILES,
   MAX_TEXT_OVERLAY_FILES,
   acceptUpload,
   getUploadLimits,
@@ -36,7 +37,7 @@ const upload = multer({
 
 router.post('/', upload.fields([
   { name: 'videos', maxCount: MAX_VIDEO_FILES },
-  { name: 'ratingOverlays', maxCount: MAX_VIDEO_FILES },
+  { name: 'ratingOverlays', maxCount: MAX_RATING_OVERLAY_FILES },
   { name: 'textOverlays', maxCount: MAX_TEXT_OVERLAY_FILES },
 ]), async (req, res) => {
   const files = req.files?.videos || [];
@@ -76,13 +77,20 @@ router.get('/download/:jobId', (req, res) => {
   if (job.status !== 'ready') {
     return res.status(202).json({ status: job.status, progress: job.progress });
   }
+  if (!job.outputPath || !fs.existsSync(job.outputPath)) {
+    return res.status(410).json({ error: 'The exported video file is no longer available.' });
+  }
 
   res.download(job.outputPath, job.outputName, (err) => {
+    if (err) {
+      console.error('[trim] download error:', err.message || err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Could not transfer the exported video.' });
+      }
+      return;
+    }
     safeUnlinkAll(job.cleanupPaths || [...(job.inputPaths || []), job.outputPath]);
     deleteJob(job.id);
-    if (err && !res.headersSent) {
-      console.error('[trim] download error:', err);
-    }
   });
 });
 

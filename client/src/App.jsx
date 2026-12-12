@@ -273,13 +273,14 @@ export default function App() {
       if (e.target && e.target.closest && e.target.closest('input,select,textarea,[contenteditable]')) return;
       const selected = (activeClip?.texts || []).find((text) => text.id === selectedTextId) || null;
       const withCtrl = e.ctrlKey || e.metaKey;
-      if (withCtrl && e.key === 'z' && !e.shiftKey) {
+      const keyLower = e.key.toLowerCase();
+      if (withCtrl && keyLower === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo.undo();
-      } else if (withCtrl && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+      } else if (withCtrl && (keyLower === 'y' || (keyLower === 'z' && e.shiftKey))) {
         e.preventDefault();
         undo.redo();
-      } else if (withCtrl && (e.key === 'd' || e.key === 'D')) {
+      } else if (withCtrl && keyLower === 'd') {
         e.preventDefault();
         if (selected) handleDuplicateText(selected.id);
         else if (activeClip) handleDuplicateClip(activeClip.id);
@@ -483,11 +484,12 @@ export default function App() {
       message: 'Se eliminarán todos los clips y archivos del proyecto. ¿Quieres continuar?',
       onConfirm: () => {
         handleReset();
+        autosaveState.dismiss();
         setConfirmAction(null);
         setIsPlaying(false);
       },
     });
-  }, [handleReset]);
+  }, [handleReset, autosaveState]);
 
   return (
     <div className="h-full flex flex-col bg-editor-bg studio-shell">

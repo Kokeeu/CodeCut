@@ -183,9 +183,12 @@ function createYouTubeRouter({
     res.setHeader('X-Codecut-Filename', encodeURIComponent(job.outputName || 'youtube-video.mp4'));
     res.type(job.mimeType || 'application/octet-stream');
     res.download(job.outputPath, job.outputName, (error) => {
+      if (error) {
+        if (!res.headersSent) res.status(500).json({ error: 'Could not transfer the downloaded video.' });
+        return;
+      }
       cleanupJobFiles(job);
       deleteJob(job.id);
-      if (error && !res.headersSent) res.status(500).json({ error: 'Could not transfer the downloaded video.' });
     });
   });
 
