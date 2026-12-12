@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 export default function ResizeHandle({
   orientation,
@@ -11,11 +11,17 @@ export default function ResizeHandle({
   reverse = false,
 }) {
   const dragRef = useRef(null);
+  const rafRef = useRef(null);
+  const pendingValueRef = useRef(null);
   const vertical = orientation === 'vertical';
 
   const clamp = useCallback((nextValue) => {
     return Math.min(max, Math.max(min, nextValue));
   }, [max, min]);
+
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  }, []);
 
   const handlePointerDown = useCallback((event) => {
     if (event.button !== 0) return;
@@ -30,15 +36,28 @@ export default function ResizeHandle({
     if (!dragRef.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const position = vertical ? event.clientX : event.clientY;
     const delta = (position - dragRef.current.start) * (reverse ? -1 : 1);
-    onChange(clamp(dragRef.current.value + delta));
+    pendingValueRef.current = clamp(dragRef.current.value + delta);
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (pendingValueRef.current !== null) {
+        onChange(pendingValueRef.current);
+      }
+    });
   }, [clamp, onChange, reverse, vertical]);
 
   const handlePointerUp = useCallback((event) => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      if (pendingValueRef.current !== null) onChange(pendingValueRef.current);
+    }
+    pendingValueRef.current = null;
     dragRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-  }, []);
+  }, [onChange]);
 
   const handleKeyDown = useCallback((event) => {
     const step = event.shiftKey ? 24 : 8;
@@ -49,6 +68,7 @@ export default function ResizeHandle({
     if (!vertical && event.key === 'ArrowDown') direction = -1;
     if (!direction) return;
     event.preventDefault();
+    event.stopPropagation();
     onChange(clamp(value + direction * step));
   }, [clamp, onChange, value, vertical]);
 

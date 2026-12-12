@@ -44,5 +44,9 @@ export function readWorkspaceLayout(storage) {
 
 export function writeWorkspaceLayout(storage, layout) {
   if (!storage) return;
-  storage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(sanitizeWorkspaceLayout(layout)));
+  try {
+    storage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(sanitizeWorkspaceLayout(layout)));
+  } catch {
+    // ignore quota or restricted storage errors
+  }
 }

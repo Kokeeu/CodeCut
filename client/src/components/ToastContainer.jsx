@@ -1,4 +1,4 @@
-import useToast from '../hooks/useToast.js';
+import { useToastList } from '../hooks/useToast.js';
 
 function SuccessIcon() {
   return (
@@ -44,8 +44,8 @@ const config = {
   },
   error: {
     Icon: ErrorIcon,
-    color: 'text-red-400',
-    bg: 'bg-red-500/10 border-red-500/20',
+    color: 'text-flare-soft',
+    bg: 'bg-flare/15 border-flare/30',
   },
   info: {
     Icon: InfoIcon,
@@ -68,10 +68,15 @@ function CloseIcon() {
 }
 
 export default function ToastContainer() {
-  const { toasts, removeToast } = useToast();
+  const { toasts, removeToast } = useToastList();
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm pointer-events-none">
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="false"
+      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm pointer-events-none"
+    >
       {toasts.map((toast) => {
         const { Icon, color, bg } = config[toast.type] || config.info;
         return (
@@ -82,10 +87,11 @@ export default function ToastContainer() {
             <div className={['shrink-0 w-7 h-7 rounded-lg flex items-center justify-center border', bg, color].join(' ')}>
               <Icon />
             </div>
-            <span className="flex-1 text-[12px] text-neutral-200 leading-relaxed pt-0.5">{toast.message}</span>
+            <span className="flex-1 text-[12px] text-ink leading-relaxed pt-0.5">{toast.message}</span>
             <button
+              type="button"
               onClick={() => removeToast(toast.id)}
-              className="shrink-0 w-6 h-6 rounded-md text-neutral-500 hover:text-neutral-200 hover:bg-white/5 transition-colors inline-flex items-center justify-center"
+              className="shrink-0 w-6 h-6 rounded-md text-ink-muted hover:text-ink hover:bg-white/5 transition-colors inline-flex items-center justify-center focus-ring"
               aria-label="Descartar"
             >
               <CloseIcon />

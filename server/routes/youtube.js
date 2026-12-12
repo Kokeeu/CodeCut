@@ -2,7 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const ffmpegStatic = require('ffmpeg-static');
-const { jobQueue } = require('../lib/queue');
+const { youtubeQueue } = require('../lib/queue');
 const {
   setJob,
   getJob,
@@ -11,6 +11,7 @@ const {
   jobCancelers,
   expireJobLater,
   cleanupJobFiles,
+  subscribeToJob,
   toPublic,
 } = require('../lib/jobs');
 const youtubeDownloader = require('../lib/youtubeDownloader');
@@ -23,7 +24,7 @@ function createYouTubeRouter({
   getHealth = youtubeDownloader.getYtDlpHealth,
   validateUrls = youtubeDownloader.validateYouTubeUrls,
   normalizeHeight = youtubeDownloader.normalizeMaxHeight,
-  queue = jobQueue,
+  queue = youtubeQueue,
   ffmpegPath = ffmpegStatic,
 } = {}) {
   const router = express.Router();
@@ -143,34 +144,58 @@ function createYouTubeRouter({
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
+    let closed = false;
+    let endTimer = null;
     let lastPayload = '';
-    const sendUpdate = () => {
-      const current = getJob(req.params.id);
-      if (!current) return true;
-      const data = toPublic(current);
-      const payload = JSON.stringify(data);
-      if (payload !== lastPayload) {
-        res.write(`data: ${payload}\n\n`);
-        lastPayload = payload;
+    let unsubscribe = () => {};
+
+    const safeWrite = (chunk) => {
+      if (closed || res.writableEnded) return false;
+      try {
+        res.write(chunk);
+        return true;
+      } catch {
+        close();
+        return false;
       }
-      return ['ready', 'error', 'cancelled'].includes(current.status);
     };
 
-    const finished = sendUpdate();
-    if (finished) {
-      setTimeout(() => res.end(), 250);
-      return;
-    }
-    const interval = setInterval(() => {
-      const done = sendUpdate();
-      if (done) {
-        clearInterval(interval);
-        setTimeout(() => res.end(), 250);
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      if (endTimer) clearTimeout(endTimer);
+      unsubscribe();
+      if (!res.writableEnded) res.end();
+    };
+
+    const heartbeat = setInterval(() => {
+      safeWrite(': keep-alive\n\n');
+    }, 15000);
+    heartbeat.unref?.();
+
+    const sendUpdate = (current) => {
+      if (!current) {
+        close();
+        return;
       }
-    }, 400);
-    req.on('close', () => clearInterval(interval));
+      const payload = JSON.stringify(current);
+      if (payload !== lastPayload) {
+        lastPayload = payload;
+        if (!safeWrite(`data: ${payload}\n\n`)) return;
+      }
+      if (['ready', 'error', 'cancelled'].includes(current.status)) {
+        if (endTimer) clearTimeout(endTimer);
+        endTimer = setTimeout(close, 250);
+      }
+    };
+
+    unsubscribe = subscribeToJob(req.params.id, sendUpdate);
+    sendUpdate(toPublic(job));
+    req.on('close', close);
   });
 
   router.get('/imports/:id/file', (req, res) => {

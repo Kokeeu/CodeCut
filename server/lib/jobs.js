@@ -23,16 +23,37 @@ function isInsideTemp(candidate) {
   return relative && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
+const CLEANUP_RETRY_DELAYS_MS = [250, 1000, 2500];
+
+function removeTempPath(candidate) {
+  if (!candidate || !isInsideTemp(candidate) || !fs.existsSync(candidate)) return true;
+  try {
+    const stat = fs.statSync(candidate);
+    if (stat.isDirectory()) fs.rmSync(candidate, { recursive: true, force: true });
+    else fs.unlinkSync(candidate);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function cleanupPathsWithRetry(paths, attempt = 0) {
+  const remaining = [...new Set((paths || []).filter(Boolean))].filter((candidate) => !removeTempPath(candidate));
+  if (remaining.length === 0 || attempt >= CLEANUP_RETRY_DELAYS_MS.length) return;
+  const timer = setTimeout(() => cleanupPathsWithRetry(remaining, attempt + 1), CLEANUP_RETRY_DELAYS_MS[attempt]);
+  timer.unref?.();
+}
+
 function cleanupJobFiles(job) {
-  const paths = [...new Set([...(job?.cleanupPaths || []), job?.outputPath].filter(Boolean))];
-  paths.forEach((candidate) => {
-    try {
-      if (!isInsideTemp(candidate) || !fs.existsSync(candidate)) return;
-      const stat = fs.statSync(candidate);
-      if (stat.isDirectory()) fs.rmSync(candidate, { recursive: true, force: true });
-      else fs.unlinkSync(candidate);
-    } catch (_) {}
-  });
+  const paths = [...(job?.cleanupPaths || []), job?.outputPath].filter(Boolean);
+  cleanupPathsWithRetry(paths);
+}
+
+async function waitForPersistence(timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while ((activePersistence.size > 0 || pendingPersistence.size > 0) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
 }
 
 function jobPath(id) {
@@ -229,4 +250,5 @@ module.exports = {
   cleanupJobFiles,
   toPublic,
   subscribeToJob,
+  waitForPersistence,
 };

@@ -1,8 +1,9 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { runPipeline, collectPipInputs, safeUnlinkAll } = require('../lib/ffmpegPipeline');
+const { runPipeline, collectPipInputs, safeUnlink, safeUnlinkAll } = require('../lib/ffmpegPipeline');
+const { getDetectedGpuEncoder } = require('../lib/gpuEncoders');
 const { validateInputVideos } = require('../lib/validateInputs');
-const { jobQueue } = require('../lib/queue');
+const { exportQueue } = require('../lib/queue');
 const {
   setJob,
   getJob,
@@ -51,26 +52,79 @@ function buildPipelineInputs(clips, files, ratingOverlayFiles = [], textOverlayF
   };
 }
 
+function formatPublicExportError(error) {
+  const message = String(error?.message || error || '');
+  if (/cancelled/i.test(message)) return 'Exportación cancelada.';
+  if (/stopped responding|timed out/i.test(message)) {
+    return 'La exportación tardó demasiado sin responder. Prueba con una resolución o calidad menor.';
+  }
+  if (/cola está llena/i.test(message)) return message;
+  return 'No se pudo completar la exportación del video. Revisa los clips e inténtalo de nuevo.';
+}
+
 function enqueuePipeline(jobId, pipelineConfig) {
-  jobQueue.enqueue(jobId, async () => {
+  exportQueue.enqueue(jobId, async () => {
     const job = getJob(jobId);
     if (!job || job.status === 'cancelled') return;
     updateJob(jobId, { status: 'processing', progress: 0 });
 
-    try {
+    const runWithConfig = (exportConfigOverride) => {
       const pipelinePromise = runPipeline({
         ...pipelineConfig,
+        exportConfig: exportConfigOverride,
         onProgress: (progress) => updateJob(jobId, { progress }),
       });
       jobCancelers.set(jobId, () => pipelinePromise._kill?.());
-      await pipelinePromise;
-      updateJob(jobId, { status: 'ready', progress: 1 });
+      return pipelinePromise;
+    };
+
+    const detectedGpu = pipelineConfig.exportConfig?.hardwareAcceleration
+      ? getDetectedGpuEncoder()
+      : null;
+
+    try {
+      if (detectedGpu) {
+        try {
+          await runWithConfig({
+            ...pipelineConfig.exportConfig,
+            videoEncoder: detectedGpu.encoder,
+          });
+        } catch (gpuError) {
+          const cancelled = /cancelled/i.test(String(gpuError?.message || ''))
+            || !getJob(jobId)
+            || getJob(jobId).status === 'cancelled';
+          if (cancelled) throw gpuError;
+          console.warn(`[export] ${jobId} GPU encoder ${detectedGpu.encoder} failed, falling back to libx264: ${gpuError.message || gpuError}`);
+          safeUnlink(pipelineConfig.outputPath);
+          updateJob(jobId, { progress: 0 });
+          await runWithConfig({
+            ...pipelineConfig.exportConfig,
+            hardwareAcceleration: false,
+            videoEncoder: 'libx264',
+          });
+        }
+      } else {
+        await runWithConfig({
+          ...pipelineConfig.exportConfig,
+          videoEncoder: 'libx264',
+        });
+      }
+      // Release uploaded source inputs right away so only the final MP4 stays on disk until download.
+      if (pipelineConfig.inputCleanupPaths?.length) {
+        safeUnlinkAll(pipelineConfig.inputCleanupPaths);
+      }
+      updateJob(jobId, {
+        status: 'ready',
+        progress: 1,
+        inputPaths: [],
+        cleanupPaths: [pipelineConfig.outputPath],
+      });
       expireJobLater(jobId);
     } catch (error) {
       safeUnlinkAll(pipelineConfig.cleanupPaths || [...pipelineConfig.inputPaths, pipelineConfig.outputPath]);
       if (!getJob(jobId)) return;
-      console.error(`[export] ${jobId} failed:`, String(error.message || error).split('\n')[0]);
-      updateJob(jobId, { status: 'error', error: error.message || String(error) });
+      console.error(`[export] ${jobId} failed:\n${error.message || error}`);
+      updateJob(jobId, { status: 'error', error: formatPublicExportError(error) });
       expireJobLater(jobId);
     } finally {
       jobCancelers.delete(jobId);
@@ -78,8 +132,8 @@ function enqueuePipeline(jobId, pipelineConfig) {
   }, { priority: 10 }).catch((error) => {
     safeUnlinkAll(pipelineConfig.cleanupPaths || [...pipelineConfig.inputPaths, pipelineConfig.outputPath]);
     if (!getJob(jobId)) return;
-    console.error(`[export] ${jobId} failed:`, String(error.message || error).split('\n')[0]);
-    updateJob(jobId, { status: 'error', error: error.message || String(error) });
+    console.error(`[export] ${jobId} failed:\n${error.message || error}`);
+    updateJob(jobId, { status: 'error', error: formatPublicExportError(error) });
     expireJobLater(jobId);
   });
 }
@@ -106,12 +160,12 @@ async function startExport({ files, ratingOverlayFiles = [], textOverlayFiles = 
   const jobId = `job-${uniqueId}`;
   const outputName = `composed-${uniqueId}.mp4`;
   const outputPath = path.join(TEMP_DIR, outputName);
-  const cleanupPaths = [
+  const inputCleanupPaths = [
     ...files.map((file) => file.path),
     ...ratingOverlayFiles.map((file) => file.path),
     ...textOverlayFiles.map((file) => file.path),
-    outputPath,
   ];
+  const cleanupPaths = [...inputCleanupPaths, outputPath];
 
   setJob({
     id: jobId,
@@ -130,6 +184,7 @@ async function startExport({ files, ratingOverlayFiles = [], textOverlayFiles = 
     transitions: request.transitions,
     meta: request.meta,
     outputPath,
+    inputCleanupPaths,
     cleanupPaths,
     exportConfig: request.exportConfig,
     pipInputIndexByClip: inputs.pipInputIndexByClip,

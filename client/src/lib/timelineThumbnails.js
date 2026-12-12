@@ -27,6 +27,23 @@ function setCachedFrame(key, dataUrl) {
   }
 }
 
+export function invalidateFrameCache(fileUrl) {
+  if (!fileUrl) return;
+  const prefix = `${fileUrl}|`;
+  for (const key of frameCache.keys()) {
+    if (key.startsWith(prefix)) frameCache.delete(key);
+  }
+  for (let i = pendingQueue.length - 1; i >= 0; i -= 1) {
+    if (pendingQueue[i]?.fileUrl === fileUrl) {
+      inFlightByKey.delete(pendingQueue[i].cacheKey);
+      pendingQueue.splice(i, 1);
+    }
+  }
+  if (workerUrl === fileUrl) {
+    releaseWorkerVideo();
+  }
+}
+
 export function getCachedTimelineFrame(fileUrl, timeKey) {
   if (!fileUrl) return null;
   const key = makeCacheKey(fileUrl, timeKey);

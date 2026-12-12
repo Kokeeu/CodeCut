@@ -68,10 +68,10 @@ export default memo(function TopBar({
   files, clips, transitions, meta, totalDuration, onSave, onLoad,
   exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
   onToggleLeftPanel, onToggleRightPanel, leftPanelOpen, rightPanelOpen,
-  hasFiles, autosaveStatus,
+  onOpenShortcuts, hasFiles, autosaveStatus,
 }) {
   return (
-    <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-3 sm:px-5 gap-2 sm:gap-3 shrink-0 relative z-30">
+    <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
       {hasFiles && (
         <IconButton
           onClick={onToggleLeftPanel}
@@ -90,65 +90,70 @@ export default memo(function TopBar({
         </div>
         <div className="hidden sm:flex flex-col leading-none">
           <div className="flex items-baseline gap-1.5">
-            <span className="display-font text-[13px] font-extrabold tracking-[0.08em] text-neutral-100">CODECUT</span>
-            <span className="text-[9px] text-signal/80 font-mono tracking-[0.16em]">9:16</span>
+            <span className="display-font text-[13px] font-bold tracking-[0.08em] text-ink">CODECUT</span>
+            <span className="text-[10px] text-signal font-mono tracking-[0.14em]">9:16</span>
           </div>
-          <span className="mt-1 text-[8px] font-semibold uppercase tracking-[0.2em] text-neutral-600">Estudio vertical</span>
+          <span className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">Estudio vertical</span>
         </div>
       </div>
-
-      <div className="vdivider hidden sm:block" />
-
-      <div className="hidden sm:block">
-        <UndoRedoButtons canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
-      </div>
-
-      <div className="vdivider hidden md:block" />
 
       {hasFiles && (
-        <div className="hidden md:flex items-center gap-1.5 text-[10px] text-neutral-400">
-          <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
-            <span className="text-neutral-500 uppercase tracking-wider">Medios</span>
-            <span className="ml-1.5 font-mono text-neutral-100 font-semibold">{files.length}</span>
+        <>
+          <div className="vdivider hidden sm:block" />
+          <UndoRedoButtons canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
+          <div className="vdivider hidden md:block" />
+          <div className="hidden md:flex items-center gap-1.5 text-[10px] text-ink-muted">
+            <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
+              <span className="text-ink-muted uppercase tracking-wider">Medios</span>
+              <span className="ml-1.5 font-mono text-ink font-semibold">{files.length}</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
+              <span className="text-ink-muted uppercase tracking-wider">Clips</span>
+              <span className="ml-1.5 font-mono text-ink font-semibold">{clips.length}</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-accent/[0.08] border border-accent/20 font-mono text-signal font-semibold tabular-nums">
+              {formatTime(totalDuration)}
+            </div>
           </div>
-          <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
-            <span className="text-neutral-500 uppercase tracking-wider">Clips</span>
-            <span className="ml-1.5 font-mono text-neutral-100 font-semibold">{clips.length}</span>
-          </div>
-          <div className="px-2.5 py-1.5 rounded-lg bg-accent/[0.08] border border-accent/20 font-mono text-signal font-semibold tabular-nums">
-            {formatTime(totalDuration)}
-          </div>
-        </div>
+        </>
       )}
 
       <div className="flex-1" />
 
       {hasFiles && (
         <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
-          <span className={['w-1.5 h-1.5 rounded-full', autosaveStatus === 'error' ? 'bg-red-400' : autosaveStatus === 'saved' ? 'bg-signal shadow-[0_0_7px_rgba(34,211,238,0.65)]' : 'bg-neutral-600'].join(' ')} />
-          <span className="text-[9px] font-semibold text-neutral-500 uppercase tracking-wider">
+          <span className={['w-1.5 h-1.5 rounded-full', autosaveStatus === 'error' ? 'bg-flare' : autosaveStatus === 'saved' ? 'bg-signal shadow-[0_0_7px_rgba(34,211,238,0.65)]' : 'bg-ink-subtle'].join(' ')} />
+          <span className="text-[10px] font-semibold text-ink-muted uppercase tracking-wider">
             {autosaveStatus === 'error' ? 'Error al guardar' : autosaveStatus === 'saved' ? 'Guardado' : 'Autoguardado'}
           </span>
         </div>
       )}
 
-      <div className="hidden sm:block">
-        <ProjectIO onSave={onSave} onLoad={onLoad} compact />
-      </div>
+      {onOpenShortcuts && (
+        <IconButton
+          onClick={onOpenShortcuts}
+          title="Atajos de teclado (?)"
+          className="w-8 h-8 font-mono text-xs font-semibold"
+        >
+          ?
+        </IconButton>
+      )}
 
-      <div className="vdivider hidden sm:block" />
-
-      <ExportButton files={files} clips={clips} transitions={transitions} meta={meta} exportConfig={exportConfig} onExportConfigChange={onExportConfigChange} compact />
+      <ProjectIO onSave={onSave} onLoad={onLoad} />
 
       {hasFiles && (
-        <IconButton
-          onClick={onToggleRightPanel}
-          title={rightPanelOpen ? 'Cerrar inspector' : 'Abrir inspector'}
-          pressed={rightPanelOpen}
-          className="w-9 h-9"
-        >
-          <PanelRightIcon />
-        </IconButton>
+        <>
+          <div className="vdivider hidden sm:block" />
+          <ExportButton files={files} clips={clips} transitions={transitions} meta={meta} exportConfig={exportConfig} onExportConfigChange={onExportConfigChange} />
+          <IconButton
+            onClick={onToggleRightPanel}
+            title={rightPanelOpen ? 'Cerrar inspector' : 'Abrir inspector'}
+            pressed={rightPanelOpen}
+            className="w-9 h-9"
+          >
+            <PanelRightIcon />
+          </IconButton>
+        </>
       )}
     </header>
   );

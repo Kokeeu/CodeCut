@@ -57,6 +57,9 @@ export function buildExportClips(files, clips, ratingOverlayBlobs = [], textOver
             overlayAnchorX: badgeOverlay.anchorX,
             overlayAnchorY: badgeOverlay.anchorY,
           } : {}),
+          ...(badgeOverlay?.karaokeBaseWidth ? {
+            karaokeBaseWidth: badgeOverlay.karaokeBaseWidth,
+          } : {}),
         }];
       }),
     };

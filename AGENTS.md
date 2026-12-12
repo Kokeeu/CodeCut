@@ -35,7 +35,7 @@ Estas parejas deben permanecer alineadas. Un valor nuevo en un solo lado rompe p
 | Velocidades y cadena `atempo` | `client/src/lib/speed.js` | `server/lib/speed.js` |
 | Expresiones FFmpeg de animación | `client/src/lib/textAnimations.js` | `server/lib/textAnimations.js` |
 | Tipos `xfade` | `client/src/lib/transitions.js` | `server/lib/ffmpegPipeline.js` |
-| Resolución, fps, CRF, techos de bitrate | `client/src/lib/exportSettings.js` | `server/lib/exportConfig.js` |
+| Resolución, fps, CRF, techos de bitrate, GPU | `client/src/lib/exportSettings.js` | `server/lib/exportConfig.js`, `server/lib/gpuEncoders.js` |
 | Brillo y saturación del fondo | `BG_BRIGHTNESS`, `BG_SATURATION` en `projectDefaults.js` | Las mismas constantes en `ffmpegPipeline.js` |
 | Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `client/src/lib/fonts.js`, import en `index.css` | TTF en `server/assets/fonts/` y `FONT_REGISTRY` |
 | Cupo de medios | 10 archivos, 1 GB c/u (`mediaImport.js`) | `uploadPolicy.js` (`MAX_UPLOAD_*`) |
@@ -92,13 +92,13 @@ server/
 
 La especificación visual está en `DESIGN.md`. El shell separa regiones (`EditorShell`, `ToolRail`, `CanvasWorkspace`, `TimelineDock`, `PropertiesPanel`, `ResizeHandle`) de la edición. El inspector muestra texto si hay un texto seleccionado y clip en caso contrario.
 
-Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` (Clip 1 a pantalla completa opcional desde el panel de plantillas), estilos de texto completos (`bgEnabled`, `strokeEnabled`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`), transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa) y temas intercambiables (`templateThemes.js`, aplicables al elegir plantilla o sobre los clips actuales sin borrar textos).
+Plantillas actuales en `TEMPLATES`: Opening Anime, Top Musical, Top Colaborativo, Descubre música, Cinema Estético y Letra y Estribillo. Todas soportan secuencia `intro`/`main` + cierre `outro`/CTA opcional desde el panel de plantillas, estilos de texto completos (`bgEnabled`, `bgPaddingX`/`bgPaddingY`, `strokeEnabled`, `shadowEnabled`, `uppercase`, `letterSpacing`, `lineHeight`, `maxWidth`, `karaokeColor`, `outAnimation`, tipografías mixtas), animaciones escalonadas (`delaySec` + `animation`), transición sugerida (`defaultTransition`, aplicada solo donde no haya transición previa), temas intercambiables (`templateThemes.js`, incluyendo restauración al tema Original) y plantillas personalizadas guardables/importables (`customTemplates.js`, `localStorage` `codecut-custom-templates-v1`).
 
 `meta.templateId` recuerda la plantilla activa. Al elegir una plantilla general se aplica directamente sobre los clips para editarla en el lienzo y el inspector (sin abrir un diálogo de tabla). Los clips añadidos heredan su estructura, tema y layout; los textos principales llevan `dataKey`/`dataLabel` y los contadores automáticos `autoRank`/`autoLabel`, que se recalculan al añadir, borrar, duplicar, reordenar o dividir. Editar el contenido de un texto automático lo convierte en manual. `lib/templateData.js` conserva los datos reconocibles (canción, artista, título…) al cambiar de plantilla y descarta los marcadores de posición.
 
 Top Colaborativo tiene un editor «Datos del Top»: título y participantes compartidos, formato de archivos, artista predeterminado, tabla por canción y pegado TSV. `collaborativeProject.js` concentra autocompletado, campos vinculados y puestos dinámicos. Los textos guardan `collaborativeField` (`heading`, `position`, `song`, `artist`); el export elimina esa clave y las preferencias editoriales, enviando textos ya resueltos. Los proyectos anteriores se vinculan por las posiciones reconocibles de la plantilla, conservando contenido y puestos manuales.
 
-Capas de cada clip (compuestas antes del `xfade` para que las transiciones afecten también a textos y overlays): recorte `crop` opcional de bordes negros, fondo con blur (`gblur` + brillo/saturación), video principal con `transform`, PIP, overlay PNG del ranking colaborativo (si aplica), badges de texto con fondo (`bgEnabled`) renderizados como overlays PNG con bordes redondeados (`textOverlays`) y textos `drawtext` vía `textfile=` con `enable=`.
+Capas de cada clip (compuestas antes del `xfade` para que las transiciones afecten también a textos y overlays): recorte `crop` opcional de bordes negros, fondo con blur (`gblur` + brillo/saturación), video principal con `transform` y `frameBorder` opcional, PIP (con velocidad sincronizada, `borderRadius` por máscara alfa `alphamerge` y opacidad aplicada sobre borde+video), degradados de legibilidad (`scrimTop`/`scrimBottom`), barra de progreso del clip (`progressBar`), overlay PNG del ranking colaborativo a resolución nativa (si aplica), textos enriquecidos (badges, rotación, sombras, mayúsculas, espaciado, salto de línea, animaciones de salida o `scale-in`/`bounce` con contorno) renderizados como overlays PNG (`textOverlays`) y textos progresivos `drawtext` (`typewriter`/`karaoke` con `karaokeBaseWidth` y `karaokeColor`) vía `textfile=` con `enable=`. El audio soporta refuerzo hasta `200%` (`volume` `0..2`). La exportación ofrece aceleración por hardware opt-in (`hardwareAcceleration`) con detección en `/api/health` y fallback automático a `libx264`.
 
 ## API
 
@@ -146,7 +146,6 @@ Tampoco abre un navegador ni lanza automatización para comprobar el cambio. Eso
 ## Problemas conocidos
 
 - El blur del preview (CSS) no es idéntico al `gblur` del export. Brillo y saturación sí usan los mismos coeficientes.
-- El PIP exportado tiene esquinas rectas. El preview puede mostrar `borderRadius`.
 - El karaoke es por palabra, sin tiempos por sílaba.
 - Los archivos de más de 200 MB no se guardan en IndexedDB ni generan waveform.
 

@@ -1,4 +1,5 @@
 import { getTemplateTheme } from './templateThemes.js';
+import { getExportEncodingSummary } from './exportSettings.js';
 
 const EXPORT_W = 1080;
 const EXPORT_H = 1920;
@@ -56,13 +57,14 @@ export function getCollaborativeLayout(count) {
   const left = 54;
   const width = 972;
   const cardWidth = (width - gap * (columns - 1)) / columns;
-  const cardHeight = compact ? 184 : safeCount === 4 ? 318 : 342;
-  const top = compact ? 1250 : 1270;
-  const rowGap = compact ? 18 : 0;
-  const totalY = top + rows * cardHeight + (rows - 1) * rowGap + 28;
-  const avatarSize = compact ? 82 : safeCount === 4 ? 112 : safeCount === 3 ? 132 : 152;
-  const nameSize = compact ? 27 : safeCount === 4 ? 30 : 34;
-  const scoreSize = compact ? 48 : safeCount === 4 ? 62 : 78;
+  const cardHeight = compact ? 168 : safeCount === 4 ? 290 : 308;
+  const top = compact ? 1172 : 1180;
+  const rowGap = compact ? 14 : 0;
+  const totalHeight = compact ? 92 : 98;
+  const totalY = top + rows * cardHeight + (rows - 1) * rowGap + 20;
+  const avatarSize = compact ? 76 : safeCount === 4 ? 104 : safeCount === 3 ? 122 : 138;
+  const nameSize = compact ? 25 : safeCount === 4 ? 28 : 32;
+  const scoreSize = compact ? 44 : safeCount === 4 ? 58 : 72;
   return {
     columns,
     gap,
@@ -72,6 +74,7 @@ export function getCollaborativeLayout(count) {
     cardHeight,
     top,
     rowGap,
+    totalHeight,
     totalY,
     avatarSize,
     nameSize,
@@ -145,18 +148,30 @@ export async function resizeParticipantImage(file, size = 320) {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-export async function renderCollaborativeOverlay(meta, clip) {
+export async function renderCollaborativeOverlay(meta, clip, exportConfig) {
   const ranking = meta?.collaborativeRanking;
   const rating = clip?.collaborativeRating;
   if (!ranking?.enabled || !rating?.enabled) return null;
   const participants = (ranking.participants || []).slice(0, MAX_COLLABORATIVE_PARTICIPANTS);
   if (participants.length === 0) return null;
 
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with fallback fonts if readiness rejects.
+    }
+  }
+
+  const summary = getExportEncodingSummary(exportConfig);
+  const scale = Math.max(0.5, Math.min(4, (summary.width || EXPORT_W) / EXPORT_W));
   const images = await Promise.all(participants.map((participant) => loadImage(participant.image)));
   const canvas = document.createElement('canvas');
-  canvas.width = EXPORT_W;
-  canvas.height = EXPORT_H;
+  canvas.width = Math.round(EXPORT_W * scale);
+  canvas.height = Math.round(EXPORT_H * scale);
   const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.scale(scale, scale);
   const layout = getCollaborativeLayout(participants.length);
   const themeColors = getCollaborativeThemeColors(meta?.themeId);
 
@@ -225,23 +240,24 @@ export async function renderCollaborativeOverlay(meta, clip) {
   const totalText = `TOTAL ${formatCollaborativeTotal(participants, rating.scores, rating.total)}`;
   const totalWidth = Math.max(390, Math.min(610, 210 + totalText.length * 25));
   const totalX = (EXPORT_W - totalWidth) / 2;
-  const totalHeight = 104;
-  const totalY = Math.min(layout.totalY, EXPORT_H - totalHeight - 55);
+  const totalHeight = layout.totalHeight || 98;
+  const totalY = Math.min(layout.totalY, EXPORT_H - totalHeight - 160);
+  const totalRadius = totalHeight / 2;
   ctx.save();
   ctx.shadowColor = themeColors.totalGlow;
   ctx.shadowBlur = 28;
   ctx.fillStyle = themeColors.totalBg;
-  roundedRect(ctx, totalX, totalY, totalWidth, totalHeight, 52);
+  roundedRect(ctx, totalX, totalY, totalWidth, totalHeight, totalRadius);
   ctx.fill();
   ctx.shadowColor = 'transparent';
   ctx.strokeStyle = themeColors.totalBorder;
   ctx.lineWidth = 5;
-  roundedRect(ctx, totalX + 2.5, totalY + 2.5, totalWidth - 5, totalHeight - 5, 49);
+  roundedRect(ctx, totalX + 2.5, totalY + 2.5, totalWidth - 5, totalHeight - 5, totalRadius - 2.5);
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '800 49px Inter, Arial, sans-serif';
+  ctx.font = '800 46px Inter, Arial, sans-serif';
   ctx.fillText(totalText, EXPORT_W / 2, totalY + totalHeight / 2 + 2);
   ctx.restore();
 

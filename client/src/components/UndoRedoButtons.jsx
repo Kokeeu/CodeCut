@@ -20,18 +20,22 @@ const UndoRedoButtons = memo(function UndoRedoButtons({ canUndo, canRedo, onUndo
   return (
     <div className="flex items-center gap-0.5">
       <button
+        type="button"
         onClick={onUndo}
         disabled={!canUndo}
         title="Deshacer (Ctrl+Z)"
-        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-neutral-400"
+        aria-label="Deshacer"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-muted"
       >
         <UndoIcon />
       </button>
       <button
+        type="button"
         onClick={onRedo}
         disabled={!canRedo}
-        title="Rehacer (Ctrl+Y)"
-        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-neutral-400"
+        title="Rehacer (Ctrl+Y / Ctrl+Shift+Z)"
+        aria-label="Rehacer"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-muted"
       >
         <RedoIcon />
       </button>

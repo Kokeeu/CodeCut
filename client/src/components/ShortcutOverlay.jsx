@@ -1,10 +1,10 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 const SHORTCUTS = [
   { category: 'Reproducción', shortcuts: [
     { keys: ['Espacio'], action: 'Reproducir / Pausar' },
     { keys: ['J'], action: 'Retroceder más rápido' },
-    { keys: ['K'], action: 'Detener retroceso' },
+    { keys: ['K'], action: 'Detener reproducción / retroceso' },
     { keys: ['L'], action: 'Reproducir más rápido' },
     { keys: ['←'], action: 'Retroceder 1 fotograma' },
     { keys: ['→'], action: 'Avanzar 1 fotograma' },
@@ -22,15 +22,18 @@ const SHORTCUTS = [
     { keys: ['Ctrl', 'Y'], action: 'Rehacer' },
     { keys: ['Ctrl', 'Shift', 'Z'], action: 'Rehacer' },
   ]},
-  { category: 'Texto seleccionado', shortcuts: [
-    { keys: ['← ↑ → ↓'], action: 'Mover 2 px' },
-    { keys: ['Shift', '← ↑ → ↓'], action: 'Mover 20 px' },
+  { category: 'Lienzo y texto', shortcuts: [
+    { keys: ['Doble clic'], action: 'Editar texto en el lienzo' },
+    { keys: ['Alt', 'Arrastrar'], action: 'Mover texto sin imán' },
+    { keys: ['Rueda'], action: 'Escalar video en el lienzo' },
+    { keys: ['← ↑ → ↓'], action: 'Mover texto 2 px' },
+    { keys: ['Shift', '← ↑ → ↓'], action: 'Mover texto 20 px' },
     { keys: ['Supr'], action: 'Eliminar el texto' },
-    { keys: ['Ctrl', 'D'], action: 'Duplicar el texto' },
   ]},
-  { category: 'Otros', shortcuts: [
-    { keys: ['Alt / ⌥', 'Rueda ↑'], action: 'Ampliar timeline' },
-    { keys: ['Alt / ⌥', 'Rueda ↓'], action: 'Reducir timeline' },
+  { category: 'Navegación', shortcuts: [
+    { keys: ['Alt / ⌥', 'Rueda ↑'], action: 'Ampliar línea de tiempo' },
+    { keys: ['Alt / ⌥', 'Rueda ↓'], action: 'Reducir línea de tiempo' },
+    { keys: ['Doble clic'], action: 'Restaurar tamaño de separador' },
     { keys: ['?'], action: 'Mostrar esta ayuda' },
     { keys: ['Esc'], action: 'Cerrar diálogos' },
   ]},
@@ -38,11 +41,11 @@ const SHORTCUTS = [
 
 function KbdGroup({ keys }) {
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-1 shrink-0">
       {keys.map((k, i) => (
         <span key={i} className="inline-flex items-center gap-1">
           <kbd className="kbd">{k}</kbd>
-          {i < keys.length - 1 && <span className="text-neutral-600 text-[10px]">+</span>}
+          {i < keys.length - 1 && <span className="text-ink-subtle text-[10px]">+</span>}
         </span>
       ))}
     </span>
@@ -50,8 +53,11 @@ function KbdGroup({ keys }) {
 }
 
 const ShortcutOverlay = memo(function ShortcutOverlay({ isOpen, onClose }) {
+  const panelRef = useRef(null);
+
   useEffect(() => {
     if (!isOpen) return undefined;
+    panelRef.current?.focus();
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
@@ -64,24 +70,30 @@ const ShortcutOverlay = memo(function ShortcutOverlay({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div data-modal-open="true" className="fixed inset-0 z-[220] flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className="relative glass-floating rounded-2xl p-6 max-w-2xl w-full mx-4 animate-scale-in shadow-panel-lg"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shortcuts-dialog-title"
+        tabIndex={-1}
+        className="relative glass-floating rounded-2xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto scrollbar-thin mx-4 outline-none animate-scale-in shadow-panel-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">
           <div>
-            <h2 className="text-base font-bold text-neutral-100">Atajos de teclado</h2>
-            <p className="text-[11px] text-neutral-500 mt-0.5">Pulsa <kbd className="kbd">?</kbd> en cualquier momento para verlos</p>
+            <h2 id="shortcuts-dialog-title" className="text-base font-bold text-ink">Atajos de teclado</h2>
+            <p className="text-[11px] text-ink-muted mt-0.5">Pulsa <kbd className="kbd">?</kbd> en cualquier momento para verlos</p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-all duration-150 focus-ring inline-flex items-center justify-center"
+            className="w-9 h-9 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring inline-flex items-center justify-center"
             aria-label="Cerrar"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -90,7 +102,7 @@ const ShortcutOverlay = memo(function ShortcutOverlay({ isOpen, onClose }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           {SHORTCUTS.map((category) => (
             <div key={category.category}>
               <h3 className="text-[10px] font-semibold text-gradient-accent uppercase tracking-wider mb-2.5">
@@ -102,7 +114,7 @@ const ShortcutOverlay = memo(function ShortcutOverlay({ isOpen, onClose }) {
                     key={i}
                     className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors"
                   >
-                    <span className="text-[11px] text-neutral-300">{shortcut.action}</span>
+                    <span className="text-[11px] text-ink">{shortcut.action}</span>
                     <KbdGroup keys={shortcut.keys} />
                   </div>
                 ))}

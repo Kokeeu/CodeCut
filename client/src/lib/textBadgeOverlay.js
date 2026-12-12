@@ -2,7 +2,7 @@ import { getExportEncodingSummary } from './exportSettings.js';
 import { FONT_CSS } from './fonts.js';
 
 const BASE_EXPORT_WIDTH = 1080;
-const LINE_HEIGHT_RATIO = 1.2;
+const DEFAULT_LINE_HEIGHT = 1.2;
 const NON_OVERLAY_ANIMATIONS = new Set(['typewriter', 'karaoke']);
 
 function hexToRgba(hex, alpha) {
@@ -26,12 +26,83 @@ function drawRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
+function measureLineWidth(ctx, line, letterSpacingPx) {
+  if (!line) return 0;
+  if (!letterSpacingPx) return ctx.measureText(line).width;
+  const chars = Array.from(line);
+  let total = 0;
+  for (let i = 0; i < chars.length; i += 1) {
+    total += ctx.measureText(chars[i]).width;
+    if (i < chars.length - 1) total += letterSpacingPx;
+  }
+  return Math.max(0, total);
+}
+
+function drawLineWithSpacing(ctx, line, anchorX, y, align, letterSpacingPx, mode) {
+  if (!line) return;
+  if (!letterSpacingPx) {
+    ctx.textAlign = align;
+    if (mode === 'stroke') ctx.strokeText(line, anchorX, y);
+    else ctx.fillText(line, anchorX, y);
+    return;
+  }
+  const totalWidth = measureLineWidth(ctx, line, letterSpacingPx);
+  let cursorX = align === 'center'
+    ? anchorX - totalWidth / 2
+    : align === 'right'
+      ? anchorX - totalWidth
+      : anchorX;
+  ctx.textAlign = 'left';
+  for (const ch of Array.from(line)) {
+    if (mode === 'stroke') ctx.strokeText(ch, cursorX, y);
+    else ctx.fillText(ch, cursorX, y);
+    cursorX += ctx.measureText(ch).width + letterSpacingPx;
+  }
+}
+
+export function wrapTextLines(ctx, rawText, maxWidthPx, letterSpacingPx = 0) {
+  const paragraphs = String(rawText || '').split(/\r?\n/);
+  if (!maxWidthPx || maxWidthPx <= 0) return paragraphs;
+  const result = [];
+  for (const paragraph of paragraphs) {
+    if (!paragraph) {
+      result.push('');
+      continue;
+    }
+    const words = paragraph.split(/(\s+)/);
+    let current = '';
+    for (const token of words) {
+      if (!token) continue;
+      const candidate = current + token;
+      if (current && measureLineWidth(ctx, candidate.trimEnd(), letterSpacingPx) > maxWidthPx) {
+        result.push(current.trimEnd());
+        current = token.trimStart();
+      } else {
+        current = candidate;
+      }
+    }
+    if (current || paragraphs.length === 1) result.push(current.trimEnd());
+  }
+  return result.length > 0 ? result : [''];
+}
+
 export function isBadgeOverlayCandidate(text) {
-  if (!text || !text.bgEnabled) return false;
-  if (!String(text.text || '').trim()) return false;
+  if (!text) return false;
+  const content = String(text.text || '');
+  if (!content.trim()) return false;
   const animType = text.animation?.type;
   if (animType && NON_OVERLAY_ANIMATIONS.has(animType)) return false;
-  return true;
+  if (text.bgEnabled) return true;
+  if (Math.abs(Number(text.rotation) || 0) > 0.01) return true;
+  if (text.shadowEnabled) return true;
+  if (text.uppercase) return true;
+  if (Math.abs(Number(text.letterSpacing) || 0) > 0.01) return true;
+  if (Math.abs((Number(text.lineHeight) || DEFAULT_LINE_HEIGHT) - DEFAULT_LINE_HEIGHT) > 0.01) return true;
+  if (Number(text.maxWidth) > 0) return true;
+  if (text.strokeEnabled && (animType === 'scale-in' || animType === 'bounce')) return true;
+  if (content.includes('\n') && (text.align === 'center' || text.align === 'right')) return true;
+  if (text.outAnimation?.type) return true;
+  return false;
 }
 
 export function computeBadgeAnchorFraction(align) {
@@ -69,27 +140,43 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
   if (typeof document === 'undefined') return null;
 
   const scale = Math.max(0.5, Math.min(4, Number(scaleFactor) || 1));
-  const content = String(text.text || '');
-  const lines = content.split(/\r?\n/);
+  const rawContent = String(text.text || '');
+  const content = text.uppercase ? rawContent.toUpperCase() : rawContent;
   const fontSize = Math.max(12, Math.min(400, Number(text.size) || 60)) * scale;
-  const lineHeight = fontSize * LINE_HEIGHT_RATIO;
+  const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || DEFAULT_LINE_HEIGHT));
+  const lineHeight = fontSize * lineHeightRatio;
+  const letterSpacingPx = (Number(text.letterSpacing) || 0) * scale;
   const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
   const fontSpec = `700 ${fontSize}px ${fontFamily}`;
   const align = text.align || 'left';
-  const padding = Math.max(0, Number(text.bgPadding ?? 12)) * scale;
-  const radius = Math.max(0, Number(text.bgRadius ?? 8)) * scale;
+  const hasBg = Boolean(text.bgEnabled);
+  const padX = hasBg ? Math.max(0, Number(text.bgPaddingX ?? text.bgPadding ?? 12)) * scale : 0;
+  const padY = hasBg ? Math.max(0, Number(text.bgPaddingY ?? text.bgPadding ?? 12)) * scale : 0;
+  const radius = hasBg ? Math.max(0, Number(text.bgRadius ?? 8)) * scale : 0;
   const strokeActive = Boolean(text.strokeEnabled && Number(text.strokeWidth) > 0);
   const strokeWidth = strokeActive ? Number(text.strokeWidth || 2) * 2 * scale : 0;
+  const customShadow = Boolean(text.shadowEnabled);
+  const defaultShadow = !hasBg && !strokeActive && !customShadow;
+  const shadowBlurPx = customShadow
+    ? Math.max(0, Number(text.shadowBlur ?? 12)) * scale
+    : defaultShadow
+      ? 8 * scale
+      : 0;
+  const shadowOffsetY = customShadow ? 3 * scale : defaultShadow ? 2 * scale : 0;
   const rotationDeg = Number(text.rotation) || 0;
+  const maxWidthPx = Number(text.maxWidth) > 0
+    ? Math.max(40, Number(text.maxWidth)) * scale
+    : 0;
 
   const measureCanvas = document.createElement('canvas');
   const measureCtx = measureCanvas.getContext('2d');
   if (!measureCtx) return null;
   measureCtx.font = fontSpec;
 
+  const lines = wrapTextLines(measureCtx, content, maxWidthPx, letterSpacingPx);
   let maxLineWidth = 0;
   for (const line of lines) {
-    const w = measureCtx.measureText(line).width;
+    const w = measureLineWidth(measureCtx, line, letterSpacingPx);
     if (w > maxLineWidth) maxLineWidth = w;
   }
   const refMetrics = measureCtx.measureText('ÁÉÍÓÚgjpqy');
@@ -97,11 +184,12 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     && Number.isFinite(refMetrics.fontBoundingBoxDescent)
     && (refMetrics.fontBoundingBoxAscent + refMetrics.fontBoundingBoxDescent) > 0;
 
-  const boxWidth = Math.max(2, Math.ceil(maxLineWidth + padding * 2));
-  const boxHeight = Math.max(2, Math.ceil(lines.length * lineHeight + padding * 2));
+  const contentWidth = maxWidthPx > 0 ? Math.min(maxWidthPx, Math.max(maxLineWidth, 2)) : maxLineWidth;
+  const boxWidth = Math.max(2, Math.ceil(contentWidth + padX * 2));
+  const boxHeight = Math.max(2, Math.ceil(lines.length * lineHeight + padY * 2));
   const originX = boxWidth * computeBadgeAnchorFraction(align);
   const originY = 0;
-  const extraBleed = Math.ceil(strokeWidth / 2) + 2;
+  const extraBleed = Math.ceil(Math.max(strokeWidth / 2, shadowBlurPx + shadowOffsetY)) + 4;
 
   const angleRad = (rotationDeg * Math.PI) / 180;
   const bounds = computeRotatedBounds(boxWidth, boxHeight, originX, originY, angleRad);
@@ -121,17 +209,18 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
   if (angleRad !== 0) ctx.rotate(angleRad);
   ctx.translate(-originX, -originY);
 
-  ctx.fillStyle = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
-  drawRoundedRect(ctx, 0, 0, boxWidth, boxHeight, radius);
-  ctx.fill();
+  if (hasBg) {
+    ctx.fillStyle = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
+    drawRoundedRect(ctx, 0, 0, boxWidth, boxHeight, radius);
+    ctx.fill();
+  }
 
   ctx.font = fontSpec;
-  ctx.textAlign = align;
   const textX = align === 'center'
     ? boxWidth / 2
     : align === 'right'
-      ? boxWidth - padding
-      : padding;
+      ? boxWidth - padX
+      : padX;
 
   const fontAscent = hasFontMetrics ? refMetrics.fontBoundingBoxAscent : 0;
   const fontHeight = hasFontMetrics
@@ -142,17 +231,35 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
 
   lines.forEach((line, index) => {
     const textY = hasFontMetrics
-      ? padding + index * lineHeight + halfLeading + fontAscent
-      : padding + (index + 0.5) * lineHeight;
-    if (strokeActive) {
-      ctx.lineWidth = strokeWidth;
-      ctx.lineJoin = 'round';
-      ctx.miterLimit = 2;
-      ctx.strokeStyle = text.strokeColor || '#000000';
-      ctx.strokeText(line, textX, textY);
+      ? padY + index * lineHeight + halfLeading + fontAscent
+      : padY + (index + 0.5) * lineHeight;
+    if (customShadow || defaultShadow) {
+      ctx.save();
+      ctx.shadowColor = customShadow ? (text.shadowColor || '#000000') : 'rgba(0, 0, 0, 0.7)';
+      ctx.shadowBlur = shadowBlurPx;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = shadowOffsetY;
+      if (strokeActive) {
+        ctx.lineWidth = strokeWidth;
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = text.strokeColor || '#000000';
+        drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'stroke');
+      }
+      ctx.fillStyle = text.color || '#ffffff';
+      drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'fill');
+      ctx.restore();
+    } else {
+      if (strokeActive) {
+        ctx.lineWidth = strokeWidth;
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = text.strokeColor || '#000000';
+        drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'stroke');
+      }
+      ctx.fillStyle = text.color || '#ffffff';
+      drawLineWithSpacing(ctx, line, textX, textY, align, letterSpacingPx, 'fill');
     }
-    ctx.fillStyle = text.color || '#ffffff';
-    ctx.fillText(line, textX, textY);
   });
 
   ctx.restore();
@@ -165,6 +272,26 @@ export async function renderTextBadgeOverlay(text, scaleFactor = 1) {
     anchorX: Number((pivotX / canvasWidth).toFixed(6)),
     anchorY: Number((pivotY / canvasHeight).toFixed(6)),
   };
+}
+
+export function measureKaraokeTextWidth(text) {
+  if (!text || typeof document === 'undefined') return null;
+  const raw = String(text.text || '');
+  const content = text.uppercase ? raw.toUpperCase() : raw;
+  if (!content.trim()) return null;
+  const fontSize = Math.max(12, Math.min(400, Number(text.size) || 60));
+  const fontFamily = FONT_CSS[text.font] || FONT_CSS.inter;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.font = `700 ${fontSize}px ${fontFamily}`;
+  const lines = content.split(/\r?\n/);
+  let maxW = 0;
+  for (const line of lines) {
+    const w = ctx.measureText(line).width;
+    if (w > maxW) maxW = w;
+  }
+  return Math.round(maxW);
 }
 
 export async function renderClipTextBadgeOverlays(clips, exportConfig) {
@@ -182,7 +309,14 @@ export async function renderClipTextBadgeOverlays(clips, exportConfig) {
 
   return Promise.all(
     clips.map((clip) => Promise.all(
-      (clip?.texts || []).map((text) => (text.hidden ? null : renderTextBadgeOverlay(text, scaleFactor)))
+      (clip?.texts || []).map((text) => {
+        if (text.hidden) return null;
+        if (text.animation?.type === 'karaoke') {
+          const karaokeBaseWidth = measureKaraokeTextWidth(text);
+          return karaokeBaseWidth ? { karaokeBaseWidth } : null;
+        }
+        return renderTextBadgeOverlay(text, scaleFactor);
+      })
     ))
   );
 }

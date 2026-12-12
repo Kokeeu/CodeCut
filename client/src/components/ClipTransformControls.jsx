@@ -2,8 +2,10 @@ import RangeSlider from './RangeSlider.jsx';
 
 const OUTPUT_W = 1080;
 const OUTPUT_H = 1920;
+const MAIN_VIDEO_Y = 360;
+const FILL_16_9_SCALE = Math.round((OUTPUT_H / (OUTPUT_W * (9 / 16))) * 100) / 100;
 
-const ACTION_CLASS = 'h-7 rounded-lg border border-glass-border bg-glass-panel text-neutral-300 hover:text-neutral-100 hover:bg-white/[0.06] text-[10px] font-semibold transition-colors focus-ring';
+const ACTION_CLASS = 'h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:bg-white/[0.06] text-[10px] font-semibold transition-colors focus-ring';
 
 export default function ClipTransformControls({ transform, onTransformChange }) {
   const t = transform || { x: 0, y: 0, scale: 1 };
@@ -17,7 +19,7 @@ export default function ClipTransformControls({ transform, onTransformChange }) 
   };
 
   const handleFill = () => {
-    onTransformChange({ x: 0, y: 0, scale: OUTPUT_H / OUTPUT_W });
+    onTransformChange({ x: 0, y: -MAIN_VIDEO_Y, scale: FILL_16_9_SCALE });
   };
 
   const handleScaleChange = (e) => {
@@ -47,12 +49,12 @@ export default function ClipTransformControls({ transform, onTransformChange }) 
         <button type="button" onClick={handleFitW} className={ACTION_CLASS} title="Ajustar al ancho y restablecer posición">
           Ajustar
         </button>
-        <button type="button" onClick={handleFill} className={ACTION_CLASS} title="Llenar pantalla (escala 1.78)">
+        <button type="button" onClick={handleFill} className={ACTION_CLASS} title={`Llenar pantalla 9:16 (escala ${FILL_16_9_SCALE}×)`}>
           Llenar
         </button>
       </div>
 
-      <div className="flex items-center gap-3 text-[9px] font-mono text-neutral-500 tabular-nums">
+      <div className="flex items-center gap-3 text-[10px] font-mono text-ink-muted tabular-nums">
         <span>X {Math.round(t.x)}</span>
         <span>Y {Math.round(t.y)}</span>
         <span>{t.scale.toFixed(2)}×</span>

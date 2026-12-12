@@ -60,59 +60,32 @@ export default function ProjectIO({ onSave, onLoad, compact }) {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  if (compact) {
-    return (
-      <div className="flex items-center gap-0.5">
-        <button
-          onClick={handleSave}
-          title="Guardar proyecto"
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-all duration-150"
-        >
-          <SaveIcon />
-        </button>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          title="Cargar proyecto"
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-all duration-150"
-        >
-          <LoadIcon />
-        </button>
-        <input ref={fileInputRef} type="file" accept=".json" onChange={handleLoad} className="hidden" />
-        {error && (
-          <span className="absolute top-full mt-1 right-0 px-2 py-1 rounded-md text-[10px] text-red-300 bg-red-500/10 border border-red-500/20 whitespace-nowrap">
-            {error}
-          </span>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-2 relative">
-      <div className="flex gap-2">
-        <button
-          onClick={handleSave}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-glass-panel border border-glass-border hover:border-white/20 text-xs font-medium text-neutral-200 transition-all duration-150"
-        >
-          <SaveIcon />
-          Guardar proyecto
-        </button>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-glass-panel border border-glass-border hover:border-white/20 text-xs font-medium text-neutral-200 transition-all duration-150"
-        >
-          <LoadIcon />
-          Cargar proyecto
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json"
-          onChange={handleLoad}
-          className="hidden"
-        />
-      </div>
-      {error && <p className="text-[10px] text-red-400">{error}</p>}
+    <div className="relative flex items-center gap-0.5">
+      <button
+        type="button"
+        onClick={handleSave}
+        title="Guardar proyecto (.json)"
+        aria-label="Guardar proyecto"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+      >
+        <SaveIcon />
+      </button>
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        title="Cargar proyecto (.json)"
+        aria-label="Cargar proyecto"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+      >
+        <LoadIcon />
+      </button>
+      <input ref={fileInputRef} type="file" accept=".json" onChange={handleLoad} className="hidden" />
+      {error && (
+        <span role="alert" className="absolute top-full mt-1 right-0 px-2.5 py-1 rounded-md text-[10px] text-flare-soft bg-editor-panel border border-flare/35 shadow-panel whitespace-nowrap z-50">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

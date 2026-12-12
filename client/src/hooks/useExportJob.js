@@ -2,9 +2,8 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   cancelExportJob,
   createExportJob,
-  downloadExport,
-  saveExportBlob,
   subscribeToExport,
+  triggerExportDownload,
 } from '../lib/exportApi.js';
 import { exportJobReducer, INITIAL_EXPORT_STATE } from '../lib/exportJobState.js';
 
@@ -34,11 +33,10 @@ export default function useExportJob(exportConfig) {
     dispatch({ type: 'fail', error: error?.message || String(error) });
   }, [closeSubscription]);
 
-  const finishDownload = useCallback(async (jobId) => {
+  const finishDownload = useCallback((jobId) => {
     dispatch({ type: 'downloading' });
     try {
-      const blob = await downloadExport(jobId);
-      saveExportBlob(blob, `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`);
+      triggerExportDownload(jobId, `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`);
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);
     } catch (error) {
@@ -56,7 +54,15 @@ export default function useExportJob(exportConfig) {
     try {
       const formData = await prepareFormData();
       if (operationRef.current !== operation) return;
-      const jobId = await createExportJob(formData, abortRef.current.signal);
+      const jobId = await createExportJob(
+        formData,
+        abortRef.current.signal,
+        (fraction) => {
+          if (operationRef.current === operation) {
+            dispatch({ type: 'progress', progress: fraction });
+          }
+        }
+      );
       if (operationRef.current !== operation) {
         await cancelExportJob(jobId).catch(() => {});
         return;
@@ -101,5 +107,9 @@ export default function useExportJob(exportConfig) {
     }
   }, [closeSubscription]);
 
-  return { ...state, start, cancel, fail };
+  const clearError = useCallback(() => {
+    dispatch({ type: 'reset' });
+  }, []);
+
+  return { ...state, start, cancel, fail, clearError };
 }

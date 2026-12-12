@@ -12,10 +12,10 @@ function formatTime(seconds) {
 export default memo(function PlaybackTime({ clips, transitions, totalDuration }) {
   const currentOffset = usePlaybackGlobalTime(clips, transitions);
   return (
-    <div className="hidden sm:flex items-baseline gap-1.5 font-mono tabular-nums whitespace-nowrap ml-1">
-      <span className="text-[12px] font-semibold text-signal">{formatTime(currentOffset)}</span>
-      <span className="text-[9px] text-neutral-700">/</span>
-      <span className="text-[10px] text-neutral-500">{formatTime(totalDuration)}</span>
+    <div className="flex items-baseline gap-1 sm:gap-1.5 font-mono tabular-nums whitespace-nowrap ml-1">
+      <span className="text-[11px] sm:text-[12px] font-semibold text-signal">{formatTime(currentOffset)}</span>
+      <span className="hidden sm:inline text-[10px] text-ink-subtle">/</span>
+      <span className="hidden sm:inline text-[10px] text-ink-muted">{formatTime(totalDuration)}</span>
     </div>
   );
 });

@@ -2,7 +2,7 @@ const fs = require('node:fs');
 
 const MAX_VIDEO_FILES = 10;
 const MAX_RATING_OVERLAY_FILES = 60;
-const MAX_TEXT_OVERLAY_FILES = 60;
+const MAX_TEXT_OVERLAY_FILES = 180;
 const MAX_FILE_MB = Number(process.env.MAX_UPLOAD_FILE_MB) || 1024;
 const MAX_TOTAL_MB = Number(process.env.MAX_UPLOAD_TOTAL_MB) || 2048;
 const MAX_OVERLAY_MB = Number(process.env.MAX_OVERLAY_FILE_MB) || 20;

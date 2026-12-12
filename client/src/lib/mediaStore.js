@@ -92,16 +92,55 @@ export async function getMediaFileByName(name) {
   try {
     const db = await getDb();
     const tx = db.transaction(STORE, 'readonly');
-    const req = tx.objectStore(STORE).index('name').getAll(name);
-    const rows = await new Promise((resolve, reject) => {
-      req.onsuccess = () => resolve(req.result || []);
+    const index = tx.objectStore(STORE).index('name');
+    const range = typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.only(name) : name;
+    const best = await new Promise((resolve, reject) => {
+      let latest = null;
+      const req = index.openCursor(range);
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve(latest);
+          return;
+        }
+        const value = cursor.value;
+        if (!latest || (value?.savedAt || 0) > (latest.savedAt || 0)) {
+          latest = value;
+        }
+        cursor.continue();
+      };
       req.onerror = () => reject(req.error);
     });
-    if (!rows.length) return null;
-    rows.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-    return rows[0];
+    return best;
   } catch {
     return null;
+  }
+}
+
+export async function pruneMediaFiles(keepIds) {
+  const keep = new Set(keepIds || []);
+  try {
+    const db = await getDb();
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    await new Promise((resolve, reject) => {
+      const req = store.openKeyCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+        if (!keep.has(cursor.primaryKey)) {
+          store.delete(cursor.primaryKey);
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    await txDone(tx);
+  } catch {
+    // ignore
   }
 }
 

@@ -3,6 +3,7 @@ export const DEFAULT_EXPORT_CONFIG = {
   fps: 30,
   quality: 'high',
   platform: 'tiktok',
+  hardwareAcceleration: false,
 };
 
 export const PLATFORM_PRESETS = {

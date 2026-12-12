@@ -22,6 +22,8 @@ export default memo(function PreviewStage({
   selectedTextId,
   onSelectText,
   onUpdateText,
+  onDuplicateText,
+  onDeleteText,
   onTransformChange,
   isPlaying,
   onTimeUpdate,
@@ -95,6 +97,8 @@ export default memo(function PreviewStage({
         selectedTextId={selectedTextId}
         onSelectText={onSelectText}
         onUpdateText={onUpdateText}
+        onDuplicateText={onDuplicateText}
+        onDeleteText={onDeleteText}
         currentOffset={previewOffset}
         files={files}
         showGuides={showGuides}

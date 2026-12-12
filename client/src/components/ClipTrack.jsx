@@ -8,7 +8,7 @@ import {
   getPlayheadLeft,
   MIN_CLIP_WIDTH,
 } from '../lib/timelineScale.js';
-import { clipOutputDuration, globalTimeFromClipOffset, resolvePlayback, transitionDuration } from '../lib/transitions.js';
+import { clipOutputDuration, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations } from '../lib/transitions.js';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.js';
 import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.js';
 
@@ -19,9 +19,9 @@ const TrackPlayhead = memo(function TrackPlayhead({ clips, transitions, timeline
   const playheadX = getPlayheadLeft(clips, transitions || [], currentGlobalTime, timelineZoom);
   return (
     <div
-      className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-30"
+      className="absolute top-0 bottom-0 left-0 w-0.5 bg-signal pointer-events-none z-30 will-change-transform"
       style={{
-        left: `${playheadX}px`,
+        transform: `translate3d(${playheadX}px, 0, 0)`,
         boxShadow: '0 0 10px rgba(34, 211, 238, 0.85), 0 0 4px rgba(22, 136, 255, 0.9)',
       }}
     />
@@ -35,15 +35,18 @@ const ClipSeam = memo(function ClipSeam({
   canApplyAll,
   onChange,
   onApplyAll,
+  onPreview,
 }) {
   const handleChange = useCallback((next) => onChange(index, next), [index, onChange]);
   const handleApplyAll = useCallback((next) => onApplyAll?.(next), [onApplyAll]);
+  const handlePreview = useCallback(() => onPreview?.(index), [index, onPreview]);
   return (
     <TransitionPicker
       value={value}
       maxDuration={maxDuration}
       onChange={handleChange}
       onApplyAll={handleApplyAll}
+      onPreview={onPreview ? handlePreview : undefined}
       canApplyAll={canApplyAll}
     />
   );
@@ -57,12 +60,15 @@ const ClipTrack = forwardRef(function ClipTrack(
     transitions,
     fileById,
     onSelect,
+    onSelectText,
+    onUpdateTextRange,
     onDelete,
     onDuplicate,
     onTrimClip,
     onReorder,
     onTransitionChange,
     onApplyTransitionToAll,
+    onPreviewTransition,
     timelineZoom = 1,
     isPlaying = false,
   },
@@ -159,7 +165,19 @@ const ClipTrack = forwardRef(function ClipTrack(
     return () => container.removeEventListener('wheel', handler);
   }, [clips.length]);
 
+  const hasActiveTransitions = useMemo(
+    () => (transitions || []).some((t) => t && t.type && t.type !== 'none' && (Number(t.durationSec) || 0) > 0),
+    [transitions]
+  );
+
   useEffect(() => {
+    if (!hasActiveTransitions) {
+      if (incomingIdRef.current !== null) {
+        incomingIdRef.current = null;
+        setIncomingClipId(null);
+      }
+      return undefined;
+    }
     const updateIncoming = () => {
       const clock = getPlaybackClock();
       let nextId = null;
@@ -174,7 +192,7 @@ const ClipTrack = forwardRef(function ClipTrack(
     };
     updateIncoming();
     return subscribePlaybackClock(updateIncoming);
-  }, [clips, transitions]);
+  }, [hasActiveTransitions, clips, transitions]);
 
   useEffect(() => {
     if (!isPlaying) return undefined;
@@ -203,16 +221,13 @@ const ClipTrack = forwardRef(function ClipTrack(
 
   const clipMetrics = useMemo(() => {
     const list = [];
+    const transDurs = resolveTransitionDurations(clips, transitions);
     let cum = 0;
     for (let i = 0; i < clips.length; i += 1) {
       const outDur = clipOutputDuration(clips[i]);
       const width = Math.max(MIN_CLIP_WIDTH, outDur * effectivePxPerSec);
-      const overlapIn = i > 0
-        ? transitionDuration(transitions?.[i - 1], clips[i - 1], clips[i]) * effectivePxPerSec
-        : 0;
-      const overlapOut = i < clips.length - 1
-        ? transitionDuration(transitions?.[i], clips[i], clips[i + 1]) * effectivePxPerSec
-        : 0;
+      const overlapIn = i > 0 ? (transDurs[i - 1] || 0) * effectivePxPerSec : 0;
+      const overlapOut = i < clips.length - 1 ? (transDurs[i] || 0) * effectivePxPerSec : 0;
       if (overlapIn > 0) cum -= overlapIn;
       list.push({ startX: cum, width, outDur, overlapIn, overlapOut });
       cum += width;
@@ -271,6 +286,8 @@ const ClipTrack = forwardRef(function ClipTrack(
     };
   }, [forwardedRef]);
 
+  const sortableItems = useMemo(() => clips.map((c) => c.id), [clips]);
+
   if (clips.length === 0) {
     return (
       <div className="h-full flex items-center justify-center">
@@ -292,6 +309,12 @@ const ClipTrack = forwardRef(function ClipTrack(
   const leadingOffsetPx = startIndex > 0 && clipMetrics[startIndex]
     ? Math.max(0, clipMetrics[startIndex].startX)
     : 0;
+  const lastMetric = clipMetrics[clipMetrics.length - 1];
+  const totalMetricsWidth = lastMetric ? lastMetric.startX + lastMetric.width : 0;
+  const lastVisibleMetric = clipMetrics[endIndex - 1];
+  const trailingOffsetPx = endIndex < clips.length && lastVisibleMetric
+    ? Math.max(0, totalMetricsWidth - (lastVisibleMetric.startX + lastVisibleMetric.width))
+    : 0;
 
   return (
     <div className="h-full">
@@ -302,7 +325,7 @@ const ClipTrack = forwardRef(function ClipTrack(
         onDragEnd={handleDragEnd}
         onDragCancel={stopDragAutoScroll}
       >
-        <SortableContext items={clips.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
+        <SortableContext items={sortableItems} strategy={horizontalListSortingStrategy}>
           <div
             ref={containerRef}
             className="h-full flex items-center overflow-x-auto pb-1.5 pt-1 scrollbar-thin timeline-scroll"
@@ -338,9 +361,11 @@ const ClipTrack = forwardRef(function ClipTrack(
                       width={width}
                       file={fileById[clip.fileId]}
                       isActive={clip.id === activeClipId || clip.id === incomingClipId}
-                      selectedTextId={selectedTextId}
+                      selectedTextId={clip.id === activeClipId ? selectedTextId : null}
                       canDelete={clips.length > 1}
                       onSelect={onSelect}
+                      onSelectText={onSelectText}
+                      onUpdateTextRange={onUpdateTextRange}
                       onDelete={onDelete}
                       onDuplicate={onDuplicate}
                       onTrim={onTrimClip}
@@ -363,6 +388,7 @@ const ClipTrack = forwardRef(function ClipTrack(
                             maxDuration={seamMaxDur}
                             onChange={onTransitionChange}
                             onApplyAll={onApplyTransitionToAll}
+                            onPreview={onPreviewTransition}
                             canApplyAll={clips.length > 2}
                           />
                         </div>
@@ -371,6 +397,9 @@ const ClipTrack = forwardRef(function ClipTrack(
                   </div>
                 );
               })}
+              {trailingOffsetPx > 0 && (
+                <div className="shrink-0" style={{ width: `${trailingOffsetPx}px` }} aria-hidden="true" />
+              )}
 
               {/* Cabezal vertical continuo sobre los clips */}
               <TrackPlayhead

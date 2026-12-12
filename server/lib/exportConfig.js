@@ -25,10 +25,13 @@ const BITRATE_CEILINGS_KBPS = {
 const FPS_BITRATE_MULTIPLIERS = { 24: 0.9, 30: 1, 60: 1.35 };
 
 function normalizeExportConfig(config = {}) {
-  const resolution = RESOLUTIONS[String(config.resolution)] ? String(config.resolution) : '1080';
-  const fps = FPS_OPTIONS.has(Number(config.fps)) ? Number(config.fps) : 30;
-  const quality = QUALITY_PROFILES[config.quality] ? config.quality : 'high';
-  return { resolution, fps, quality };
+  const src = config && typeof config === 'object' ? config : {};
+  const resolution = RESOLUTIONS[String(src.resolution)] ? String(src.resolution) : '1080';
+  const fps = FPS_OPTIONS.has(Number(src.fps)) ? Number(src.fps) : 30;
+  const quality = QUALITY_PROFILES[src.quality] ? src.quality : 'high';
+  const hardwareAcceleration = Boolean(src.hardwareAcceleration);
+  const videoEncoder = typeof src.videoEncoder === 'string' ? src.videoEncoder : null;
+  return { resolution, fps, quality, hardwareAcceleration, ...(videoEncoder ? { videoEncoder } : {}) };
 }
 
 function getEncodingSettings(config = {}) {

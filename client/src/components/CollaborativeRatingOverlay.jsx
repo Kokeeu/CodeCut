@@ -99,14 +99,14 @@ export default function CollaborativeRatingOverlay({ participants = [], rating, 
         className="absolute text-white font-extrabold flex items-center justify-center"
         style={{
           left: 270 * scale,
-          top: Math.min(layout.totalY, 1761) * scale,
+          top: Math.min(layout.totalY, 1920 - (layout.totalHeight || 98) - 160) * scale,
           width: 540 * scale,
-          height: 104 * scale,
-          borderRadius: 52 * scale,
+          height: (layout.totalHeight || 98) * scale,
+          borderRadius: ((layout.totalHeight || 98) / 2) * scale,
           border: `${Math.max(1, 5 * scale)}px solid ${themeColors.totalBorder}`,
           background: themeColors.totalBg,
           boxShadow: `0 0 ${28 * scale}px ${themeColors.totalGlow}`,
-          fontSize: 49 * scale,
+          fontSize: 46 * scale,
           lineHeight: 1,
         }}
       >

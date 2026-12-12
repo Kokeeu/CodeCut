@@ -190,7 +190,7 @@ const POPOVER_WIDTH = 288;
 const POPOVER_MAX_HEIGHT = 400;
 const VIEWPORT_PADDING = 8;
 
-const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, onChange, onApplyAll, canApplyAll = false }) {
+const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, onChange, onApplyAll, onPreview, canApplyAll = false }) {
   const [open, setOpen] = useState(false);
   const [hoveredType, setHoveredType] = useState(null);
   const [popoverRect, setPopoverRect] = useState(null);
@@ -304,31 +304,34 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className="absolute w-2.5 h-2.5 rotate-45 bg-glass-strong border-glass-border"
+        className="absolute w-2.5 h-2.5 rotate-45 bg-editor-panel border-glass-border"
         style={{
           left: popoverRect.arrowLeft,
           marginLeft: -5,
           ...(popoverPlacement === 'top'
-            ? { bottom: '-5px', borderRight: '1px solid', borderBottom: '1px solid' }
-            : { top: '-5px', borderLeft: '1px solid', borderTop: '1px solid' }),
+            ? { bottom: '-5px', borderRightWidth: '1px', borderBottomWidth: '1px', borderStyle: 'solid' }
+            : { top: '-5px', borderLeftWidth: '1px', borderTopWidth: '1px', borderStyle: 'solid' }),
         }}
       />
 
       <div className="flex items-center justify-between mb-2.5">
-        <div className="text-[11px] font-semibold text-neutral-200">Transición</div>
+        <div className="text-[11px] font-semibold text-ink">Transición</div>
         <div className="text-[10px] font-mono text-signal tracking-tight">{SHORT_LABELS[currentType]}</div>
       </div>
 
-      <div className="grid grid-cols-5 gap-1.5 mb-3">
+      <div className="grid grid-cols-3 gap-1.5 mb-3">
         {TRANSITION_TYPES.filter((t) => t.value !== 'none').map((t) => {
           const active = currentType === t.value;
           return (
             <button
               key={t.value}
               type="button"
+              aria-pressed={active}
               onClick={() => setType(t.value)}
               onMouseEnter={() => setHoveredType(t.value)}
               onMouseLeave={() => setHoveredType(null)}
+              onFocus={() => setHoveredType(t.value)}
+              onBlur={() => setHoveredType(null)}
               className={[
                 'group flex flex-col items-center gap-1 p-1.5 rounded-lg transition-all duration-150 focus-ring',
                 active
@@ -338,7 +341,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
               title={t.label}
             >
               <TransitionPreview type={t.value} isHover={hoveredType === t.value} />
-              <span className={['text-[8px] font-medium leading-none tracking-tight truncate w-full text-center', active ? 'text-accent' : 'text-neutral-400 group-hover:text-neutral-200'].join(' ')}>
+              <span className={['text-[10px] font-medium leading-none tracking-tight truncate w-full text-center', active ? 'text-signal' : 'text-ink-muted group-hover:text-ink'].join(' ')}>
                 {SHORT_LABELS[t.value]}
               </span>
             </button>
@@ -365,6 +368,21 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             <span>0.05s</span>
             <span>máx. {maxDuration.toFixed(1)}s</span>
           </div>
+          {onPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                onPreview();
+                setOpen(false);
+              }}
+              className="w-full px-2 py-1.5 rounded-lg border border-signal/35 bg-signal/10 hover:bg-signal/20 text-[10px] font-semibold text-signal transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
+            >
+              <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <path d="M2.5 1.5L8.2 5 2.5 8.5V1.5Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+              </svg>
+              Previsualizar transición
+            </button>
+          )}
           <div className="flex gap-1.5 pt-0.5">
             {canApplyAll && onApplyAll && (
               <button
@@ -381,7 +399,7 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
             <button
               type="button"
               onClick={() => setType('none')}
-              className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium text-neutral-400 hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-colors focus-ring"
+              className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium text-ink-muted hover:text-flare-soft hover:bg-flare/10 border border-transparent hover:border-flare/25 transition-colors focus-ring"
             >
               Quitar
             </button>
@@ -396,13 +414,15 @@ const TransitionPicker = memo(function TransitionPicker({ value, maxDuration, on
       <button
         ref={buttonRef}
         type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
         onPointerDown={(e) => e.stopPropagation()}
         className={[
           'group relative inline-flex items-center justify-center gap-1 rounded-full transition-all duration-150 focus-ring',
           isNone
-            ? 'w-6 h-6 bg-editor-panel/90 border border-dashed border-white/20 text-neutral-400 hover:border-signal hover:text-signal hover:bg-editor-surface shadow-panel'
-            : 'h-6 px-2 bg-[#0a1b36]/95 border border-signal/70 text-white hover:border-signal hover:bg-[#0f274c] shadow-[0_2px_12px_rgba(22,136,255,0.45)]',
+            ? 'w-6 h-6 bg-editor-panel/90 border border-dashed border-white/20 text-ink-muted hover:border-signal hover:text-signal hover:bg-editor-surface shadow-panel'
+            : 'h-6 px-2 bg-editor-surface/95 border border-signal/70 text-ink hover:border-signal hover:bg-editor-hover shadow-glow-accent-sm',
         ].join(' ')}
         aria-label={isNone ? 'Añadir transición' : `Transición: ${SHORT_LABELS[value.type] || value.type}, ${dur.toFixed(1)} segundos`}
         title={isNone ? 'Añadir transición' : `${SHORT_LABELS[value.type] || value.type} · ${dur.toFixed(1)}s`}

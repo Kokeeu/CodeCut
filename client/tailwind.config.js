@@ -6,6 +6,11 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
+        display: ['"Space Grotesk"', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+      },
       aspectRatio: {
         '9-16': '9 / 16',
       },
@@ -18,11 +23,9 @@ export default {
           hover: '#172942',
         },
         ink: {
-          900: '#050914',
-          800: '#08101e',
-          700: '#0c1829',
-          600: '#122239',
-          500: '#1a2d47',
+          DEFAULT: '#e8f4ff',
+          muted: '#8da3c2',
+          subtle: '#6d84a6',
         },
         glass: {
           DEFAULT: 'rgba(143,181,225,0.035)',

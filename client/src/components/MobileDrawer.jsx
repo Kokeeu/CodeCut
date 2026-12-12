@@ -25,6 +25,9 @@ export default function MobileDrawer({ open, onClose, side = 'left', children, t
         aria-hidden="true"
       />
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Panel lateral'}
         className={[
           'absolute top-0 bottom-0',
           width,
@@ -34,10 +37,11 @@ export default function MobileDrawer({ open, onClose, side = 'left', children, t
       >
         {title && (
           <div className="flex items-center justify-between px-4 py-3 border-b border-glass-border shrink-0">
-            <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
+            <h2 className="text-sm font-semibold text-ink">{title}</h2>
             <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-colors focus-ring"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
               aria-label="Cerrar"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">

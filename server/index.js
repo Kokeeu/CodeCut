@@ -10,6 +10,8 @@ const ffprobeStatic = require('ffprobe-static');
 const trimRoute = require('./routes/trim');
 const youtubeRoute = require('./routes/youtube');
 const { startCleanupCron } = require('./lib/cron');
+const { jobCancelers, waitForPersistence } = require('./lib/jobs');
+const { initGpuEncoderProbe, getDetectedGpuEncoder } = require('./lib/gpuEncoders');
 
 if (ffmpegStatic) {
   console.log(`[server] FFmpeg binary: ${ffmpegStatic}`);
@@ -61,27 +63,44 @@ app.use(compression({
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, ffmpegPath: ffmpegStatic || null });
+  res.json({
+    ok: true,
+    ffmpegAvailable: Boolean(ffmpegStatic),
+    gpuEncoder: getDetectedGpuEncoder(),
+  });
 });
 
 app.use('/api/trim', trimRoute);
 app.use('/api/youtube', youtubeRoute);
 
 app.use((err, _req, res, _next) => {
-  if (!err.status || err.status >= 500) console.error('[server] Error:', err);
-  res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+  const status = err.status || 500;
+  if (status >= 500) console.error('[server] Error:', err);
+  const message = status >= 500
+    ? 'Error interno del servidor.'
+    : (err.message || 'Solicitud inválida.');
+  res.status(status).json({ error: message });
 });
 
+let cleanupTask = null;
 const server = app.listen(PORT, HOST, () => {
   console.log(`[server] Listening on http://${HOST}:${PORT}`);
-  startCleanupCron();
+  cleanupTask = startCleanupCron();
+  initGpuEncoderProbe();
 });
 
-function shutdown(signal) {
-  console.log(`[server] ${signal} received, stopping new requests...`);
-  server.close(() => process.exit(0));
+async function shutdown(signal) {
+  console.log(`[server] ${signal} received, stopping active tasks and requests...`);
   const forceExit = setTimeout(() => process.exit(1), 10000);
   forceExit.unref?.();
+
+  cleanupTask?.stop?.();
+  for (const [id, cancel] of jobCancelers.entries()) {
+    try { cancel?.(); } catch (_) {}
+    jobCancelers.delete(id);
+  }
+  await waitForPersistence(2000);
+  server.close(() => process.exit(0));
 }
 
 process.once('SIGINT', () => shutdown('SIGINT'));

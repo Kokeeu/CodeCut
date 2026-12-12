@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 const BATCH_WINDOW_MS = 500;
 const MAX_HISTORY = 80;
@@ -36,7 +36,7 @@ export default function useUndoableState(initialValue) {
       return {
         present: previous,
         past: s.past.slice(0, -1),
-        future: [s.present, ...s.future],
+        future: [s.present, ...s.future].slice(0, MAX_HISTORY),
       };
     });
   }, []);
@@ -48,7 +48,7 @@ export default function useUndoableState(initialValue) {
       lastTagRef.current = null;
       return {
         present: next,
-        past: [...s.past, s.present],
+        past: [...s.past, s.present].slice(-MAX_HISTORY),
         future: s.future.slice(1),
       };
     });
@@ -64,15 +64,16 @@ export default function useUndoableState(initialValue) {
     }));
   }, []);
 
-  return [
-    store.present,
-    set,
-    {
-      undo,
-      redo,
-      reset,
-      canUndo: store.past.length > 0,
-      canRedo: store.future.length > 0,
-    },
-  ];
+  const canUndo = store.past.length > 0;
+  const canRedo = store.future.length > 0;
+
+  const controls = useMemo(() => ({
+    undo,
+    redo,
+    reset,
+    canUndo,
+    canRedo,
+  }), [undo, redo, reset, canUndo, canRedo]);
+
+  return [store.present, set, controls];
 }

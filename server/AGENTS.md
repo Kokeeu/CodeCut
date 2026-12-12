@@ -1,6 +1,6 @@
 # Agente del servidor
 
-Eres el agente del backend de Codecut. Tu árbol es `server/`. La guía de la raíz (`../Agents.md`) fija el contrato con el cliente. El cliente arma el estado; tú lo validas, lo encolas y lo conviertes en un MP4 9:16.
+Eres el agente del backend de Codecut. Tu árbol es `server/`. La guía de la raíz (`../AGENTS.md`) fija el contrato con el cliente. El cliente arma el estado; tú lo validas, lo encolas y lo conviertes en un MP4 9:16.
 
 ## Alcance
 
@@ -26,7 +26,8 @@ Variables: `PORT`, `HOST`, `CORS_ORIGINS`, `MAX_UPLOAD_FILE_MB` (1024), `MAX_UPL
 | `lib/validateInputs.js` | Probe de los videos subidos | Codificar |
 | `lib/ffmpegPipeline.js` | Grafo, textos temporales, PIP, overlay | Ejecutar el proceso |
 | `lib/ffmpegRunner.js` | `spawn` de `ffmpeg-static`, progreso, cancelación, timeout de stall | Decidir filtros |
-| `lib/exportConfig.js` | Resolución, fps, CRF, preset, techo VBR | Leer el body HTTP |
+| `lib/gpuEncoders.js` | Detección de encoders H.264 GPU y flags por encoder | Encolar o escribir archivos |
+| `lib/exportConfig.js` | Resolución, fps, CRF, preset, techo VBR, flag GPU | Leer el body HTTP |
 | `lib/jobs.js` | Memoria + `temp/jobs`, TTL 15 min, estados públicos | Cola |
 | `lib/queue.js` | Máximo 2 jobs concurrentes | Persistencia |
 | `lib/youtubeDownloader.js` | Args de yt-dlp, progreso, archivo de salida dentro del workdir | Playlists, cookies, directos |
@@ -36,7 +37,7 @@ Estados de job: en curso, `ready`, `error`, `cancelled`. Al reiniciar, un job a 
 
 ## Pipeline
 
-Por clip: trim, recorte `crop` opcional (antes del `split`), video principal escalado, fondo cover + `gblur` + `eq`, PIP, overlay PNG del ranking colaborativo y textos `drawtext` con `textfile=` y `enable='between(t,...)'` en tiempo local del clip. Entre clips: las cadenas consecutivas sin transición se agrupan en un solo `concat=n=k`; los límites de grupo usan `xfade` de video y `acrossfade` de audio (moviendo y fundiendo cada clip ya compuesto con sus textos). Audio de salida: AAC estéreo, 48 kHz, faststart, `yuv420p`, H.264 high, `avc1`.
+Por clip: trim, recorte `crop` opcional (antes del `split`), video principal escalado (con `frameBorder` opcional), fondo cover + `gblur` + `eq`, PIP (con `setpts` por velocidad, borde antes de opacidad y `borderRadius` vía máscara `alphamerge`), degradados `scrimTop`/`scrimBottom`, barra de progreso `progressBar`, overlay PNG del ranking colaborativo, overlays PNG de textos enriquecidos (`textOverlays`, incluyendo `outAnimation`) y textos `drawtext` (`typewriter`/`karaoke` con `karaokeBaseWidth` y `karaokeColor`) vía `textfile=` y `enable='between(t,...)'` en tiempo local del clip. Entre clips: las transiciones adyacentes se acotan mutuamente (`resolveAllXfades`), las cadenas consecutivas sin transición se agrupan en `concat=n=k` y los límites de grupo usan `xfade` + `acrossfade`. Audio de salida: AAC estéreo, 48 kHz, refuerzo `volume` hasta `2.0`, faststart, `yuv420p`, H.264 high (`libx264` o encoder GPU opt-in con fallback automático), `avc1`.
 
 `OUTPUT_W = 1080` y `OUTPUT_H = 1920` son la base de diseño. `exportConfig` produce el tamaño real (`OUTPUT_W_DYN`). Escala posiciones, PIP y grosor de borde con `OUTPUT_W_DYN / OUTPUT_W`. No sustituyas esa base por la resolución del request.
 

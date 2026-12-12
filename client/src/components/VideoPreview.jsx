@@ -68,7 +68,7 @@ function snapValue(value, targets, threshold = SNAP_THRESHOLD) {
 const VideoPreview = forwardRef(function VideoPreview(
   {
     clip, fileUrl, nextClipFileUrl, isPlaying, onTimeUpdate, onClipEnded, onPlayStateChange,
-    meta, onTransformChange, selectedTextId, onSelectText, onUpdateText,
+    meta, onTransformChange, selectedTextId, onSelectText, onUpdateText, onDuplicateText, onDeleteText,
     currentOffset, files, showGuides, showSafeZone = false, incoming,
   },
   ref
@@ -92,6 +92,7 @@ const VideoPreview = forwardRef(function VideoPreview(
   const offsetRef = useRef(currentOffset);
   const clipIdRef = useRef(clip?.id);
   const lastBgPaintRef = useRef(0);
+  const audioBoostRef = useRef({ el: null, ctx: null, gain: null });
   offsetRef.current = currentOffset;
   isPlayingRef.current = isPlaying;
   clipIdRef.current = clip?.id;
@@ -254,6 +255,23 @@ const VideoPreview = forwardRef(function VideoPreview(
     }
   }, [clip?.speed, clip?.id]);
 
+  useEffect(() => {
+    const pv = pipVideoRef.current;
+    if (!pv || !clip?.pip?.enabled || !clip?.pip?.fileId) return undefined;
+    const rate = Math.max(0.0625, Math.min(16, clip.speed || 1));
+    const syncPip = () => {
+      pv.playbackRate = rate;
+      pv.currentTime = Math.max(0, offsetRef.current || 0);
+      if (isPlayingRef.current && pv.paused) pv.play().catch(() => {});
+    };
+    if (pv.readyState >= 1) {
+      syncPip();
+      return undefined;
+    }
+    pv.addEventListener('loadedmetadata', syncPip, { once: true });
+    return () => pv.removeEventListener('loadedmetadata', syncPip);
+  }, [clip?.pip?.enabled, clip?.pip?.fileId, clip?.id, clip?.speed]);
+
   const transStyles = useMemo(
     () => (incoming ? getPreviewTransitionStyles(incoming.type, incoming.progress) : null),
     [incoming]
@@ -264,8 +282,34 @@ const VideoPreview = forwardRef(function VideoPreview(
     const audio = clip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioOut : 1;
     v.muted = audio.mute || false;
-    const volume = Math.max(0, Math.min(1, (audio.volume ?? 1) * clipAudioGain(audio, currentOffset, clip) * gain));
-    v.volume = audio.mute ? 0 : volume;
+    const rawTarget = Math.max(0, Math.min(2, (audio.volume ?? 1) * clipAudioGain(audio, currentOffset, clip) * gain));
+    const desired = audio.mute ? 0 : rawTarget;
+
+    if (desired > 1 && !audioBoostRef.current.gain && typeof window !== 'undefined') {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaElementSource(v);
+          const gainNode = ctx.createGain();
+          source.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          audioBoostRef.current = { el: v, ctx, gain: gainNode };
+        } catch {
+          // Fall back to standard HTMLMediaElement volume clamping.
+        }
+      }
+    }
+
+    if (audioBoostRef.current.gain && audioBoostRef.current.el === v) {
+      v.volume = 1;
+      audioBoostRef.current.gain.gain.value = desired;
+      if (isPlayingRef.current && audioBoostRef.current.ctx?.state === 'suspended') {
+        audioBoostRef.current.ctx.resume().catch(() => {});
+      }
+    } else {
+      v.volume = Math.max(0, Math.min(1, desired));
+    }
   }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles]);
 
   useEffect(() => {
@@ -410,7 +454,7 @@ const VideoPreview = forwardRef(function VideoPreview(
     if (!card) return undefined;
     const onWheel = (e) => {
       if (!clip || !onTransformChange) return;
-      if (e.target.closest('[data-text-item]') || e.target.closest('[data-text-handle]') || e.target.closest('[data-inline-editor]')) return;
+      if (e.target.closest('[data-text-item]') || e.target.closest('[data-text-handle]') || e.target.closest('[data-text-toolbar]') || e.target.closest('[data-inline-editor]')) return;
       e.preventDefault();
       const cur = clip.transform || { x: 0, y: 0, scale: 1 };
       const factor = Math.exp(-e.deltaY * 0.0015);
@@ -453,7 +497,7 @@ const VideoPreview = forwardRef(function VideoPreview(
   }, [selectedTextId, texts, cardH, clip?.id]);
 
   const startVideoDrag = (e) => {
-    if (e.target.closest('[data-inline-editor]')) return;
+    if (e.target.closest('[data-inline-editor]') || e.target.closest('[data-text-toolbar]') || e.target.closest('[data-text-handle]')) return;
     setEditingTextId(null);
     onSelectText?.(null);
     if (!clip || !onTransformChange) return;
@@ -508,36 +552,80 @@ const VideoPreview = forwardRef(function VideoPreview(
     };
   };
 
-  const onPointerMove = (e) => {
+  const startRotate = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const text = texts.find((x) => x.id === selectedTextId);
+    const el = textRefs.current[selectedTextId];
+    if (!text || !el) return;
+    const r = el.getBoundingClientRect();
+    const center = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    const startAngle = Math.atan2(e.clientY - center.y, e.clientX - center.x) * (180 / Math.PI);
+    cardRef.current?.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: 'rotate',
+      textId: selectedTextId,
+      center,
+      startAngle,
+      baseRotation: Number(text.rotation) || 0,
+    };
+  };
+
+  const dragRafRef = useRef(null);
+  const pendingDragEventRef = useRef(null);
+
+  useEffect(() => () => {
+    if (rewindRef.current) {
+      clearInterval(rewindRef.current);
+      rewindRef.current = null;
+    }
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    if (audioBoostRef.current.ctx) {
+      audioBoostRef.current.ctx.close().catch(() => {});
+      audioBoostRef.current = { el: null, ctx: null, gain: null };
+    }
+  }, []);
+
+  const applyDragPointer = (clientX, clientY, disableSnap) => {
     const d = dragRef.current;
     if (!d) return;
-    const disableSnap = e.altKey;
     if (d.kind === 'video') {
-      const dx = (e.clientX - d.startX) / DISPLAY_SCALE;
-      const dy = (e.clientY - d.startY) / DISPLAY_SCALE;
+      const dx = (clientX - d.startX) / DISPLAY_SCALE;
+      const dy = (clientY - d.startY) / DISPLAY_SCALE;
       const rawX = clamp(d.baseX + dx, -4000, 4000);
       const rawY = clamp(d.baseY + dy, -4000, 4000);
       const sx = disableSnap ? { value: rawX, snappedTo: null } : snapValue(rawX, [0], VIDEO_SNAP_THRESHOLD);
       const sy = disableSnap ? { value: rawY, snappedTo: null } : snapValue(rawY, [0], VIDEO_SNAP_THRESHOLD);
+      const nextX = Math.round(sx.value);
+      const nextY = Math.round(sy.value);
+      if (d.lastX === nextX && d.lastY === nextY) return;
+      d.lastX = nextX;
+      d.lastY = nextY;
       onTransformChange?.({
         ...d.cur,
-        x: Math.round(sx.value),
-        y: Math.round(sy.value),
+        x: nextX,
+        y: nextY,
       });
       setSnapGuides({
         x: sx.snappedTo === 0 ? EXPORT_W / 2 : null,
         y: sy.snappedTo === 0 ? 360 : null,
-        label: `X ${Math.round(sx.value)} · Y ${Math.round(sy.value)}`,
+        label: `X ${nextX} · Y ${nextY}`,
       });
     } else if (d.kind === 'text') {
-      const dx = (e.clientX - d.startX) / DISPLAY_SCALE;
-      const dy = (e.clientY - d.startY) / DISPLAY_SCALE;
+      const dx = (clientX - d.startX) / DISPLAY_SCALE;
+      const dy = (clientY - d.startY) / DISPLAY_SCALE;
       const rawX = clamp(d.baseX + dx, -2000, 3000);
       const rawY = clamp(d.baseY + dy, -2000, 3000);
       const sx = disableSnap ? { value: rawX, snappedTo: null } : snapValue(rawX, d.snapXTargets);
       const sy = disableSnap ? { value: rawY, snappedTo: null } : snapValue(rawY, d.snapYTargets);
       const finalX = Math.round(sx.value);
       const finalY = Math.round(sy.value);
+      if (d.lastX === finalX && d.lastY === finalY) return;
+      d.lastX = finalX;
+      d.lastY = finalY;
       onUpdateText?.(d.textId, { x: finalX, y: finalY });
       setSnapGuides({
         x: sx.snappedTo,
@@ -545,15 +633,48 @@ const VideoPreview = forwardRef(function VideoPreview(
         label: `X ${finalX} · Y ${finalY}`,
       });
     } else if (d.kind === 'resize') {
-      const dist = Math.hypot(e.clientX - d.opposite.x, e.clientY - d.opposite.y);
+      const dist = Math.hypot(clientX - d.opposite.x, clientY - d.opposite.y);
       const scale = dist / d.startDist;
       const nextSize = Math.round(clamp(d.startSize * scale, 12, 200));
+      if (d.lastSize === nextSize) return;
+      d.lastSize = nextSize;
       onUpdateText?.(d.textId, { size: nextSize });
       setSnapGuides({ x: null, y: null, label: `${nextSize} px` });
+    } else if (d.kind === 'rotate') {
+      const curAngle = Math.atan2(clientY - d.center.y, clientX - d.center.x) * (180 / Math.PI);
+      let deg = d.baseRotation + (curAngle - d.startAngle);
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
+      const snapped = disableSnap
+        ? { value: deg, snappedTo: null }
+        : snapValue(deg, [-180, -135, -90, -45, 0, 45, 90, 135, 180], 5);
+      const nextRot = Math.round(snapped.value);
+      if (d.lastRot === nextRot) return;
+      d.lastRot = nextRot;
+      onUpdateText?.(d.textId, { rotation: nextRot });
+      setSnapGuides({ x: null, y: null, label: `${nextRot}°` });
     }
   };
 
+  const onPointerMove = (e) => {
+    if (!dragRef.current) return;
+    pendingDragEventRef.current = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey };
+    if (dragRafRef.current) return;
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = null;
+      const pending = pendingDragEventRef.current;
+      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey);
+    });
+  };
+
   const endDrag = () => {
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+      const pending = pendingDragEventRef.current;
+      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey);
+    }
+    pendingDragEventRef.current = null;
     dragRef.current = null;
     setSnapGuides(null);
   };
@@ -641,31 +762,140 @@ const VideoPreview = forwardRef(function VideoPreview(
             );
           })()
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-slate-600 text-sm pointer-events-none">
+          <div className="absolute inset-0 flex items-center justify-center text-ink-muted text-sm pointer-events-none">
             Ningún clip seleccionado
           </div>
         )}
 
-        {handles && CORNERS.map((corner) => (
-          <div
-            key={corner}
-            data-text-handle
-            onPointerDown={(e) => startResize(e, corner)}
-            style={{
-              position: 'absolute',
-              left: `${handles[corner].x - 5}px`,
-              top: `${handles[corner].y - 5}px`,
-              width: '10px',
-              height: '10px',
-              background: '#1688ff',
-              border: '1.5px solid #fff',
-              borderRadius: '2px',
-              cursor: CORNER_CURSOR[corner],
-              zIndex: 40,
-              touchAction: 'none',
-            }}
-          />
-        ))}
+        {handles && !editingText && (
+          <>
+            {CORNERS.map((corner) => (
+              <div
+                key={corner}
+                data-text-handle
+                onPointerDown={(e) => startResize(e, corner)}
+                className="bg-accent border-[1.5px] border-white rounded-[2px]"
+                style={{
+                  position: 'absolute',
+                  left: `${handles[corner].x - 5}px`,
+                  top: `${handles[corner].y - 5}px`,
+                  width: '10px',
+                  height: '10px',
+                  cursor: CORNER_CURSOR[corner],
+                  zIndex: 40,
+                  touchAction: 'none',
+                }}
+              />
+            ))}
+            {(() => {
+              const centerX = (handles.nw.x + handles.ne.x) / 2;
+              const rotTop = Math.max(8, handles.nw.y - 26);
+              const showToolbarAbove = handles.se.y > cardH - 54;
+              const toolbarTop = showToolbarAbove
+                ? Math.max(8, handles.nw.y - 62)
+                : Math.min(cardH - 36, handles.se.y + 10);
+              const cardW = cardH * (9 / 16);
+              const clampedCenterX = Math.max(86, Math.min(cardW - 86, centerX));
+              return (
+                <>
+                  <div
+                    className="pointer-events-none bg-signal/70"
+                    style={{
+                      position: 'absolute',
+                      left: `${centerX - 0.5}px`,
+                      top: `${rotTop + 12}px`,
+                      width: '1px',
+                      height: `${Math.max(4, handles.nw.y - (rotTop + 12))}px`,
+                      zIndex: 39,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-text-handle
+                    onPointerDown={startRotate}
+                    onClick={(e) => e.stopPropagation()}
+                    title="Arrastra para rotar el texto (Alt para rotar sin ajuste)"
+                    aria-label="Rotar texto"
+                    className="rounded-full bg-editor-panel border-[1.5px] border-signal text-signal hover:bg-signal hover:text-editor-bg transition-colors flex items-center justify-center shadow-panel"
+                    style={{
+                      position: 'absolute',
+                      left: `${centerX - 8}px`,
+                      top: `${rotTop}px`,
+                      width: '16px',
+                      height: '16px',
+                      cursor: 'grab',
+                      zIndex: 41,
+                      touchAction: 'none',
+                    }}
+                  >
+                    <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <path d="M9.5 6a3.5 3.5 0 1 1-1.05-2.5M9.5 2.5v2h-2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                  <div
+                    data-text-toolbar
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-editor-panel/95 border border-glass-border-strong shadow-panel-lg backdrop-blur-md"
+                    style={{
+                      position: 'absolute',
+                      left: `${clampedCenterX}px`,
+                      top: `${toolbarTop}px`,
+                      transform: 'translateX(-50%)',
+                      zIndex: 42,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setEditingTextId(selectedTextId)}
+                      title="Editar contenido"
+                      aria-label="Editar texto"
+                      className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink hover:bg-accent/20 hover:text-signal transition-colors focus-ring"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateText?.(selectedTextId, { x: 540, align: 'center' })}
+                      title="Centrar horizontalmente"
+                      aria-label="Centrar texto horizontalmente"
+                      className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                    >
+                      Centrar
+                    </button>
+                    {onDuplicateText && (
+                      <button
+                        type="button"
+                        onClick={() => onDuplicateText(selectedTextId)}
+                        title="Duplicar texto (Ctrl+D)"
+                        aria-label="Duplicar texto"
+                        className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                      >
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                          <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+                          <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
+                        </svg>
+                      </button>
+                    )}
+                    {onDeleteText && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteText(selectedTextId)}
+                        title="Eliminar texto (Supr)"
+                        aria-label="Eliminar texto"
+                        className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
+                      >
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                          <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </>
+        )}
 
         {/* Guías magnéticas durante arrastre */}
         {snapGuides && (
@@ -717,7 +947,7 @@ const VideoPreview = forwardRef(function VideoPreview(
             <textarea
               ref={inlineInputRef}
               value={editingText.text || ''}
-              maxLength={100}
+              maxLength={280}
               rows={2}
               onChange={(e) => onUpdateText?.(editingText.id, { text: e.target.value })}
               onKeyDown={(e) => {

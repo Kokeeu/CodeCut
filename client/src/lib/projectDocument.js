@@ -1,4 +1,4 @@
-import { DEFAULT_META, DEFAULT_TRANSITION } from './projectDefaults.js';
+import { DEFAULT_META, DEFAULT_TRANSITION, TEMPLATES } from './projectDefaults.js';
 import { sanitizeTransition } from './transitions.js';
 import { normalizeCrop } from './crop.js';
 import { applyThemeToDocument } from './templateThemes.js';
@@ -288,7 +288,7 @@ function reduceDocumentAction(document, action) {
       };
 
     case 'theme/applied':
-      return applyThemeToDocument(document, action.themeId);
+      return applyThemeToDocument(document, action.themeId, TEMPLATES);
 
     case 'document/replaced':
       return {

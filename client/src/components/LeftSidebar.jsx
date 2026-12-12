@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef, useState } from 'react';
 import FilePool from './FilePool.jsx';
 import TemplatesPanel from './TemplatesPanel.jsx';
 import VideoUploader from './VideoUploader.jsx';
@@ -6,6 +6,8 @@ import YouTubeImporter from './YouTubeImporter.jsx';
 import { MAX_MEDIA_FILES } from '../lib/mediaImport.js';
 import { TEXT_PRESETS } from '../lib/textPresets.js';
 import { FONT_CSS } from '../lib/fonts.js';
+import { parseTimedLyrics } from '../lib/lyricsParser.js';
+import useToast from '../hooks/useToast.js';
 
 const TABS = [
   { id: 'media', label: 'Medios' },
@@ -75,11 +77,18 @@ function LayerArrow({ direction }) {
 export default memo(function LeftSidebar({
   files, onAddClip, onFilesAdded, onPreviewFile, templates, onApplyTemplate,
   onApplyTheme, activeThemeId,
-  hasClips, onAddText, activeClip, collapsed, onToggleCollapse, embedded,
+  hasClips, clips, transitions, meta, onAddText, onAddTextsBatch, activeClip, onToggleCollapse, embedded,
   selectedTextId, onSelectText, onReorderText, previewPoster,
   onDeleteFile, fileUsage,
   activeTab = 'media', onTabChange, showTabs = true,
 }) {
+  const uploaderRef = useRef(null);
+  const lyricsFileRef = useRef(null);
+  const [mediaDragging, setMediaDragging] = useState(false);
+  const [showLyricsImport, setShowLyricsImport] = useState(false);
+  const [lyricsDraft, setLyricsDraft] = useState('');
+  const [lyricsMode, setLyricsMode] = useState('karaoke');
+  const toast = useToast();
   const tabIcons = {
     media: MediaIcon,
     text: TextIcon,
@@ -87,39 +96,7 @@ export default memo(function LeftSidebar({
   };
   const ActiveTabIcon = tabIcons[activeTab];
   const activeTexts = activeClip?.texts || [];
-
-  if (collapsed) {
-    return (
-      <div className="w-14 h-full flex flex-col items-center py-2 gap-1 studio-sidebar backdrop-blur-xl border-r border-glass-border shrink-0">
-        {TABS.map((tab) => {
-          const Icon = tabIcons[tab.id];
-          return (
-            <button
-              key={tab.id}
-              onClick={() => { onTabChange?.(tab.id); onToggleCollapse?.(); }}
-              className={[
-                'w-10 h-10 rounded-lg flex items-center justify-center transition-all duration-150',
-                activeTab === tab.id
-                  ? 'bg-accent/15 text-accent'
-                  : 'text-neutral-500 hover:text-neutral-300 hover:bg-white/5',
-              ].join(' ')}
-              title={tab.label}
-            >
-              <Icon />
-            </button>
-          );
-        })}
-        <div className="flex-1" />
-        <button
-          onClick={onToggleCollapse}
-          className="w-10 h-10 rounded-lg flex items-center justify-center text-neutral-500 hover:text-neutral-300 hover:bg-white/5 transition-all"
-          title="Expandir panel"
-        >
-          <CollapseIcon collapsed />
-        </button>
-      </div>
-    );
-  }
+  const stackedTexts = activeTexts.map((text, index) => ({ text, index })).reverse();
 
   return (
     <aside
@@ -136,12 +113,16 @@ export default memo(function LeftSidebar({
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => onTabChange?.(tab.id)}
+              title={tab.label}
+              aria-label={tab.label}
+              aria-pressed={activeTab === tab.id}
               className={[
-                'flex-1 flex items-center justify-center gap-1.5 py-3 text-[12px] font-medium transition-all duration-150 relative',
+                'flex-1 flex items-center justify-center gap-1.5 py-3 text-[12px] font-medium transition-all duration-150 relative focus-ring',
                 activeTab === tab.id
-                  ? 'text-neutral-100'
-                  : 'text-neutral-500 hover:text-neutral-300',
+                  ? 'text-ink'
+                  : 'text-ink-muted hover:text-ink',
               ].join(' ')}
             >
               <Icon />
@@ -157,16 +138,18 @@ export default memo(function LeftSidebar({
               {ActiveTabIcon ? <ActiveTabIcon /> : null}
             </span>
             <div className="min-w-0">
-              <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-neutral-600">Biblioteca</div>
-              <div className="text-xs font-semibold text-neutral-200">{TABS.find((tab) => tab.id === activeTab)?.label}</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">Biblioteca</div>
+              <div className="text-xs font-semibold text-ink">{TABS.find((tab) => tab.id === activeTab)?.label}</div>
             </div>
           </div>
         )}
         {!embedded && onToggleCollapse && (
           <button
+            type="button"
             onClick={onToggleCollapse}
-            className="hidden md:flex w-9 items-center justify-center text-neutral-500 hover:text-neutral-300 hover:bg-white/5 transition-colors"
+            className="hidden md:flex w-9 items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
             title="Contraer panel"
+            aria-label="Contraer panel"
           >
             <CollapseIcon />
           </button>
@@ -175,9 +158,29 @@ export default memo(function LeftSidebar({
 
       <div className="flex-1 overflow-y-auto p-2 scrollbar-thin">
         {activeTab === 'media' && (
-          <div className="flex flex-col gap-2 animate-fade-in">
-            <FilePool files={files} onAddClip={onAddClip} onFilesAdded={onFilesAdded} onPreviewFile={onPreviewFile} onDeleteFile={onDeleteFile} fileUsage={fileUsage} vertical />
-            <VideoUploader onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
+          <div
+            onDragOver={(e) => { e.preventDefault(); setMediaDragging(true); }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setMediaDragging(false);
+            }}
+            onDrop={(e) => {
+              setMediaDragging(false);
+              uploaderRef.current?.handleDropEvent(e);
+            }}
+            className={[
+              'flex flex-col gap-2 animate-fade-in rounded-xl transition-colors min-h-full',
+              mediaDragging ? 'ring-2 ring-dashed ring-accent bg-accent/10 p-1.5' : '',
+            ].join(' ')}
+          >
+            <FilePool
+              files={files}
+              onAddClip={onAddClip}
+              onPreviewFile={onPreviewFile}
+              onDeleteFile={onDeleteFile}
+              onRequestRelink={() => uploaderRef.current?.openFilePicker()}
+              fileUsage={fileUsage}
+            />
+            <VideoUploader ref={uploaderRef} onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
             <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
           </div>
         )}
@@ -220,6 +223,104 @@ export default memo(function LeftSidebar({
               Añadir texto al clip
             </button>
 
+            {onAddTextsBatch && (
+              <div className="rounded-xl bg-glass-panel border border-glass-border overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowLyricsImport((prev) => !prev)}
+                  disabled={!activeClip}
+                  aria-expanded={showLyricsImport}
+                  className="w-full px-2.5 py-2 flex items-center justify-between text-[11px] font-semibold text-ink hover:bg-white/[0.03] disabled:opacity-40 focus-ring"
+                >
+                  <span>Importar letra (.lrc / .srt)</span>
+                  <span className="text-[10px] font-mono text-signal">{showLyricsImport ? '−' : '+'}</span>
+                </button>
+                {showLyricsImport && activeClip && (
+                  <div className="p-2.5 pt-1 border-t border-glass-border/70 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setLyricsMode('karaoke')}
+                          aria-pressed={lyricsMode === 'karaoke'}
+                          className={[
+                            'h-6 px-2 rounded-md border text-[10px] font-semibold focus-ring',
+                            lyricsMode === 'karaoke'
+                              ? 'bg-accent/15 border-accent/40 text-signal'
+                              : 'bg-black/15 border-glass-border text-ink-muted hover:text-ink',
+                          ].join(' ')}
+                        >
+                          Karaoke
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLyricsMode('subtitle')}
+                          aria-pressed={lyricsMode === 'subtitle'}
+                          className={[
+                            'h-6 px-2 rounded-md border text-[10px] font-semibold focus-ring',
+                            lyricsMode === 'subtitle'
+                              ? 'bg-accent/15 border-accent/40 text-signal'
+                              : 'bg-black/15 border-glass-border text-ink-muted hover:text-ink',
+                          ].join(' ')}
+                        >
+                          Subtítulo
+                        </button>
+                      </div>
+                      <input
+                        ref={lyricsFileRef}
+                        type="file"
+                        accept=".lrc,.srt,.txt,text/plain"
+                        className="hidden"
+                        onChange={async (event) => {
+                          const f = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!f) return;
+                          try {
+                            setLyricsDraft(await f.text());
+                          } catch {
+                            toast.error('No se pudo leer el archivo de letras.');
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => lyricsFileRef.current?.click()}
+                        className="h-6 px-2 rounded-md border border-glass-border bg-black/15 text-[10px] font-semibold text-ink-muted hover:text-ink focus-ring"
+                      >
+                        Archivo…
+                      </button>
+                    </div>
+                    <textarea
+                      value={lyricsDraft}
+                      onChange={(e) => setLyricsDraft(e.target.value)}
+                      rows={4}
+                      placeholder={'[00:01.00] Primera línea\n[00:04.20] Segunda línea\no pega líneas sin tiempos…'}
+                      className="w-full text-[11px] font-mono leading-snug resize-y"
+                    />
+                    <button
+                      type="button"
+                      disabled={!lyricsDraft.trim()}
+                      onClick={() => {
+                        const clipDur = Math.max(0.5, (Number(activeClip.sourceEnd) || 0) - (Number(activeClip.sourceStart) || 0));
+                        const parsed = parseTimedLyrics(lyricsDraft, clipDur, { mode: lyricsMode });
+                        if (parsed.length === 0) {
+                          toast.error('No se encontraron líneas válidas.');
+                          return;
+                        }
+                        onAddTextsBatch(parsed);
+                        setLyricsDraft('');
+                        setShowLyricsImport(false);
+                        toast.success(`${parsed.length} líneas añadidas al clip.`);
+                      }}
+                      className="w-full h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-white disabled:opacity-40 focus-ring"
+                    >
+                      Añadir líneas al clip
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {!activeClip && (
               <div className="p-3 rounded-xl bg-glass-panel border border-glass-border">
                 <p className="text-[11px] text-neutral-500 text-center leading-relaxed">
@@ -231,11 +332,11 @@ export default memo(function LeftSidebar({
             {activeClip && activeTexts.length > 0 && (
               <div className="rounded-xl bg-glass-panel border border-glass-border overflow-hidden">
                 <div className="flex items-center justify-between px-2.5 py-2 border-b border-glass-border bg-black/15">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500">Capas del clip</span>
-                  <span className="text-[9px] font-mono text-neutral-600">{activeTexts.length}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Capas del clip</span>
+                  <span className="text-[10px] font-mono text-ink-muted">{activeTexts.length}</span>
                 </div>
                 <div className="p-1.5 flex flex-col gap-1">
-                  {activeTexts.map((text, index) => {
+                  {stackedTexts.map(({ text, index }) => {
                     const label = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto vacío';
                     const selected = text.id === selectedTextId;
                     return (
@@ -252,17 +353,17 @@ export default memo(function LeftSidebar({
                           type="button"
                           onClick={() => onSelectText?.(text.id)}
                           aria-pressed={selected}
-                          title={`Texto ${index + 1}: ${label}`}
+                          title={`Capa ${index + 1}: ${label}`}
                           className="flex-1 min-w-0 flex items-center gap-1.5 text-left focus-ring rounded-md px-0.5"
                         >
                           <span
                             className="w-1.5 h-1.5 rounded-full shrink-0"
                             style={{ backgroundColor: text.color || '#ffffff', opacity: text.hidden ? 0.35 : 1 }}
                           />
-                          <span className="font-mono text-[9px] text-neutral-600">{index + 1}</span>
+                          <span className="font-mono text-[10px] text-ink-muted">{index + 1}</span>
                           <span className={[
-                            'truncate text-[10px] font-medium',
-                            text.hidden ? 'line-through text-neutral-600' : (selected ? 'text-signal' : 'text-neutral-300'),
+                            'truncate text-[11px] font-medium',
+                            text.hidden ? 'line-through text-ink-subtle' : (selected ? 'text-signal' : 'text-ink'),
                           ].join(' ')}>{label}</span>
                         </button>
                         <button
@@ -271,7 +372,7 @@ export default memo(function LeftSidebar({
                           disabled={index === activeTexts.length - 1}
                           title="Subir capa"
                           aria-label="Subir capa"
-                          className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-200 hover:bg-white/5 disabled:opacity-25 disabled:cursor-not-allowed focus-ring"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-25 disabled:cursor-not-allowed focus-ring"
                         >
                           <LayerArrow direction={1} />
                         </button>
@@ -281,7 +382,7 @@ export default memo(function LeftSidebar({
                           disabled={index === 0}
                           title="Bajar capa"
                           aria-label="Bajar capa"
-                          className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-200 hover:bg-white/5 disabled:opacity-25 disabled:cursor-not-allowed focus-ring"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-25 disabled:cursor-not-allowed focus-ring"
                         >
                           <LayerArrow direction={-1} />
                         </button>
@@ -289,8 +390,8 @@ export default memo(function LeftSidebar({
                     );
                   })}
                 </div>
-                <p className="px-2.5 pb-2 text-[9px] leading-snug text-neutral-600">
-                  El último texto de la lista se dibuja encima.
+                <p className="px-2.5 pb-2 text-[10px] leading-snug text-ink-muted">
+                  Las capas superiores se dibujan encima.
                 </p>
               </div>
             )}
@@ -312,8 +413,10 @@ export default memo(function LeftSidebar({
             onApplyTheme={onApplyTheme}
             activeThemeId={activeThemeId}
             hasClips={hasClips}
+            clips={clips}
+            transitions={transitions}
+            meta={meta}
             previewPoster={previewPoster}
-            vertical
           />
         )}
       </div>

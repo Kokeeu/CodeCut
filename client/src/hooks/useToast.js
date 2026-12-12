@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 let toasts = [];
 const listeners = new Set();
@@ -25,7 +25,16 @@ function removeToast(id) {
   emit();
 }
 
-export default function useToast() {
+const TOAST_ACTIONS = Object.freeze({
+  addToast,
+  removeToast,
+  success: (message, duration) => addToast(message, 'success', duration),
+  error: (message, duration) => addToast(message, 'error', duration || 5000),
+  info: (message, duration) => addToast(message, 'info', duration),
+  warning: (message, duration) => addToast(message, 'warning', duration || 4000),
+});
+
+export function useToastList() {
   const [list, setList] = useState(toasts);
 
   useEffect(() => {
@@ -35,18 +44,10 @@ export default function useToast() {
     return () => listeners.delete(onChange);
   }, []);
 
-  const success = useCallback((message, duration) => addToast(message, 'success', duration), []);
-  const error = useCallback((message, duration) => addToast(message, 'error', duration || 5000), []);
-  const info = useCallback((message, duration) => addToast(message, 'info', duration), []);
-  const warning = useCallback((message, duration) => addToast(message, 'warning', duration || 4000), []);
+  return { toasts: list, removeToast };
+}
 
-  return {
-    toasts: list,
-    addToast,
-    removeToast,
-    success,
-    error,
-    info,
-    warning,
-  };
+// Callers that only dispatch notifications do not subscribe to toast list updates.
+export default function useToast() {
+  return TOAST_ACTIONS;
 }

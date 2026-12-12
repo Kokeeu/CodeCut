@@ -17,6 +17,7 @@ function collectActivePaths() {
   for (const job of jobs.values()) {
     if (!ACTIVE_JOB_STATUSES.has(job.status)) continue;
     if ((job.kind || 'export') === 'export') hasActiveExport = true;
+    if (job.workDir) dirs.add(path.resolve(job.workDir));
     const candidates = [job.outputPath, ...(job.cleanupPaths || []), ...(job.inputPaths || [])];
     for (const candidate of candidates) {
       if (!candidate) continue;
@@ -66,7 +67,9 @@ function removeOrphanJobTmpFiles(now) {
   if (!fs.existsSync(JOBS_DIR)) return 0;
   let deleted = 0;
   for (const file of fs.readdirSync(JOBS_DIR)) {
-    if (!file.endsWith('.tmp')) continue;
+    const isTmp = file.endsWith('.tmp');
+    const isOrphanJson = file.endsWith('.json') && !jobs.has(file.slice(0, -5));
+    if (!isTmp && !isOrphanJson) continue;
     const filePath = path.join(JOBS_DIR, file);
     try {
       const stat = fs.statSync(filePath);
@@ -114,12 +117,14 @@ function cleanupOldTempFiles() {
 }
 
 function startCleanupCron() {
-  cron.schedule('0 * * * *', () => {
+  cleanupOldTempFiles();
+  const task = cron.schedule('0 * * * *', () => {
     console.log('[cron] Running temp file cleanup...');
     cleanupOldTempFiles();
   });
-  
+
   console.log('[cron] Temp file cleanup scheduled (every hour)');
+  return task;
 }
 
 module.exports = { startCleanupCron, cleanupOldTempFiles, removeOldEntries };

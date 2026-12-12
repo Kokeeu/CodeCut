@@ -75,6 +75,28 @@ const ANIMATIONS = {
   },
 };
 
+export const OUT_ANIMATION_TYPES = [
+  { value: 'fade-out', label: 'Fundido de salida' },
+  { value: 'slide-down', label: 'Deslizar hacia abajo' },
+];
+
+export function getPreviewOutAnimationStyle(outAnimation, remainingSec, displayScale = 1) {
+  if (!outAnimation || !outAnimation.type) return {};
+  const dur = Math.max(0.05, Number(outAnimation.duration) || 0.35);
+  if (remainingSec >= dur) return {};
+  const progress = 1 - Math.max(0, Math.min(1, remainingSec / dur));
+  if (outAnimation.type === 'fade-out') {
+    return { opacityMultiplier: 1 - progress };
+  }
+  if (outAnimation.type === 'slide-down') {
+    return {
+      opacityMultiplier: 1 - progress,
+      transform: `translateY(${80 * displayScale * progress}px)`,
+    };
+  }
+  return {};
+}
+
 export function getKaraokeTokens(text) {
   const parts = String(text || '').match(/\S+|\s+/g) || [];
   const wordIndexes = [];
@@ -86,9 +108,11 @@ export function getKaraokeTokens(text) {
 
 export function getKaraokeHighlight(text, progress) {
   const { parts, wordIndexes } = getKaraokeTokens(text);
-  const n = Math.max(1, wordIndexes.length);
-  const count = Math.max(0, Math.min(n, Math.floor(Math.min(1, Math.max(0, progress)) * n + 1e-9)));
-  if (count <= 0) return '';
+  if (wordIndexes.length === 0) return '';
+  const p = Math.min(1, Math.max(0, Number(progress) || 0));
+  if (p <= 0) return '';
+  const n = wordIndexes.length;
+  const count = Math.max(1, Math.min(n, Math.floor(p * n) + 1));
   const lastPart = wordIndexes[count - 1];
   return parts.slice(0, lastPart + 1).join('');
 }

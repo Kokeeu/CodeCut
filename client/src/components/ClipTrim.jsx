@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import usePlaybackOffset from '../hooks/usePlaybackOffset.js';
+import { getPlaybackClock } from '../lib/playbackClock.js';
 import RangeSlider from './RangeSlider.jsx';
 
 function clamp(v, min, max) {
@@ -67,7 +68,7 @@ function TimecodeField({ label, seconds, onCommit, onStep }) {
       </button>
       <input
         type="text"
-        inputMode="decimal"
+        inputMode="text"
         value={display}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -93,34 +94,52 @@ function TimecodeField({ label, seconds, onCommit, onStep }) {
   );
 }
 
+const TrimPlayhead = memo(function TrimPlayhead({ clipId, sourceStart, safeDuration }) {
+  const currentOffset = usePlaybackOffset(clipId);
+  const playheadPct = clamp(((sourceStart + currentOffset) / safeDuration) * 100, 0, 100);
+  return (
+    <div
+      className="absolute top-0 bottom-0 w-0.5 bg-signal shadow-[0_0_8px_rgba(34,211,238,0.7)] pointer-events-none"
+      style={{ left: `${playheadPct}%` }}
+    />
+  );
+});
+
+function buildWaveformPath(peaks) {
+  if (!peaks || peaks.length === 0) return '';
+  let d = '';
+  for (let i = 0; i < peaks.length; i += 1) {
+    const h = Math.max(2, Math.min(100, (Number(peaks[i]) || 0) * 100));
+    const y = (100 - h) / 2;
+    d += `M${i + 0.15},${y.toFixed(1)}h0.7v${h.toFixed(1)}h-0.7z`;
+  }
+  return d;
+}
+
 export default function ClipTrim({ clip, file, onChange, onSeek }) {
-  const currentOffset = usePlaybackOffset(clip?.id);
   const trackRef = useRef(null);
-  const containerRef = useRef(null);
+  const rafRef = useRef(null);
+  const pendingClientXRef = useRef(null);
   const [dragging, setDragging] = useState(null);
   const [trimZoom, setTrimZoom] = useState(1);
-  const [scrollLeft, setScrollLeft] = useState(0);
-  
+
   const fileDuration = file?.duration || 0;
   const waveform = file?.waveform;
   const safeDuration = Math.max(0.01, fileDuration || 0.01);
   const maxSourceEnd = fileDuration > 0 ? fileDuration - 0.01 : 1e9;
-  
+
   const startPct = (clip.sourceStart / safeDuration) * 100;
   const endPct = (clip.sourceEnd / safeDuration) * 100;
-  const playheadPct = clamp(((clip.sourceStart + currentOffset) / safeDuration) * 100, 0, 100);
+  const waveformPath = useMemo(() => buildWaveformPath(waveform), [waveform]);
 
-  const getTimeFromEvent = useCallback((e) => {
-    if (!trackRef.current || !containerRef.current) return 0;
+  const getTimeFromClientX = useCallback((clientX) => {
+    if (!trackRef.current) return 0;
     const trackRect = trackRef.current.getBoundingClientRect();
-    const containerRect = containerRef.current.getBoundingClientRect();
-    
-    // Calcular la posición del click relativa al track completo
-    const clickX = e.clientX - trackRect.left;
-    const trackWidth = trackRect.width;
+    const clickX = clientX - trackRect.left;
+    const trackWidth = trackRect.width || 1;
     const pct = clamp(clickX / trackWidth, 0, 1);
     let t = pct * safeDuration;
-    
+
     const threshold = 0.15;
     if (Math.abs(t - 0) <= threshold) t = 0;
     else if (Math.abs(t - safeDuration) <= threshold) t = safeDuration;
@@ -128,13 +147,13 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
       const rounded = Math.round(t);
       if (Math.abs(t - rounded) <= threshold && rounded > 0 && rounded < safeDuration) t = rounded;
     }
-    
+
     return t;
   }, [safeDuration]);
 
-  const updateFromEvent = useCallback((e) => {
+  const updateFromClientX = useCallback((clientX) => {
     if (!dragging) return;
-    const t = getTimeFromEvent(e);
+    const t = getTimeFromClientX(clientX);
 
     if (dragging === 'start') {
       onChange({ sourceStart: clamp(t, 0, clip.sourceEnd - MIN_GAP), sourceEnd: clip.sourceEnd });
@@ -144,29 +163,48 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
       const clamped = clamp(t, clip.sourceStart, clip.sourceEnd);
       onSeek?.(clamped - clip.sourceStart);
     }
-  }, [dragging, getTimeFromEvent, clip.sourceStart, clip.sourceEnd, onChange, onSeek, safeDuration]);
+  }, [dragging, getTimeFromClientX, clip.sourceStart, clip.sourceEnd, maxSourceEnd, onChange, onSeek]);
 
   useEffect(() => {
     if (!dragging) return undefined;
-    const onMove = (e) => updateFromEvent(e);
-    const onUp = () => setDragging(null);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+    const onMove = (e) => {
+      pendingClientXRef.current = e.clientX;
+      if (rafRef.current) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (pendingClientXRef.current !== null) {
+          updateFromClientX(pendingClientXRef.current);
+        }
+      });
     };
-  }, [dragging, updateFromEvent]);
+    const onUp = () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+        if (pendingClientXRef.current !== null) updateFromClientX(pendingClientXRef.current);
+      }
+      pendingClientXRef.current = null;
+      setDragging(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [dragging, updateFromClientX]);
 
-  const onTrackMouseDown = (e) => {
+  const onTrackPointerDown = (e) => {
     setDragging('seek');
-    const t = getTimeFromEvent(e);
+    const t = getTimeFromClientX(e.clientX);
     const clamped = clamp(t, clip.sourceStart, clip.sourceEnd);
     onSeek?.(clamped - clip.sourceStart);
-  };
-
-  const handleScroll = (e) => {
-    setScrollLeft(e.target.scrollLeft);
   };
 
   const handleTimeInput = (handle, t) => {
@@ -189,12 +227,18 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
   };
 
   const setInPoint = () => {
-    const newStart = clip.sourceStart + currentOffset;
+    const clock = getPlaybackClock();
+    const offset = clock.clipId === clip.id ? clock.offset : 0;
+    const newStart = clip.sourceStart + offset;
+    if (newStart >= clip.sourceEnd - MIN_GAP) return;
     onChange({ sourceStart: clamp(newStart, 0, clip.sourceEnd - MIN_GAP), sourceEnd: clip.sourceEnd });
+    onSeek?.(0);
   };
 
   const setOutPoint = () => {
-    const newEnd = clip.sourceStart + currentOffset;
+    const clock = getPlaybackClock();
+    const offset = clock.clipId === clip.id ? clock.offset : 0;
+    const newEnd = clip.sourceStart + offset;
     onChange({ sourceStart: clip.sourceStart, sourceEnd: clamp(newEnd, clip.sourceStart + MIN_GAP, maxSourceEnd) });
   };
 
@@ -228,23 +272,22 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto" ref={containerRef} onScroll={handleScroll}>
+      <div className="overflow-x-auto">
         <div
           ref={trackRef}
-          onMouseDown={onTrackMouseDown}
-          className="relative h-16 rounded-lg bg-glass-panel cursor-pointer select-none border border-glass-border"
+          onPointerDown={onTrackPointerDown}
+          className="relative h-16 rounded-lg bg-glass-panel cursor-pointer select-none touch-none border border-glass-border"
           style={{ width: `${trackWidth}%`, minWidth: '100%' }}
         >
-          {waveform && (
-            <div className="absolute inset-0 flex items-center gap-px px-1 pointer-events-none opacity-40">
-              {waveform.map((peak, i) => (
-                <div
-                  key={i}
-                  className="flex-1 bg-neutral-400 rounded-t"
-                  style={{ height: `${Math.max(2, peak * 100)}%` }}
-                />
-              ))}
-            </div>
+          {waveformPath && (
+            <svg
+              viewBox={`0 0 ${waveform.length} 100`}
+              preserveAspectRatio="none"
+              className="absolute inset-0 w-full h-full px-1 pointer-events-none opacity-45 text-ink-muted"
+              aria-hidden="true"
+            >
+              <path d={waveformPath} fill="currentColor" />
+            </svg>
           )}
 
           <div
@@ -252,24 +295,25 @@ export default function ClipTrim({ clip, file, onChange, onSeek }) {
             style={{ left: `${startPct}%`, width: `${Math.max(0, endPct - startPct)}%` }}
           />
 
-          <div
-            className="absolute top-0 bottom-0 w-0.5 bg-signal shadow-[0_0_8px_rgba(34,211,238,0.7)] pointer-events-none"
-            style={{ left: `${playheadPct}%` }}
-          />
+          <TrimPlayhead clipId={clip?.id} sourceStart={clip.sourceStart} safeDuration={safeDuration} />
 
           <div
-            onMouseDown={(e) => { e.stopPropagation(); setDragging('start'); }}
-            className="absolute top-0 bottom-0 w-0.5 -ml-0.5 cursor-ew-resize bg-accent hover:bg-accent-hover hover:w-1 hover:-ml-1 z-10 transition-all"
+            onPointerDown={(e) => { e.stopPropagation(); setDragging('start'); }}
+            className="group/trim absolute top-0 bottom-0 w-3.5 -ml-[7px] cursor-ew-resize z-10 flex items-center justify-center touch-none"
             style={{ left: `${startPct}%` }}
             title="Inicio del recorte"
-          />
+          >
+            <span className="w-0.5 h-full bg-accent group-hover/trim:w-1 group-hover/trim:bg-signal transition-all" />
+          </div>
 
           <div
-            onMouseDown={(e) => { e.stopPropagation(); setDragging('end'); }}
-            className="absolute top-0 bottom-0 w-0.5 -ml-0.5 cursor-ew-resize bg-accent hover:bg-accent-hover hover:w-1 hover:-ml-1 z-10 transition-all"
+            onPointerDown={(e) => { e.stopPropagation(); setDragging('end'); }}
+            className="group/trim absolute top-0 bottom-0 w-3.5 -ml-[7px] cursor-ew-resize z-10 flex items-center justify-center touch-none"
             style={{ left: `${endPct}%` }}
             title="Fin del recorte"
-          />
+          >
+            <span className="w-0.5 h-full bg-accent group-hover/trim:w-1 group-hover/trim:bg-signal transition-all" />
+          </div>
         </div>
       </div>
 

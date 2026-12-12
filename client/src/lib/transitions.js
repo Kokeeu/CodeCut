@@ -38,9 +38,36 @@ export function transitionDuration(transition, clipA, clipB) {
   return Math.min(t.durationSec, maxDur);
 }
 
+export function resolveTransitionDurations(clips, transitions = []) {
+  const count = Math.max(0, (clips?.length || 0) - 1);
+  if (count === 0) return [];
+  const clipDurs = clips.map(clipOutputDuration);
+  const durs = new Array(count).fill(0);
+  for (let i = 0; i < count; i += 1) {
+    durs[i] = transitionDuration(transitions?.[i], clips[i], clips[i + 1]);
+  }
+  // Ensure adjacent transitions on both sides of any clip never exceed its duration.
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let c = 1; c < clips.length - 1; c += 1) {
+      const sum = durs[c - 1] + durs[c];
+      const budget = Math.max(0, clipDurs[c] - 0.04);
+      if (sum > budget && sum > 0) {
+        const factor = budget / sum;
+        durs[c - 1] *= factor;
+        durs[c] *= factor;
+      }
+    }
+  }
+  for (let i = 0; i < count; i += 1) {
+    if (durs[i] < 0.04) durs[i] = 0;
+  }
+  return durs;
+}
+
 export function clipSelectSourceOffset(clips, transitions, clipIndex) {
   if (!clips || clipIndex <= 0 || clipIndex >= clips.length) return 0;
-  const overlap = transitionDuration(transitions?.[clipIndex - 1], clips[clipIndex - 1], clips[clipIndex]);
+  const durs = resolveTransitionDurations(clips, transitions);
+  const overlap = durs[clipIndex - 1] || 0;
   return overlap * (Number(clips[clipIndex].speed) || 1);
 }
 
@@ -58,12 +85,13 @@ export function clipAdvanceSourceOffset(clips, transitions, clipIndex) {
 
 export function getClipStarts(clips, transitions = []) {
   const starts = [];
+  const durs = resolveTransitionDurations(clips, transitions);
   let cum = 0;
   for (let i = 0; i < clips.length; i++) {
     starts.push(cum);
     cum += clipOutputDuration(clips[i]);
     if (i < clips.length - 1) {
-      cum -= transitionDuration(transitions[i], clips[i], clips[i + 1]);
+      cum -= durs[i] || 0;
     }
   }
   return starts;
@@ -100,6 +128,7 @@ export function resolvePlayback(clips, transitions, globalTime) {
   }
 
   const starts = getClipStarts(clips, transitions);
+  const transDurs = resolveTransitionDurations(clips, transitions);
   const total = getTotalDuration(clips, transitions);
   const g = Math.max(0, Math.min(Number(globalTime) || 0, Math.max(0, total - 1e-4)));
 
@@ -107,9 +136,7 @@ export function resolvePlayback(clips, transitions, globalTime) {
     const start = starts[i];
     const dur = clipOutputDuration(clips[i]);
     const end = start + dur;
-    const transDur = i < clips.length - 1
-      ? transitionDuration(transitions[i], clips[i], clips[i + 1])
-      : 0;
+    const transDur = i < clips.length - 1 ? (transDurs[i] || 0) : 0;
     const overlapStart = end - transDur;
     const speed = Number(clips[i].speed) || 1;
 

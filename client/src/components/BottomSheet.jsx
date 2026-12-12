@@ -89,6 +89,9 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
       />
       <div
         ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Inspector'}
         className={[
           'absolute bottom-0 left-0 right-0 glass-floating rounded-t-2xl flex flex-col overflow-hidden animate-slide-in-bottom',
           dragging ? '' : 'transition-[height] duration-200',
@@ -105,10 +108,11 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
         </div>
         {title && (
           <div className="flex items-center justify-between px-4 pb-3 border-b border-white/5 shrink-0">
-            <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
+            <h2 className="text-sm font-semibold text-ink">{title}</h2>
             <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:text-neutral-100 hover:bg-white/5 transition-colors"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
               aria-label="Cerrar"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -117,7 +121,7 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
             </button>
           </div>
         )}
-        <div className="flex-1 overflow-y-auto overscroll-contain pb-safe">
+        <div className="flex-1 overflow-y-auto overscroll-contain pb-4">
           {children}
         </div>
       </div>

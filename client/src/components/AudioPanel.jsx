@@ -27,7 +27,7 @@ export default function AudioPanel({ audio, onChange }) {
         <span className="control-label shrink-0">Volumen</span>
         <RangeSlider
           min="0"
-          max="1"
+          max="2"
           step="0.05"
           value={vol}
           onChange={(e) => set('volume', Number(e.target.value))}
@@ -35,8 +35,22 @@ export default function AudioPanel({ audio, onChange }) {
           className="flex-1 min-w-0 disabled:opacity-40"
           aria-label="Volumen del clip"
         />
-        <span className="control-value">{Math.round(vol * 100)}%</span>
+        <span className={['control-value', vol > 1 && !mute ? 'text-signal' : ''].join(' ')}>
+          {Math.round(vol * 100)}%
+        </span>
       </div>
+      {vol > 1 && !mute && (
+        <div className="flex items-center justify-between gap-2 text-[10px] text-ink-muted">
+          <span>Refuerzo activo (&gt;100%).</span>
+          <button
+            type="button"
+            onClick={() => set('volume', 1)}
+            className="text-signal hover:text-ink font-semibold focus-ring rounded px-1"
+          >
+            Restablecer 100%
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <span className="control-label w-14 shrink-0">Entrada</span>
         <RangeSlider

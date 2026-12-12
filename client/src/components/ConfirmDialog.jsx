@@ -24,8 +24,14 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') onCancel?.();
-      if (e.key === 'Enter' && e.target === document.body) onConfirm?.();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel?.();
+      }
+      if (e.key === 'Enter' && (e.target === dialogRef.current || e.target === document.body)) {
+        e.preventDefault();
+        onConfirm?.();
+      }
     };
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
@@ -45,14 +51,14 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
 
   const isDanger = variant === 'danger';
   const Icon = isDanger ? WarningIcon : InfoIcon;
-  const iconColor = isDanger ? 'text-red-400' : 'text-accent';
-  const iconBg = isDanger ? 'bg-red-500/10 border-red-500/20' : 'bg-accent/10 border-accent/20';
+  const iconColor = isDanger ? 'text-flare-soft' : 'text-accent';
+  const iconBg = isDanger ? 'bg-flare/15 border-flare/30' : 'bg-accent/10 border-accent/20';
   const confirmClass = isDanger
-    ? 'bg-red-600 hover:bg-red-500 text-white border-red-500/40'
+    ? 'bg-flare hover:bg-flare-deep text-white border-flare/40'
     : 'bg-gradient-to-br from-accent to-accent-dim text-white border-accent/30 shadow-glow-accent-sm hover:shadow-glow-accent';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div data-modal-open="true" className="fixed inset-0 z-[220] flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"
         onClick={onCancel}
@@ -60,6 +66,10 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
       />
       <div
         ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={title ? 'confirm-dialog-title' : undefined}
+        aria-describedby={message ? 'confirm-dialog-desc' : undefined}
         tabIndex={-1}
         className="relative glass-floating rounded-2xl p-5 w-full max-w-sm mx-4 outline-none animate-scale-in shadow-panel-lg"
       >
@@ -68,18 +78,20 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
             <Icon />
           </div>
           <div className="flex-1 min-w-0">
-            {title && <h3 className="text-sm font-semibold text-neutral-100 mb-1 text-balance">{title}</h3>}
-            {message && <p className="text-xs text-neutral-400 leading-relaxed text-balance">{message}</p>}
+            {title && <h3 id="confirm-dialog-title" className="text-sm font-semibold text-ink mb-1 text-balance">{title}</h3>}
+            {message && <p id="confirm-dialog-desc" className="text-xs text-ink-muted leading-relaxed text-balance">{message}</p>}
           </div>
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <button
+            type="button"
             onClick={onCancel}
-            className="px-3.5 py-2 rounded-lg bg-glass-panel border border-glass-border hover:border-white/20 text-neutral-200 text-xs font-medium transition-all duration-150 focus-ring"
+            className="px-3.5 py-2 rounded-lg bg-glass-panel border border-glass-border hover:border-white/20 text-ink text-xs font-medium transition-all duration-150 focus-ring"
           >
             {cancelLabel}
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             className={['px-3.5 py-2 rounded-lg border text-xs font-semibold transition-all duration-150 focus-ring', confirmClass].join(' ')}
           >

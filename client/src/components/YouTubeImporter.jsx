@@ -115,6 +115,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     setUrlsText('');
     setRows([]);
     rowsRef.current = [];
+    metadataRef.current.forEach((meta) => { if (meta?.url) URL.revokeObjectURL(meta.url); });
     metadataRef.current.clear();
     finalizingRef.current = false;
     setError(null);
@@ -265,35 +266,54 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     setOpen(false);
   };
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape' && !running) {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, running]);
+
   useEffect(() => () => {
     sourcesRef.current.forEach((source) => source.close());
     abortersRef.current.forEach((controller) => controller.abort());
+    metadataRef.current.forEach((meta) => { if (meta?.url) URL.revokeObjectURL(meta.url); });
+    metadataRef.current.clear();
   }, []);
 
   const triggerClass = compact
-    ? 'inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/10 hover:border-red-500/40 text-xs text-red-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all focus-ring'
-    : 'inline-flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl border border-red-500/25 bg-red-500/[0.07] hover:bg-red-500/10 hover:border-red-500/[0.45] text-sm font-semibold text-red-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all focus-ring';
+    ? 'inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-flare/25 bg-flare/[0.07] hover:bg-flare/15 hover:border-flare/45 text-xs text-flare-soft disabled:opacity-40 disabled:cursor-not-allowed transition-all focus-ring'
+    : 'inline-flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl border border-flare/30 bg-flare/[0.08] hover:bg-flare/15 hover:border-flare/50 text-sm font-semibold text-flare-soft disabled:opacity-40 disabled:cursor-not-allowed transition-all focus-ring';
 
   return (
     <>
-      <button onClick={openDialog} disabled={remainingSlots <= 0} className={triggerClass}>
+      <button type="button" onClick={openDialog} disabled={remainingSlots <= 0} className={triggerClass}>
         <YouTubeIcon size={compact ? 14 : 18} />
         {remainingSlots <= 0 ? 'Biblioteca llena' : 'Importar desde YouTube'}
       </button>
 
       {open && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-6">
-          <button className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={closeDialog} aria-label="Cerrar importador" />
-          <div className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-2xl bg-editor-panel border border-glass-border shadow-2xl flex flex-col">
+        <div data-modal-open="true" className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-6">
+          <button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={closeDialog} aria-label="Cerrar importador" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="youtube-importer-title"
+            className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-2xl bg-editor-panel border border-glass-border shadow-2xl flex flex-col"
+          >
             <div className="flex items-center gap-3 px-4 sm:px-5 py-4 border-b border-glass-border">
-              <div className="w-9 h-9 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-flare/15 border border-flare/30 text-flare-soft flex items-center justify-center">
                 <YouTubeIcon size={19} />
               </div>
               <div className="flex-1 min-w-0">
-                <h2 className="text-sm font-semibold text-neutral-100">Importar desde YouTube</h2>
-                <p className="text-[11px] text-neutral-500">{remainingSlots} espacio{remainingSlots === 1 ? '' : 's'} disponible{remainingSlots === 1 ? '' : 's'} · máximo 1 GB por video</p>
+                <h2 id="youtube-importer-title" className="text-sm font-semibold text-ink">Importar desde YouTube</h2>
+                <p className="text-[11px] text-ink-muted">{remainingSlots} espacio{remainingSlots === 1 ? '' : 's'} disponible{remainingSlots === 1 ? '' : 's'} · máximo 1 GB por video</p>
               </div>
-              <button onClick={closeDialog} disabled={running} className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-neutral-500 hover:text-neutral-100 hover:bg-white/5 disabled:opacity-30" aria-label="Cerrar">
+              <button type="button" onClick={closeDialog} disabled={running} className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 focus-ring" aria-label="Cerrar">
                 <CloseIcon />
               </button>
             </div>
@@ -302,28 +322,31 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
               {rows.length === 0 ? (
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[11px] font-medium text-neutral-300 mb-1.5">Enlaces — uno por línea</label>
+                    <label htmlFor="youtube-urls-input" className="block text-[11px] font-medium text-ink mb-1.5">Enlaces — uno por línea</label>
                     <textarea
+                      id="youtube-urls-input"
                       value={urlsText}
                       onChange={(event) => setUrlsText(event.target.value)}
                       disabled={running}
                       rows={6}
                       placeholder={'https://www.youtube.com/watch?v=...\nhttps://youtu.be/...'}
-                      className="w-full resize-none rounded-xl bg-editor-surface border border-editor-border px-3 py-2.5 text-xs text-neutral-200 placeholder:text-neutral-600 focus:outline-none focus:border-accent font-mono"
+                      className="w-full resize-none rounded-xl bg-editor-surface border border-editor-border px-3 py-2.5 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-accent font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-neutral-300 mb-1.5">Calidad máxima</label>
+                    <span className="block text-[11px] font-medium text-ink mb-1.5">Calidad máxima</span>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {YOUTUBE_QUALITY_OPTIONS.map((option) => (
                         <button
                           key={option.value}
+                          type="button"
+                          aria-pressed={maxHeight === option.value}
                           onClick={() => setMaxHeight(option.value)}
                           className={[
-                            'px-3 py-2 rounded-lg border text-xs font-medium transition-colors',
+                            'px-3 py-2 rounded-lg border text-xs font-medium transition-colors focus-ring',
                             maxHeight === option.value
-                              ? 'border-accent bg-accent/10 text-accent'
-                              : 'border-editor-border bg-editor-surface text-neutral-400 hover:border-neutral-600',
+                              ? 'border-accent bg-accent/15 text-signal'
+                              : 'border-editor-border bg-editor-surface text-ink-muted hover:border-glass-border-strong hover:text-ink',
                           ].join(' ')}
                         >
                           {option.label}
@@ -331,35 +354,35 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
                       ))}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-yellow-500/[0.06] border border-yellow-500/15 p-3 text-[11px] leading-relaxed text-yellow-100/70">
+                  <div className="rounded-xl bg-yellow-500/[0.06] border border-yellow-500/15 p-3 text-[11px] leading-relaxed text-yellow-100/80">
                     Importa únicamente videos propios, de dominio público o para los que tengas permiso. No se admiten playlists completas, directos ni contenido que requiera iniciar sesión.
                   </div>
-                  {health.checking && <p className="text-[11px] text-neutral-500">Comprobando yt-dlp…</p>}
-                  {health.available && <p className="text-[11px] text-emerald-400">yt-dlp {health.version || ''} listo.</p>}
-                  {health.available === false && <p className="text-[11px] text-red-400">{health.error}</p>}
-                  {error && <p className="text-[11px] text-red-400">{error}</p>}
+                  {health.checking && <p className="text-[11px] text-ink-muted">Comprobando yt-dlp…</p>}
+                  {health.available && <p className="text-[11px] text-signal">yt-dlp {health.version || ''} listo.</p>}
+                  {health.available === false && <p role="alert" className="text-[11px] text-flare-soft">{health.error}</p>}
+                  {error && <p role="alert" className="text-[11px] text-flare-soft">{error}</p>}
                 </div>
               ) : (
                 <div className="space-y-2">
                   {rows.map((row, index) => (
                     <div key={row.id} className="rounded-xl bg-editor-surface border border-editor-border p-3">
                       <div className="flex items-start gap-3">
-                        <div className="w-6 h-6 rounded-lg bg-white/5 text-[10px] font-mono text-neutral-400 flex items-center justify-center shrink-0">{index + 1}</div>
+                        <div className="w-6 h-6 rounded-lg bg-white/5 text-[10px] font-mono text-ink-muted flex items-center justify-center shrink-0">{index + 1}</div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs text-neutral-200 font-medium truncate" title={row.title || row.sourceUrl}>{row.title || row.sourceUrl}</p>
+                          <p className="text-xs text-ink font-medium truncate" title={row.title || row.sourceUrl}>{row.title || row.sourceUrl}</p>
                           <div className="flex items-center justify-between mt-1">
                             <span className={`text-[10px] font-medium ${statusColor(row.status)}`}>{STATUS_LABELS[row.status] || row.status}</span>
                             {!TERMINAL_STATUSES.has(row.status) && (
-                              <button onClick={() => cancelJob(row.id)} className="text-[10px] text-neutral-500 hover:text-red-400">Cancelar</button>
+                              <button type="button" onClick={() => cancelJob(row.id)} className="text-[10px] text-ink-muted hover:text-flare-soft focus-ring rounded px-1">Cancelar</button>
                             )}
                           </div>
                           {!TERMINAL_STATUSES.has(row.status) && (
                             <div className="h-1.5 bg-editor-border rounded-full overflow-hidden mt-2">
-                              <div className="h-full bg-gradient-to-r from-accent-dim to-accent transition-all duration-200" style={{ width: `${Math.round((row.progress || 0) * 100)}%` }} />
+                              <div className="h-full bg-gradient-to-r from-accent-dim to-signal transition-all duration-200" style={{ width: `${Math.round((row.progress || 0) * 100)}%` }} />
                             </div>
                           )}
-                          {row.error && <p className="text-[10px] text-red-400 mt-1.5 leading-relaxed">{row.error}</p>}
-                          {row.status === 'imported' && row.large && <p className="text-[10px] text-yellow-400/80 mt-1.5">Archivo grande: no se conservará en la caché tras recargar.</p>}
+                          {row.error && <p className="text-[10px] text-flare-soft mt-1.5 leading-relaxed">{row.error}</p>}
+                          {row.status === 'imported' && row.large && <p className="text-[10px] text-yellow-300/85 mt-1.5">Archivo grande: no se conservará en la caché tras recargar.</p>}
                         </div>
                       </div>
                     </div>
@@ -370,11 +393,11 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
 
             <div className="flex items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-glass-border">
               {running ? (
-                <button onClick={cancelAll} className="px-4 py-2 rounded-lg border border-red-500/25 text-xs font-medium text-red-300 hover:bg-red-500/10">Cancelar todo</button>
+                <button type="button" onClick={cancelAll} className="px-4 py-2 rounded-lg border border-flare/35 bg-flare/10 text-xs font-medium text-flare-soft hover:bg-flare/20 focus-ring">Cancelar todo</button>
               ) : rows.length > 0 ? (
-                <button onClick={closeDialog} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white">Cerrar</button>
+                <button type="button" onClick={closeDialog} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white focus-ring">Cerrar</button>
               ) : (
-                <button onClick={startImport} disabled={health.available !== true || !urlsText.trim()} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white disabled:bg-editor-surface disabled:text-neutral-500 disabled:cursor-not-allowed">
+                <button type="button" onClick={startImport} disabled={health.available !== true || !urlsText.trim()} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white disabled:bg-editor-surface disabled:text-ink-subtle disabled:cursor-not-allowed focus-ring">
                   Importar videos
                 </button>
               )}

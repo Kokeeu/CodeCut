@@ -67,6 +67,8 @@ const ClipBlock = memo(function ClipBlock({
   selectedTextId,
   canDelete,
   onSelect,
+  onSelectText,
+  onUpdateTextRange,
   onDelete,
   onDuplicate,
   onTrim,
@@ -94,6 +96,7 @@ const ClipBlock = memo(function ClipBlock({
   const fileDuration = file?.duration || 0;
   const texts = clip.texts || [];
   const isIntro = clip.templatePhase === 'intro' || clip.videoLayout === 'cover';
+  const isOutro = clip.templatePhase === 'outro';
   const isMuted = Boolean(clip.audio?.mute);
   const crop = normalizeCrop(clip.crop);
   const isCropped = hasCrop(crop);
@@ -133,10 +136,23 @@ const ClipBlock = memo(function ClipBlock({
       else missing.push(slot);
     }
 
+    const validKeys = new Set(tileSlots.map((slot) => slot.key));
     setThumbStore((prev) => {
-      const base = prev.url === fileUrl ? prev.map : {};
-      if (Object.keys(cachedNow).length === 0 && prev.url === fileUrl) return prev;
-      return { url: fileUrl, map: { ...base, ...cachedNow } };
+      const prevMap = prev.url === fileUrl ? prev.map : {};
+      const nextMap = {};
+      let changed = prev.url !== fileUrl;
+      for (const key of Object.keys(prevMap)) {
+        if (validKeys.has(key)) nextMap[key] = prevMap[key];
+        else changed = true;
+      }
+      for (const [key, value] of Object.entries(cachedNow)) {
+        if (nextMap[key] !== value) {
+          nextMap[key] = value;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return { url: fileUrl, map: nextMap };
     });
 
     if (missing.length === 0) return undefined;
@@ -150,7 +166,7 @@ const ClipBlock = memo(function ClipBlock({
         slot.timeSec,
         slot.key,
         (key, dataUrl) => {
-          if (cancelled) return;
+          if (cancelled || !validKeys.has(key)) return;
           setThumbStore((prev) => {
             const base = prev.url === fileUrl ? prev.map : {};
             if (base[key] === dataUrl) return prev;
@@ -165,7 +181,7 @@ const ClipBlock = memo(function ClipBlock({
       clearTimeout(timer);
       cancels.forEach((cancel) => cancel());
     };
-  }, [fileUrl, slotsSignature, tileSlots]);
+  }, [fileUrl, slotsSignature]);
 
   const tileCropScale = useMemo(() => {
     if (!isCropped) return undefined;
@@ -181,10 +197,28 @@ const ClipBlock = memo(function ClipBlock({
     return sliceWaveformPeaks(waveform, clip.sourceStart, clip.sourceEnd, fileDuration, maxBars);
   }, [waveform, clip.sourceStart, clip.sourceEnd, fileDuration, width]);
 
+  const waveformPath = useMemo(() => {
+    if (slicedWaveform.length === 0) return '';
+    let d = '';
+    for (let i = 0; i < slicedWaveform.length; i += 1) {
+      const h = Math.max(8, Math.min(100, (Number(slicedWaveform[i]) || 0) * 100));
+      const y = 100 - h;
+      d += `M${i + 0.12},${y.toFixed(1)}h0.76v${h.toFixed(1)}h-0.76z`;
+    }
+    return d;
+  }, [slicedWaveform]);
+
+  const trimCleanupRef = useRef(null);
+
+  useEffect(() => () => {
+    trimCleanupRef.current?.();
+  }, []);
+
   const startTrimDrag = (edge) => (event) => {
     if (!onTrim || !fileDuration) return;
     event.stopPropagation();
     event.preventDefault();
+    trimCleanupRef.current?.();
     const handle = event.currentTarget;
     handle.setPointerCapture?.(event.pointerId);
     const startX = event.clientX;
@@ -193,9 +227,11 @@ const ClipBlock = memo(function ClipBlock({
     const maxEnd = Math.max(initEnd, fileDuration - 0.01);
     const minSourceSpan = Math.max(0.15, 0.1 * speed);
     justTrimmedRef.current = true;
+    let rafId = null;
+    let latestClientX = startX;
 
-    const onMove = (moveEvent) => {
-      const dx = moveEvent.clientX - startX;
+    const applyMove = () => {
+      const dx = latestClientX - startX;
       const deltaSourceSec = (dx / Math.max(1, effectivePxPerSec)) * speed;
       if (edge === 'left') {
         const nextStart = Math.max(0, Math.min(initEnd - minSourceSpan, initStart + deltaSourceSec));
@@ -208,14 +244,100 @@ const ClipBlock = memo(function ClipBlock({
       }
     };
 
-    const onUp = () => {
+    const onMove = (moveEvent) => {
+      latestClientX = moveEvent.clientX;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        applyMove();
+      });
+    };
+
+    const cleanup = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      trimCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        applyMove();
+      }
+      cleanup();
       setTrimHud(null);
       setTimeout(() => { justTrimmedRef.current = false; }, 60);
     };
 
+    trimCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startTextRangeDrag = (text, edge) => (event) => {
+    if (!onUpdateTextRange || width <= 20) return;
+    event.stopPropagation();
+    event.preventDefault();
+    trimCleanupRef.current?.();
+    const handle = event.currentTarget;
+    handle.setPointerCapture?.(event.pointerId);
+    const startX = event.clientX;
+    const initStart = Math.max(0, Number(text.startOffset) || 0);
+    const initEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Math.max(initStart + 0.1, Number(text.endOffset)));
+    justTrimmedRef.current = true;
+    let rafId = null;
+    let latestClientX = startX;
+
+    const applyMove = () => {
+      const dx = latestClientX - startX;
+      const deltaSource = (dx / Math.max(1, width)) * sourceDuration;
+      if (edge === 'start') {
+        const nextStart = Math.max(0, Math.min(initEnd - 0.1, Math.round((initStart + deltaSource) * 10) / 10));
+        onUpdateTextRange(clip.id, text.id, { startOffset: nextStart });
+      } else {
+        const nextEnd = Math.max(initStart + 0.1, Math.min(sourceDuration, Math.round((initEnd + deltaSource) * 10) / 10));
+        onUpdateTextRange(clip.id, text.id, { endOffset: nextEnd });
+      }
+    };
+
+    const onMove = (moveEvent) => {
+      latestClientX = moveEvent.clientX;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        applyMove();
+      });
+    };
+
+    const cleanup = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      trimCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        applyMove();
+      }
+      cleanup();
+      setTimeout(() => { justTrimmedRef.current = false; }, 60);
+    };
+
+    trimCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -314,14 +436,16 @@ const ClipBlock = memo(function ClipBlock({
           <span
             className={[
               'shrink-0 inline-flex items-center px-1.5 h-4 rounded text-[9px] font-mono font-bold border',
-              isIntro
-                ? 'bg-signal/25 border-signal/50 text-signal'
-                : isActive
-                  ? 'bg-accent/90 border-accent text-white'
-                  : 'bg-black/70 border-white/15 text-neutral-100',
+              isOutro
+                ? 'bg-flare/25 border-flare/50 text-flare-soft'
+                : isIntro
+                  ? 'bg-signal/25 border-signal/50 text-signal'
+                  : isActive
+                    ? 'bg-accent/90 border-accent text-white'
+                    : 'bg-black/70 border-white/15 text-neutral-100',
             ].join(' ')}
           >
-            {isIntro ? 'INTRO' : `#${index + 1}`}
+            {isOutro ? 'CTA' : isIntro ? 'INTRO' : `#${index + 1}`}
           </span>
           {showFileName && file?.name && (
             <span className="text-[10px] font-medium text-neutral-100 truncate drop-shadow">
@@ -340,22 +464,25 @@ const ClipBlock = memo(function ClipBlock({
             </span>
           )}
           {showDetails && isCropped && (
-            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-500/30 border border-emerald-400/50 text-emerald-200" title="Bordes recortados">
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-signal/20 border border-signal/45 text-signal" title="Bordes recortados">
               <CropIcon />
             </span>
           )}
           {showDetails && isMuted && (
-            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-red-500/30 border border-red-400/50 text-red-200" title="Audio silenciado">
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-flare/20 border border-flare/45 text-flare-soft" title="Audio silenciado">
               <MuteIcon />
             </span>
           )}
-          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 flex items-center gap-0.5 pointer-events-none">
+          <div className={[
+            'transition-opacity duration-150 flex items-center gap-0.5 pointer-events-none',
+            isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100',
+          ].join(' ')}>
             {onDuplicate && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDuplicate(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-ink hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Duplicar clip"
                 aria-label="Duplicar clip"
               >
@@ -367,7 +494,7 @@ const ClipBlock = memo(function ClipBlock({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDelete(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-red-500 text-neutral-200 hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-flare text-ink hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Eliminar clip"
                 aria-label="Eliminar clip"
               >
@@ -378,49 +505,81 @@ const ClipBlock = memo(function ClipBlock({
         </div>
       </div>
 
-      {/* Mini-carril sutil de rangos de texto */}
+      {/* Subcarril interactivo de rangos de texto */}
       {texts.length > 0 && width >= 40 && (
-        <div className="absolute top-[23px] left-1 right-1 h-1 pointer-events-none z-[7]">
+        <div className="absolute top-[22px] left-1 right-1 h-2.5 z-[11]">
           {texts.slice(0, 6).map((text) => {
-            const startFrac = Math.max(0, Math.min(1, (Number(text.startOffset) || 0) / sourceDuration));
-            const endFrac = Math.max(startFrac, Math.min(1, (text.endOffset == null ? sourceDuration : Number(text.endOffset)) / sourceDuration));
+            const tStart = Math.max(0, Number(text.startOffset) || 0);
+            const tEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Number(text.endOffset));
+            const startFrac = Math.max(0, Math.min(1, tStart / sourceDuration));
+            const endFrac = Math.max(startFrac, Math.min(1, tEnd / sourceDuration));
             const isSel = text.id === selectedTextId && isActive;
+            const previewLabel = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto';
             return (
               <div
                 key={text.id}
+                role="button"
+                tabIndex={0}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectText?.(clip.id, text.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectText?.(clip.id, text.id);
+                  }
+                }}
+                title={`${previewLabel} (${tStart.toFixed(1)}s – ${tEnd.toFixed(1)}s)`}
                 className={[
-                  'absolute top-0 h-[2.5px] rounded-full',
-                  isSel ? 'bg-signal shadow-[0_0_6px_rgba(34,211,238,0.9)] z-10' : 'bg-accent/55',
+                  'absolute top-0.5 rounded-full transition-all cursor-pointer focus-ring',
+                  isSel
+                    ? 'h-[6px] bg-signal shadow-[0_0_8px_rgba(34,211,238,0.95)] z-20'
+                    : 'h-[4px] bg-accent/65 hover:bg-signal/80 z-10',
                 ].join(' ')}
                 style={{
                   left: `${startFrac * 100}%`,
-                  width: `${Math.max(2, (endFrac - startFrac) * 100)}%`,
+                  width: `${Math.max(4, (endFrac - startFrac) * 100)}%`,
                 }}
-              />
+              >
+                {isSel && onUpdateTextRange && (
+                  <>
+                    <span
+                      onPointerDown={startTextRangeDrag(text, 'start')}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Arrastra para mover el inicio del texto"
+                      className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-3 rounded-sm bg-white border border-signal cursor-ew-resize"
+                    />
+                    <span
+                      onPointerDown={startTextRangeDrag(text, 'end')}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Arrastra para mover el final del texto"
+                      className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-3 rounded-sm bg-white border border-signal cursor-ew-resize"
+                    />
+                  </>
+                )}
+              </div>
             );
           })}
         </div>
       )}
 
-      {/* Banda inferior: waveform recortado al tramo real */}
-      {slicedWaveform.length > 0 && (
-        <div className="absolute bottom-0 left-0 right-0 h-8 flex items-end gap-px px-1 pointer-events-none z-[5]">
-          {slicedWaveform.map((peak, i) => (
-            <div
-              key={i}
-              className="flex-1 rounded-t-[1px]"
-              style={{
-                height: `${Math.max(8, peak * 100)}%`,
-                opacity: isMuted ? 0.28 : 0.85,
-                background: isMuted
-                  ? 'rgba(148,163,184,0.45)'
-                  : isActive
-                    ? 'linear-gradient(to top, rgba(22,136,255,0.72), rgba(34,211,238,0.92))'
-                    : 'linear-gradient(to top, rgba(148,163,184,0.45), rgba(226,232,240,0.7))',
-              }}
-            />
-          ))}
-        </div>
+      {/* Banda inferior: waveform recortado al tramo real en un solo SVG */}
+      {waveformPath && (
+        <svg
+          viewBox={`0 0 ${slicedWaveform.length} 100`}
+          preserveAspectRatio="none"
+          className="absolute bottom-0 left-0 right-0 w-full h-8 px-1 pointer-events-none z-[5]"
+          style={{ opacity: isMuted ? 0.28 : 0.85 }}
+          aria-hidden="true"
+        >
+          <path
+            d={waveformPath}
+            fill={isMuted ? 'rgba(148,163,184,0.55)' : isActive ? '#22d3ee' : 'rgba(141,163,194,0.65)'}
+          />
+        </svg>
       )}
 
       {/* Metadatos inferiores: duración real y velocidad */}
@@ -432,7 +591,7 @@ const ClipBlock = memo(function ClipBlock({
           {formatTime(outputDuration)}
         </span>
         {clip.speed && clip.speed !== 1 && showDetails && (
-          <span className="inline-flex items-center px-1.5 h-4 rounded bg-amber-400/20 border border-amber-400/45 text-[9px] font-mono font-semibold text-amber-200 backdrop-blur-sm">
+          <span className="inline-flex items-center px-1.5 h-4 rounded bg-signal/20 border border-signal/45 text-[9px] font-mono font-semibold text-signal backdrop-blur-sm">
             {clip.speed}×
           </span>
         )}

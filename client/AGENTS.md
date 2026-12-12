@@ -1,12 +1,12 @@
 # Agente del cliente
 
-Eres el agente del editor React de Codecut. Tu árbol es `client/`. La guía de la raíz (`../Agents.md`) fija el contrato con el servidor. `DESIGN.md` fija la apariencia.
+Eres el agente del editor React de Codecut. Tu árbol es `client/`. La guía de la raíz (`../AGENTS.md`) fija el contrato con el servidor. `DESIGN.md` fija la apariencia.
 
 ## Alcance
 
 Sí editas: componentes, hooks, librerías puras, estilos, preview, timeline, inspector, plantillas, autoguardado, importación de medios, la pantalla de YouTube y el armado del `FormData` de export.
 
-No editas el servidor salvo que el cambio altere un contrato de `../Agents.md`. En ese caso actualizas el par compartido en el mismo cambio. No muevas lógica de FFmpeg al cliente ni lógica de documento al servidor.
+No editas el servidor salvo que el cambio altere un contrato de `../AGENTS.md`. En ese caso actualizas el par compartido en el mismo cambio. No muevas lógica de FFmpeg al cliente ni lógica de documento al servidor.
 
 El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. Tú no ejecutas `npm run dev`, `npm run build`, `npm test` ni `vite preview`.
 
@@ -19,7 +19,7 @@ El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. 
 | Lienzo, drag de textos, PIP visual | `src/components/VideoPreview.jsx`, `src/components/preview/ClipMedia.jsx` |
 | Inspector | `src/components/PropertiesPanel.jsx` |
 | Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.js` |
-| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/templateData.js` |
+| Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/templateData.js`, `src/lib/customTemplates.js` |
 | Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.js`, `src/hooks/useExportJob.js` |
 | YouTube en el cliente | `src/lib/youtubeImport.js`, `src/components/YouTubeImporter.jsx` |
 | Ranking colaborativo | `src/lib/collaborativeRanking.js`, `src/lib/collaborativeProject.js`, `src/components/CollaborativeTopDialog.jsx` |
@@ -64,7 +64,7 @@ Velocidades permitidas: `0.25`, `0.5`, `0.75`, `1`, `1.5`, `2`, `3`.
 
 `VideoPreview` controla la reproducción del editor y expone `seekTo` por ref. `MediaPreviewModal` reproduce un archivo original desde la biblioteca con controles nativos; abrirlo pausa el editor y suspende sus atajos. Esta selección vive fuera del undo en `App.jsx`. Los clips del timeline usan `@dnd-kit/sortable`. Los textos se arrastran con eventos de puntero, no con dnd-kit.
 
-El inspector selecciona textos por su contenido y color, permite ocultarlos, duplicarlos, previsualizar su animación y aplicar el estilo del texto activo a todos los clips que comparten `dataKey`. El panel izquierdo ofrece presets, capas reordenables y miniaturas de plantillas con el fotograma del clip activo. El pool de medios permite quitar archivos no usados y liberar su copia en IndexedDB. `App.jsx` aplica los atajos NLE: `Supr`/`Backspace`, `I`/`O`, `Ctrl+D`, `M`, `[`/`]`, flechas para mover el texto seleccionado y `Shift+flechas` para saltos mayores.
+El inspector selecciona textos por su contenido y color, ofrece selector visual de fuentes, controles editoriales (mayúsculas, espaciado, interlineado, ancho máximo, márgenes H/V, sombra/brillo, color de karaoke, animaciones de salida), botones *«Iniciar / Terminar en playhead»*, degradados de legibilidad (`scrimTop`/`scrimBottom`), barra de progreso, marco 16:9 y refuerzo de volumen hasta 200%. El lienzo incluye barra flotante de acciones y tirador de rotación sobre el texto seleccionado; el timeline permite seleccionar y ajustar rangos de texto y previsualizar transiciones. El panel izquierdo ofrece presets, importador rápido de letras `.lrc`/`.srt` (`lyricsParser.js`), capas reordenables, cierre `outro`/CTA, vuelta al tema Original y plantillas personalizadas. `App.jsx` aplica los atajos NLE: `Supr`/`Backspace`, `I`/`O`, `Ctrl+D`, `M`, `[`/`]`, flechas para mover el texto seleccionado y `Shift+flechas` para saltos mayores.
 
 ## Cambios habituales
 
@@ -80,7 +80,7 @@ Cambio de posición base del video: `MAIN_Y` en `CardTemplate.jsx`, `MAIN_VIDEO_
 
 ## Export e importación
 
-`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking viajan en `ratingOverlays` y los badges de texto (`bgEnabled`, renderizados en `textBadgeOverlay.js`) viajan en `textOverlays` con `overlayFileIndex`, `overlayAnchorX` y `overlayAnchorY`. No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
+`createExportFormData` traduce `fileId` → `fileIndex`, el array de transiciones → objeto `idA|idB`, y quita las imágenes de participantes del meta. Los PNG de ranking (escalados a resolución de exportación) viajan en `ratingOverlays` y los textos enriquecidos renderizados en `textBadgeOverlay.js` (badges, rotación, sombras, salto de línea, mayúsculas, espaciado, animaciones de salida o contorno animado) viajan en `textOverlays` con `overlayFileIndex`, `overlayAnchorX` y `overlayAnchorY` (mientras karaoke envía `karaokeBaseWidth` para centrar/alinear en FFmpeg). No cambies esos nombres de campo sin actualizar `server/lib/exportRequest.js`.
 
 El export quita `collaborativeField`, `themeRole`, `dataKey`, `dataLabel`, `autoRank`, `autoLabel` y `hidden` de los textos, así como `themeId`, `templateId` y las preferencias del editor de Top del meta. El servidor recibe textos concretos y el mismo contrato de overlays. Guardado JSON (`PROJECT_VERSION` 0.15) y autoguardado sí conservan los campos de plantilla, los campos vinculados y el tema.
 

@@ -172,6 +172,7 @@ function buildYtDlpArgs({ url, maxHeight, workDir, ffmpegPath }) {
     '--progress',
     '--color', 'never',
     '--progress-delta', '0.25',
+    '--socket-timeout', '30',
     '--max-filesize', '1G',
     '--format', buildYtDlpFormat(height),
     '--format-sort', `res:${height}`,
@@ -228,7 +229,10 @@ function humanizeError(lines) {
 function terminateProcess(child) {
   if (!child || child.exitCode !== null || !child.pid) return;
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+    killer.on('error', () => {
+      try { child.kill('SIGKILL'); } catch (_) {}
+    });
     return;
   }
   child.kill('SIGTERM');
@@ -244,7 +248,11 @@ function runYouTubeDownload({ binaryPath, url, maxHeight, workDir, ffmpegPath, o
   let cancelled = false;
   let title = 'youtube-video';
   let outputPath = null;
+  let streamPhase = 0;
+  let lastRawProgress = 0;
+  let maxEmittedProgress = 0;
   const diagnosticLines = [];
+  const pendingBuffers = { stdout: '', stderr: '' };
 
   const promise = new Promise((resolve, reject) => {
     child = spawn(binaryPath, args, { shell: false, windowsHide: true });
@@ -252,41 +260,59 @@ function runYouTubeDownload({ binaryPath, url, maxHeight, workDir, ffmpegPath, o
       terminateProcess(child);
       reject(new Error('The YouTube download timed out.'));
     }, 60 * 60 * 1000);
+    timeout.unref?.();
 
-    const consume = (stream) => {
-      let pending = '';
+    const processLine = (line) => {
+      const parsedProgress = parseProgressLine(line);
+      if (parsedProgress !== null) {
+        if (streamPhase === 0 && lastRawProgress > 0.5 && parsedProgress < lastRawProgress - 0.35) {
+          streamPhase = 1;
+        }
+        lastRawProgress = parsedProgress;
+        // Map video stream to 0..76% and secondary audio stream to 76..96% so progress stays monotonic.
+        const mapped = streamPhase === 0
+          ? parsedProgress * 0.76
+          : 0.76 + parsedProgress * 0.2;
+        maxEmittedProgress = Math.max(maxEmittedProgress, Math.min(0.96, mapped));
+        onUpdate?.({ status: 'downloading', stage: 'downloading', progress: maxEmittedProgress });
+      }
+      const parsedTitle = parseTaggedJson(line, 'CODECUT_TITLE');
+      if (typeof parsedTitle === 'string' && parsedTitle.trim()) {
+        title = parsedTitle.trim();
+        onUpdate?.({ title });
+      }
+      const parsedPath = parseTaggedJson(line, 'CODECUT_FILE');
+      if (typeof parsedPath === 'string') outputPath = parsedPath;
+      if (/merging formats|post-process|remuxing/i.test(line)) {
+        maxEmittedProgress = Math.max(maxEmittedProgress, 0.98);
+        onUpdate?.({ status: 'processing', stage: 'processing', progress: maxEmittedProgress });
+      }
+      if (line.trim() && parsedProgress === null) {
+        diagnosticLines.push(line.trim());
+        if (diagnosticLines.length > 100) diagnosticLines.shift();
+      }
+    };
+
+    const consume = (stream, key) => {
       stream.setEncoding('utf8');
       stream.on('data', (chunk) => {
-        pending += chunk;
-        const lines = pending.split(/\r?\n/);
-        pending = lines.pop() || '';
-        lines.forEach((line) => {
-          const parsedProgress = parseProgressLine(line);
-          if (parsedProgress !== null) onUpdate?.({ status: 'downloading', stage: 'downloading', progress: parsedProgress * 0.96 });
-          const parsedTitle = parseTaggedJson(line, 'CODECUT_TITLE');
-          if (typeof parsedTitle === 'string' && parsedTitle.trim()) {
-            title = parsedTitle.trim();
-            onUpdate?.({ title });
-          }
-          const parsedPath = parseTaggedJson(line, 'CODECUT_FILE');
-          if (typeof parsedPath === 'string') outputPath = parsedPath;
-          if (/merging formats|post-process|remuxing/i.test(line)) onUpdate?.({ status: 'processing', stage: 'processing', progress: 0.98 });
-          if (line.trim() && parsedProgress === null) {
-            diagnosticLines.push(line.trim());
-            if (diagnosticLines.length > 100) diagnosticLines.shift();
-          }
-        });
+        pendingBuffers[key] += chunk;
+        const lines = pendingBuffers[key].split(/\r?\n/);
+        pendingBuffers[key] = lines.pop() || '';
+        lines.forEach(processLine);
       });
     };
 
-    consume(child.stdout);
-    consume(child.stderr);
+    consume(child.stdout, 'stdout');
+    consume(child.stderr, 'stderr');
     child.on('error', (error) => {
       clearTimeout(timeout);
       reject(error);
     });
     child.on('close', (code) => {
       clearTimeout(timeout);
+      if (pendingBuffers.stdout) processLine(pendingBuffers.stdout);
+      if (pendingBuffers.stderr) processLine(pendingBuffers.stderr);
       if (cancelled) {
         reject(new Error('Download cancelled.'));
         return;

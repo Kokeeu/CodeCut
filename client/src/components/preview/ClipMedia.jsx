@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FONT_CSS } from '../../lib/fonts.js';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
-import { getAnimation, getKaraokeHighlight } from '../../lib/textAnimations.js';
+import { getAnimation, getKaraokeHighlight, getPreviewOutAnimationStyle } from '../../lib/textAnimations.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../../lib/projectDefaults.js';
 import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.js';
@@ -45,6 +45,11 @@ export default function ClipMedia({
     || (Number.isFinite(clip.introEnd) && clip.sourceStart + currentOffset < clip.introEnd);
   const blurPx = (Number(meta?.blur) || 0) * displayScale;
   const previewBrightness = 1 + BG_BRIGHTNESS;
+  const scrimTop = Math.max(0, Math.min(0.85, Number(meta?.scrimTop) || 0));
+  const scrimBottom = Math.max(0, Math.min(0.85, Number(meta?.scrimBottom) || 0));
+  const showProgressBar = Boolean(meta?.progressBar);
+  const showFrameBorder = Boolean(meta?.frameBorder) && !introActive;
+  const clipProgress = clipSourceDur > 0 ? Math.max(0, Math.min(1, currentOffset / clipSourceDur)) : 0;
 
   const coverCropStyle = cropActive
     ? getCroppedCoverStyle({
@@ -116,13 +121,21 @@ export default function ClipMedia({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-            }) : mainCropLayout ? mainCropLayout.videoStyle : {
+            }) : mainCropLayout ? {
+              ...mainCropLayout.videoStyle,
+              ...(showFrameBorder ? { boxShadow: `0 0 0 ${Math.max(1, 3 * displayScale)}px rgba(255,255,255,0.28)` } : {}),
+            } : {
               position: 'absolute',
               width: `${OUTPUT_WIDTH * Math.max(0.1, Math.min(10, transform.scale || 1)) * displayScale}px`,
               maxWidth: 'none',
               left: '50%',
               top: `${MAIN_VIDEO_Y * displayScale}px`,
               transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
+              ...(showFrameBorder ? {
+                border: `${Math.max(1, 3 * displayScale)}px solid rgba(255,255,255,0.28)`,
+                boxSizing: 'content-box',
+                marginTop: `-${Math.max(1, 3 * displayScale)}px`,
+              } : {}),
             }}
           />
         </div>
@@ -131,6 +144,12 @@ export default function ClipMedia({
         const pipFile = files?.find((file) => file.id === clip.pip.fileId);
         if (!pipFile?.url) return null;
         const rect = getPipRect(clip.pip, OUTPUT_WIDTH, OUTPUT_HEIGHT);
+        const bw = clip.pip.border ? Math.max(1, Number(clip.pip.borderWidth) || 4) : 0;
+        const totW = rect.width + bw * 2;
+        const totH = rect.height + bw * 2;
+        const boxLeft = Math.max(0, Math.min(OUTPUT_WIDTH - totW, rect.x - bw));
+        const boxTop = Math.max(0, Math.min(OUTPUT_HEIGHT - totH, rect.y - bw));
+        const br = Math.max(0, Number(clip.pip.borderRadius ?? 8));
         return (
           <video
             ref={pipRef}
@@ -142,17 +161,49 @@ export default function ClipMedia({
               position: 'absolute',
               width: `${rect.width * displayScale}px`,
               height: `${rect.height * displayScale}px`,
-              left: `${rect.x * displayScale}px`,
-              top: `${rect.y * displayScale}px`,
+              left: `${boxLeft * displayScale}px`,
+              top: `${boxTop * displayScale}px`,
               opacity: Math.max(0, Math.min(1, clip.pip.opacity ?? 1)),
-              border: clip.pip.border ? `${(clip.pip.borderWidth || 4) * displayScale}px solid white` : 'none',
-              borderRadius: `${(clip.pip.borderRadius || 8) * displayScale}px`,
+              border: bw > 0 ? `${bw * displayScale}px solid white` : 'none',
+              borderRadius: `${br * displayScale}px`,
               objectFit: 'cover',
               boxSizing: 'content-box',
+              zIndex: 12,
             }}
           />
         );
       })()}
+      {scrimTop > 0 && (
+        <div
+          className="absolute top-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: '26%',
+            background: `linear-gradient(to bottom, rgba(0,0,0,${scrimTop}), rgba(0,0,0,0))`,
+            zIndex: 14,
+          }}
+        />
+      )}
+      {scrimBottom > 0 && (
+        <div
+          className="absolute bottom-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: '32%',
+            background: `linear-gradient(to top, rgba(0,0,0,${scrimBottom}), rgba(0,0,0,0))`,
+            zIndex: 14,
+          }}
+        />
+      )}
+      {showProgressBar && (
+        <div
+          className="absolute top-0 left-0 pointer-events-none"
+          style={{
+            height: `${Math.max(2, 6 * displayScale)}px`,
+            width: `${(clipProgress * 100).toFixed(2)}%`,
+            backgroundColor: 'rgba(34, 211, 238, 0.92)',
+            zIndex: 16,
+          }}
+        />
+      )}
       {meta?.collaborativeRanking?.enabled && (
         <CollaborativeRatingOverlay
           participants={meta.collaborativeRanking.participants || []}
@@ -172,8 +223,11 @@ export default function ClipMedia({
         if (!isVisible && !selected) return null;
 
         let animationStyle = {};
-        let displayText = text.text;
+        const rawText = String(text.text || '');
+        const resolvedBaseText = text.uppercase ? rawText.toUpperCase() : rawText;
+        let displayText = resolvedBaseText;
         let karaokeHighlight = '';
+        const isKaraoke = text.animation?.type === 'karaoke' && isVisible;
 
         if (text.animation?.type && isVisible) {
           const animation = getAnimation(text.animation.type);
@@ -182,21 +236,35 @@ export default function ClipMedia({
           const progress = Math.max(0, Math.min(1, elapsed / duration));
 
           if (animation.isTypewriter) {
-            displayText = (text.text || '').slice(0, Math.floor(progress * (text.text || '').length));
+            displayText = resolvedBaseText.slice(0, Math.floor(progress * resolvedBaseText.length));
           } else if (animation.isKaraoke) {
-            karaokeHighlight = getKaraokeHighlight(text.text || '', progress);
+            karaokeHighlight = getKaraokeHighlight(resolvedBaseText, progress);
           } else if (animation.getPreviewStyle) {
-            animationStyle = animation.getPreviewStyle(progress, text.x, text.y, text.text, displayScale) || {};
+            animationStyle = animation.getPreviewStyle(progress, text.x, text.y, resolvedBaseText, displayScale) || {};
           }
         }
+
+        const remainingSec = Math.max(0, (endOffset - currentOffset) / speed);
+        const outStyle = isVisible && text.outAnimation?.type
+          ? getPreviewOutAnimationStyle(text.outAnimation, remainingSec, displayScale)
+          : {};
 
         const alignTransform = getTextAlignTransform(text.align || 'left');
         const transforms = [
           alignTransform !== 'none' ? alignTransform : null,
           animationStyle.transform || null,
+          outStyle.transform || null,
           text.rotation ? `rotate(${text.rotation}deg)` : null,
         ].filter(Boolean);
         const { transform: _transform, _karaokeHighlight, _visibleText, ...animationProperties } = animationStyle;
+        const baseOpacity = !isVisible && selected ? 0.3 : (animationProperties.opacity ?? 1);
+        const finalOpacity = baseOpacity * (outStyle.opacityMultiplier ?? 1);
+        const lineHeightRatio = Math.max(0.8, Math.min(2.5, Number(text.lineHeight) || 1.2));
+        const letterSpacingPx = (Number(text.letterSpacing) || 0) * displayScale;
+        const maxWidthPx = Number(text.maxWidth) > 0 ? Math.max(40, Number(text.maxWidth)) * displayScale : 0;
+        const padX = Number(text.bgPaddingX ?? text.bgPadding ?? 12) * displayScale;
+        const padY = Number(text.bgPaddingY ?? text.bgPadding ?? 12) * displayScale;
+
         const textStyle = {
           position: 'absolute',
           left: `${(text.x || 0) * displayScale}px`,
@@ -205,29 +273,35 @@ export default function ClipMedia({
           fontFamily: FONT_CSS[text.font] || FONT_CSS.inter,
           fontSize: `${Math.max(12, Math.min(400, text.size || 60)) * displayScale}px`,
           fontWeight: 700,
-          lineHeight: 1.2,
+          lineHeight: lineHeightRatio,
+          letterSpacing: letterSpacingPx ? `${letterSpacingPx}px` : undefined,
+          maxWidth: maxWidthPx ? `${maxWidthPx}px` : undefined,
           cursor: interactive ? 'move' : 'default',
           userSelect: 'none',
-          whiteSpace: 'pre',
+          whiteSpace: maxWidthPx ? 'pre-wrap' : 'pre',
+          wordBreak: maxWidthPx ? 'break-word' : undefined,
           textAlign: text.align || 'left',
           outline: selected ? '1.5px dashed #1688ff' : 'none',
           outlineOffset: '4px',
           zIndex: selected ? 30 : 20,
-          opacity: !isVisible && selected ? 0.3 : 1,
           transformOrigin: text.align === 'center' ? 'center top' : (text.align === 'right' ? 'right top' : 'left top'),
           transform: transforms.length ? transforms.join(' ') : undefined,
           pointerEvents: interactive ? 'auto' : 'none',
           ...animationProperties,
+          opacity: finalOpacity,
         };
         if (text.strokeEnabled && text.strokeWidth > 0) {
           textStyle.WebkitTextStroke = `${(text.strokeWidth || 2) * 2 * displayScale}px ${text.strokeColor || '#000000'}`;
           textStyle.paintOrder = 'stroke fill';
-        } else if (!text.bgEnabled) {
+        }
+        if (text.shadowEnabled) {
+          textStyle.textShadow = `0 ${Math.round(3 * displayScale)}px ${Math.max(0, Number(text.shadowBlur ?? 12)) * displayScale}px ${text.shadowColor || '#000000'}`;
+        } else if (!text.bgEnabled && !(text.strokeEnabled && text.strokeWidth > 0)) {
           textStyle.textShadow = '0 2px 8px rgba(0,0,0,0.7)';
         }
         if (text.bgEnabled) {
           textStyle.backgroundColor = hexToRgba(text.bgColor || '#000000', text.bgOpacity ?? 0.7);
-          textStyle.padding = `${(text.bgPadding ?? 12) * displayScale}px`;
+          textStyle.padding = `${padY}px ${padX}px`;
           textStyle.borderRadius = `${(text.bgRadius ?? 8) * displayScale}px`;
         }
 
@@ -251,12 +325,14 @@ export default function ClipMedia({
             } : undefined}
             style={textStyle}
           >
-            {karaokeHighlight ? (
+            {isKaraoke ? (
               <span style={{ position: 'relative', display: 'inline-block' }}>
                 <span style={{ opacity: 0.35 }}>{displayText}</span>
-                <span style={{ position: 'absolute', left: 0, top: 0, color: text.color || '#ffffff' }}>
-                  {karaokeHighlight}
-                </span>
+                {karaokeHighlight && (
+                  <span style={{ position: 'absolute', left: 0, top: 0, color: text.karaokeColor || text.color || '#ffffff' }}>
+                    {karaokeHighlight}
+                  </span>
+                )}
               </span>
             ) : displayText}
           </div>

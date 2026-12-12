@@ -14,17 +14,35 @@ export const DEFAULT_PIP = {
   borderWidth: 4,
   borderRadius: 8,
 };
-export const DEFAULT_META = { blur: 30, blurEnabled: true };
+export const DEFAULT_META = {
+  blur: 30,
+  blurEnabled: true,
+  scrimTop: 0,
+  scrimBottom: 0,
+  progressBar: false,
+  frameBorder: false,
+};
 export const DEFAULT_TEXT_STYLE = {
   bgEnabled: false,
   bgColor: '#000000',
   bgPadding: 12,
+  bgPaddingX: null,
+  bgPaddingY: null,
   bgRadius: 8,
   bgOpacity: 0.7,
   strokeEnabled: false,
   strokeColor: '#000000',
   strokeWidth: 2,
+  shadowEnabled: false,
+  shadowColor: '#000000',
+  shadowBlur: 12,
   rotation: 0,
+  uppercase: false,
+  letterSpacing: 0,
+  lineHeight: 1.2,
+  maxWidth: 0,
+  karaokeColor: null,
+  outAnimation: null,
 };
 export const PROJECT_VERSION = '0.15';
 

@@ -1,9 +1,19 @@
 const { spawn } = require('node:child_process');
+const os = require('node:os');
 const ffmpegPath = require('ffmpeg-static');
 const { parseFfmpegProgress } = require('./ffmpegProgress');
+const { buildVideoEncoderArgs } = require('./gpuEncoders');
+
+const CPU_COUNT = Math.max(1, os.cpus()?.length || 1);
+const WORKER_THREADS = Math.max(2, Math.floor(CPU_COUNT / 2));
 
 function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, filterScriptPath, outputPath, encoding, audioRate }) {
-  const args = ['-hide_banner', '-y'];
+  const args = [
+    '-hide_banner',
+    '-y',
+    '-filter_threads', String(WORKER_THREADS),
+    '-filter_complex_threads', String(WORKER_THREADS),
+  ];
   inputPaths.forEach((inputPath, index) => {
     const opt = inputOptions[index];
     if (opt && Number.isInteger(opt.threads) && opt.threads > 0) {
@@ -23,22 +33,17 @@ function buildFfmpegArgs({ inputPaths, inputOptions = [], filterGraph, filterScr
       : ['-filter_complex', filterGraph]),
     '-map', '[vout]',
     '-map', '[aout]',
-    '-c:v', 'libx264',
-    '-preset', encoding.preset,
-    '-crf', String(encoding.crf),
-    '-maxrate', `${encoding.maxRateKbps}k`,
-    '-bufsize', `${encoding.bufferSizeKbps}k`,
+    ...buildVideoEncoderArgs(encoding, WORKER_THREADS),
     '-r', String(encoding.fps),
     '-g', String(encoding.fps * 2),
     '-keyint_min', String(encoding.fps),
-    '-profile:v', 'high',
-    '-tag:v', 'avc1',
     '-c:a', 'aac',
     '-b:a', `${encoding.audioBitrateKbps}k`,
     '-ar', String(audioRate),
     '-ac', '2',
     '-movflags', '+faststart',
     '-pix_fmt', 'yuv420p',
+    '-max_muxing_queue_size', '1024',
     '-shortest',
     outputPath
   );

@@ -72,7 +72,7 @@ function ToolButton({ onClick, disabled, title, children, danger = false }) {
       aria-label={title}
       className={[
         'w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent transition-colors focus-ring',
-        danger ? 'text-neutral-500 hover:text-red-300 hover:bg-red-500/10 hover:border-red-500/15' : 'text-neutral-500 hover:text-neutral-100 hover:bg-white/5 hover:border-glass-border',
+        danger ? 'text-ink-muted hover:text-flare-soft hover:bg-flare/10 hover:border-flare/25' : 'text-ink-muted hover:text-ink hover:bg-white/5 hover:border-glass-border',
         'disabled:opacity-30 disabled:pointer-events-none',
       ].join(' ')}
     >
@@ -106,16 +106,23 @@ export default function TransportBar({
     const close = (event) => {
       if (!moreRef.current?.contains(event.target)) setShowMore(false);
     };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setShowMore(false);
+    };
     document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [showMore]);
 
   return (
     <div className="h-12 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
       <div className="flex items-center gap-1 min-w-0">
         <div className="hidden sm:block min-w-16 mr-1">
-          <div className="text-[9px] font-bold uppercase tracking-[0.15em] text-neutral-500">Línea de tiempo</div>
-          <div className="text-[9px] font-mono text-neutral-600">{clipsCount} {clipsCount === 1 ? 'clip' : 'clips'}</div>
+          <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Línea de tiempo</div>
+          <div className="text-[10px] font-mono text-ink-subtle">{clipsCount} {clipsCount === 1 ? 'clip' : 'clips'}</div>
         </div>
         <span className="hidden sm:block vdivider" />
         <ToolButton onClick={onSplit} title="Dividir clip (S)"><SplitIcon /></ToolButton>
@@ -150,7 +157,7 @@ export default function TransportBar({
 
       <div className="flex items-center justify-end gap-1 min-w-0">
         <div className="hidden md:flex items-center gap-1.5 w-36 lg:w-44">
-          <span className="text-[9px] font-mono text-neutral-600">−</span>
+          <span className="text-[10px] font-mono text-ink-muted">−</span>
           <RangeSlider
             min={MIN_ZOOM}
             max={MAX_ZOOM}
@@ -161,7 +168,7 @@ export default function TransportBar({
             aria-label="Zoom de la línea de tiempo"
             title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
           />
-          <span className="text-[9px] font-mono text-neutral-500 w-7 text-right">{timelineZoom.toFixed(1)}×</span>
+          <span className="text-[10px] font-mono text-ink-muted w-8 text-right">{timelineZoom.toFixed(1)}×</span>
           {onFitZoom && (
             <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
               <FitZoomIcon />
@@ -169,13 +176,24 @@ export default function TransportBar({
           )}
         </div>
         <div ref={moreRef} className="relative">
-          <ToolButton onClick={() => setShowMore((open) => !open)} title="Más acciones">•••</ToolButton>
+          <button
+            type="button"
+            aria-expanded={showMore}
+            aria-haspopup="menu"
+            onClick={() => setShowMore((open) => !open)}
+            title="Más acciones"
+            aria-label="Más acciones"
+            className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-ink-muted hover:text-ink hover:bg-white/5 hover:border-glass-border transition-colors focus-ring"
+          >
+            •••
+          </button>
           {showMore && (
-            <div className="absolute right-0 bottom-full mb-2 w-44 p-1.5 glass-floating rounded-xl z-50 animate-slide-up">
+            <div role="menu" className="absolute right-0 bottom-full mb-2 w-44 p-1.5 glass-floating rounded-xl z-50 animate-slide-up">
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => { setShowMore(false); onReset(); }}
-                className="w-full px-2.5 py-2 rounded-lg text-left text-[11px] text-red-300 hover:bg-red-500/10 transition-colors"
+                className="w-full px-2.5 py-2 rounded-lg text-left text-[11px] text-flare-soft hover:bg-flare/15 transition-colors focus-ring"
               >
                 Reiniciar proyecto
               </button>

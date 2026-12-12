@@ -4,6 +4,18 @@ const ffprobeStatic = require('ffprobe-static');
 
 const cache = new Map();
 const CACHE_TTL = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 64;
+const PROBE_TIMEOUT_MS = 30 * 1000;
+
+function pruneCache(now) {
+  for (const [key, entry] of cache.entries()) {
+    if (now - entry.timestamp >= CACHE_TTL) cache.delete(key);
+  }
+  while (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+  }
+}
 
 async function getCacheKey(filePath) {
   try {
@@ -30,7 +42,7 @@ function probe(filePath) {
       '-show_format',
       '-show_streams',
       filePath,
-    ], { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
+    ], { windowsHide: true, timeout: PROBE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
       if (error) {
         reject(error);
         return;
@@ -66,7 +78,9 @@ async function getVideoInfo(filePath) {
     audioChannelLayout: audioStream?.channel_layout || 'unknown',
     bitrate: Number(metadata.format?.bit_rate) || 0,
   };
-  cache.set(cacheKey, { data, timestamp: Date.now() });
+  const now = Date.now();
+  pruneCache(now);
+  cache.set(cacheKey, { data, timestamp: now });
   return data;
 }
 

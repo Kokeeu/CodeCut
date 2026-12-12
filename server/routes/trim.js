@@ -103,11 +103,11 @@ router.get('/progress/:jobId', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
   let closed = false;
   let endTimer = null;
-  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 15000);
   let unsubscribe = () => {};
 
   const close = () => {
@@ -116,16 +116,33 @@ router.get('/progress/:jobId', (req, res) => {
     clearInterval(heartbeat);
     if (endTimer) clearTimeout(endTimer);
     unsubscribe();
-    res.end();
+    if (!res.writableEnded) res.end();
   };
+
+  const safeWrite = (chunk) => {
+    if (closed || res.writableEnded) return false;
+    try {
+      res.write(chunk);
+      return true;
+    } catch {
+      close();
+      return false;
+    }
+  };
+
+  const heartbeat = setInterval(() => {
+    safeWrite(': keep-alive\n\n');
+  }, 15000);
+  heartbeat.unref?.();
 
   const sendUpdate = (current) => {
     if (!current) {
       close();
       return;
     }
-    res.write(`data: ${JSON.stringify(current)}\n\n`);
+    if (!safeWrite(`data: ${JSON.stringify(current)}\n\n`)) return;
     if (['ready', 'error', 'cancelled'].includes(current.status)) {
+      if (endTimer) clearTimeout(endTimer);
       endTimer = setTimeout(close, 250);
     }
   };

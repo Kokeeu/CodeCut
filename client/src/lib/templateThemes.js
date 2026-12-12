@@ -301,15 +301,53 @@ export function resolveTemplateWithTheme(template, themeId) {
   };
 }
 
-export function applyThemeToDocument(document, themeId) {
+const ORIGINAL_ROLE_KEYS = ['font', 'color', 'bgEnabled', 'bgColor', 'strokeEnabled', 'strokeColor'];
+
+export function applyThemeToDocument(document, themeId, templates = []) {
   const theme = getTemplateTheme(themeId);
   if (!theme) {
+    const baseTemplate = Array.isArray(templates)
+      ? templates.find((tpl) => tpl.id === document.meta?.templateId)
+      : null;
+    if (!baseTemplate) {
+      return {
+        ...document,
+        meta: {
+          ...document.meta,
+          themeId: DEFAULT_THEME_ID,
+        },
+      };
+    }
+    const baseTexts = baseTemplate.texts || [];
+    const findOriginal = (text, phase) => (
+      baseTexts.find((item) => (!phase || item.phase === phase) && text.dataKey && item.dataKey === text.dataKey)
+      || baseTexts.find((item) => (!phase || item.phase === phase) && text.collaborativeField && item.collaborativeField === text.collaborativeField)
+      || baseTexts.find((item) => (!phase || item.phase === phase) && text.themeRole && item.themeRole === text.themeRole)
+      || baseTexts.find((item) => text.themeRole && item.themeRole === text.themeRole)
+      || null
+    );
     return {
       ...document,
       meta: {
         ...document.meta,
         themeId: DEFAULT_THEME_ID,
+        ...(document.meta?.blurEnabled !== false && Number.isFinite(baseTemplate.blur)
+          ? { blur: baseTemplate.blur }
+          : {}),
       },
+      clips: (document.clips || []).map((clip) => ({
+        ...clip,
+        texts: (clip.texts || []).map((text) => {
+          const orig = findOriginal(text, clip.templatePhase);
+          if (!orig) return text;
+          const restored = { ...text };
+          for (const key of ORIGINAL_ROLE_KEYS) {
+            if (orig[key] !== undefined) restored[key] = orig[key];
+            else if (key === 'bgEnabled' || key === 'strokeEnabled') restored[key] = false;
+          }
+          return restored;
+        }),
+      })),
     };
   }
   return {

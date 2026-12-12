@@ -39,16 +39,16 @@ const RulerPlayhead = memo(function RulerPlayhead({ clips, transitions, timeline
   return (
     <>
       <div
-        className="absolute top-0 bottom-0 w-0.5 bg-signal pointer-events-none z-20"
+        className="absolute top-0 bottom-0 left-0 w-0.5 bg-signal pointer-events-none z-20 will-change-transform"
         style={{
-          left: playheadLeft,
+          transform: `translate3d(${playheadLeft}px, 0, 0)`,
           boxShadow: '0 0 8px rgba(34, 211, 238, 0.85)',
         }}
       />
       <div
-        className="absolute top-0 w-3 h-2.5 bg-signal rounded-b-sm pointer-events-none z-20 -ml-[5px]"
+        className="absolute top-0 left-0 w-3 h-2.5 bg-signal rounded-b-sm pointer-events-none z-20 -ml-[5px] will-change-transform"
         style={{
-          left: playheadLeft,
+          transform: `translate3d(${playheadLeft}px, 0, 0)`,
           clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)',
           boxShadow: '0 0 12px rgba(22, 136, 255, 0.9)',
         }}
@@ -68,10 +68,16 @@ export default function TimelineRuler({
   transitions,
 }) {
   const rulerRef = useRef(null);
+  const moveRafRef = useRef(null);
+  const pendingMoveRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [hoverInfo, setHoverInfo] = useState(null);
   const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
   const scrollLeft = useSyncedScroll(scrollContainer);
+
+  useEffect(() => () => {
+    if (moveRafRef.current) cancelAnimationFrame(moveRafRef.current);
+  }, []);
 
   const getTimeFromX = useCallback((clientX) => {
     const el = rulerRef.current;
@@ -99,14 +105,21 @@ export default function TimelineRuler({
   }, [getTimeFromX, onSeek]);
 
   const handlePointerMove = useCallback((e) => {
-    const el = rulerRef.current;
-    if (el && totalDuration > 0) {
-      const rect = el.getBoundingClientRect();
-      const localX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-      setHoverInfo({ x: localX, time: getTimeFromX(e.clientX) });
-    }
-    if (!dragging || e.buttons === 0) return;
-    onSeek(getTimeFromX(e.clientX));
+    pendingMoveRef.current = { clientX: e.clientX, buttons: e.buttons };
+    if (moveRafRef.current) return;
+    moveRafRef.current = requestAnimationFrame(() => {
+      moveRafRef.current = null;
+      const pending = pendingMoveRef.current;
+      if (!pending) return;
+      const el = rulerRef.current;
+      if (el && totalDuration > 0) {
+        const rect = el.getBoundingClientRect();
+        const localX = Math.max(0, Math.min(rect.width, pending.clientX - rect.left));
+        setHoverInfo({ x: localX, time: getTimeFromX(pending.clientX) });
+      }
+      if (!dragging || pending.buttons === 0) return;
+      onSeek(getTimeFromX(pending.clientX));
+    });
   }, [dragging, getTimeFromX, onSeek, totalDuration]);
 
   const handlePointerUp = useCallback(() => setDragging(false), []);

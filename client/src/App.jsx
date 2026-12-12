@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import VideoUploader from './components/VideoUploader.jsx';
 import YouTubeImporter from './components/YouTubeImporter.jsx';
 import PreviewStage from './components/PreviewStage.jsx';
-import MediaPreviewModal from './components/MediaPreviewModal.jsx';
-import CollaborativeTopDialog from './components/CollaborativeTopDialog.jsx';
 import TopBar from './components/TopBar.jsx';
 import LeftSidebar from './components/LeftSidebar.jsx';
 import PropertiesPanel from './components/PropertiesPanel.jsx';
@@ -13,10 +11,30 @@ import TimelineDock from './components/TimelineDock.jsx';
 import RestoreBanner from './components/RestoreBanner.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
-import ShortcutOverlay from './components/ShortcutOverlay.jsx';
 import MobileDrawer from './components/MobileDrawer.jsx';
 import BottomSheet from './components/BottomSheet.jsx';
 import PendingFilesBanner from './components/PendingFilesBanner.jsx';
+
+const MediaPreviewModal = lazy(() => import('./components/MediaPreviewModal.jsx'));
+const CollaborativeTopDialog = lazy(() => import('./components/CollaborativeTopDialog.jsx'));
+const ShortcutOverlay = lazy(() => import('./components/ShortcutOverlay.jsx'));
+
+function useMediaQuery(query) {
+  const [matches, setMatches] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : true
+  ));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const media = window.matchMedia(query);
+    const onChange = (event) => setMatches(event.matches);
+    setMatches(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+
+  return matches;
+}
 import useEditor from './hooks/useEditor.js';
 import useProjectAutosave from './hooks/useProjectAutosave.js';
 import useExitConfirmation from './hooks/useExitConfirmation.js';
@@ -25,7 +43,7 @@ import useWorkspaceLayout from './hooks/useWorkspaceLayout.js';
 import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.js';
 import { TEMPLATES } from './lib/projectDefaults.js';
 import { getPlaybackClock } from './lib/playbackClock.js';
-import { resolvePlayback, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.js';
+import { getClipStarts, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.js';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.js';
 import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.js';
 
@@ -42,7 +60,7 @@ export default function App() {
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
     handleDeleteFile,
-    handleAddText, handleUpdateText, handleDeleteText, handleDuplicateText, handleReorderText, handleApplyTextStyleToAll,
+    handleAddText, handleAddTextsBatch, handleUpdateText, handleUpdateTextByClip, handleDeleteText, handleDuplicateText, handleReorderText, handleApplyTextStyleToAll,
     handleSplit, handleTransitionChange, handleApplyTransitionToAll,
     handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
     handleRestore,
@@ -235,6 +253,35 @@ export default function App() {
     handleSelectClip(clipId, sourceOffset);
   }, [clips, transitions, activeClipId, handleSelectClip, setSelectedTextId, setCurrentOffset]);
 
+  const handleTimelineSelectText = useCallback((clipId, textId) => {
+    if (clipId !== activeClipId) {
+      const clip = clips.find((c) => c.id === clipId);
+      const text = clip?.texts?.find((t) => t.id === textId);
+      const offset = Math.max(0, Number(text?.startOffset) || 0);
+      handleSelectClip(clipId, offset);
+    }
+    setSelectedTextId(textId);
+  }, [activeClipId, clips, handleSelectClip, setSelectedTextId]);
+
+  const handlePreviewTransition = useCallback((seamIndex) => {
+    if (seamIndex < 0 || seamIndex >= clips.length - 1) return;
+    const starts = getClipStarts(clips, transitions);
+    const durs = resolveTransitionDurations(clips, transitions);
+    const transDur = durs[seamIndex] || 0;
+    const seamStart = starts[seamIndex + 1] || 0;
+    const seekTime = Math.max(0, seamStart - 0.6);
+    shuttleRef.current = { direction: 0, level: 0 };
+    previewRef.current?.stopRewind();
+    previewRef.current?.setPlaybackSpeed(1);
+    handleGlobalSeek(seekTime);
+    setIsPlaying(true);
+    if (textAnimationTimerRef.current) window.clearTimeout(textAnimationTimerRef.current);
+    textAnimationTimerRef.current = window.setTimeout(() => {
+      setIsPlaying(false);
+      textAnimationTimerRef.current = null;
+    }, Math.max(1200, Math.round((transDur + 1.2) * 1000)));
+  }, [clips, transitions, handleGlobalSeek]);
+
   const handlePreviewTime = useCallback((sourceOffset, clipId) => {
     if (advancingRef.current) return;
     const playClipId = clipId || activeClipId;
@@ -253,24 +300,33 @@ export default function App() {
     advancingRef.current = false;
   }, [activeClipId]);
 
-  const requestDeleteClip = useCallback(() => {
-    if (!activeClip || clips.length <= 1) return;
+  const requestDeleteClipById = useCallback((clipId) => {
+    if (clips.length <= 1) return;
+    const index = clips.findIndex((c) => c.id === clipId);
+    if (index < 0) return;
     setConfirmAction({
       title: 'Eliminar clip',
-      message: `¿Quieres eliminar el clip ${activeClipIndex + 1}?`,
+      message: `¿Quieres eliminar el clip ${index + 1}?`,
       onConfirm: () => {
-        handleDeleteClip(activeClip.id);
+        handleDeleteClip(clipId);
         setConfirmAction(null);
       },
     });
-  }, [activeClip, activeClipIndex, clips.length, handleDeleteClip]);
+  }, [clips, handleDeleteClip]);
+
+  const requestDeleteClip = useCallback(() => {
+    if (!activeClip) return;
+    requestDeleteClipById(activeClip.id);
+  }, [activeClip, requestDeleteClipById]);
 
   useEffect(() => {
     const onKey = (e) => {
       if (mediaPreviewFile || confirmAction) return;
       if (showTopData && meta.collaborativeRanking?.enabled) return;
       if (showShortcuts && e.key !== '?' && e.key !== 'Escape') return;
+      if (!showShortcuts && document.querySelector('[data-modal-open="true"]')) return;
       if (e.target && e.target.closest && e.target.closest('input,select,textarea,[contenteditable]')) return;
+      if (e.key === ' ' && e.target && e.target.closest && e.target.closest('button,summary,a,[role="button"],[role="separator"]')) return;
       const selected = (activeClip?.texts || []).find((text) => text.id === selectedTextId) || null;
       const withCtrl = e.ctrlKey || e.metaKey;
       const keyLower = e.key.toLowerCase();
@@ -415,58 +471,62 @@ export default function App() {
     await handleRestore(data);
   }, [autosaveState, handleRestore]);
 
-  const isDesktopWorkspace = useCallback(() => {
-    return typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches;
-  }, []);
+  const isDesktop = useMediaQuery('(min-width: 1280px)');
+  const isTablet = useMediaQuery('(min-width: 768px)');
+  const { setLeftOpen, setRightOpen, toggleLeft, toggleRight } = workspaceLayout;
 
   const handleToolSelect = useCallback((tool) => {
-    if (isDesktopWorkspace()) {
+    if (isDesktop) {
       if (tool === activeTool && workspaceLayout.leftOpen) {
-        workspaceLayout.setLeftOpen(false);
+        setLeftOpen(false);
         return;
       }
       setActiveTool(tool);
-      workspaceLayout.setLeftOpen(true);
+      setLeftOpen(true);
+      return;
+    }
+    if (tool === activeTool && mobileLeftOpen) {
+      setMobileLeftOpen(false);
       return;
     }
     setActiveTool(tool);
     setMobileRightOpen(false);
     setMobileLeftOpen(true);
-  }, [activeTool, isDesktopWorkspace, workspaceLayout]);
+  }, [activeTool, isDesktop, workspaceLayout.leftOpen, mobileLeftOpen, setLeftOpen]);
 
   const handleToggleMedia = useCallback(() => {
-    if (isDesktopWorkspace()) {
-      workspaceLayout.toggleLeft();
+    if (isDesktop) {
+      toggleLeft();
     } else {
       setMobileRightOpen(false);
       setMobileLeftOpen((open) => !open);
     }
-  }, [isDesktopWorkspace, workspaceLayout]);
+  }, [isDesktop, toggleLeft]);
 
   const handleToggleProperties = useCallback(() => {
-    if (isDesktopWorkspace()) {
-      workspaceLayout.toggleRight();
+    if (isDesktop) {
+      toggleRight();
     } else {
       setMobileLeftOpen(false);
       setMobileRightOpen((open) => !open);
     }
-  }, [isDesktopWorkspace, workspaceLayout]);
+  }, [isDesktop, toggleRight]);
 
   const handleCloseMedia = useCallback(() => {
-    if (isDesktopWorkspace()) {
-      workspaceLayout.setLeftOpen(false);
+    if (isDesktop) {
+      setLeftOpen(false);
     } else {
       setMobileLeftOpen(false);
     }
-  }, [isDesktopWorkspace, workspaceLayout]);
+  }, [isDesktop, setLeftOpen]);
 
   const handleCloseProperties = useCallback(() => {
-    if (isDesktopWorkspace()) {
-      workspaceLayout.setRightOpen(false);
+    if (isDesktop) {
+      setRightOpen(false);
     } else {
       setMobileRightOpen(false);
     }
-  }, [isDesktopWorkspace, workspaceLayout]);
+  }, [isDesktop, setRightOpen]);
 
   const handlePlayPause = useCallback(() => {
     if (textAnimationTimerRef.current) {
@@ -477,6 +537,8 @@ export default function App() {
     previewRef.current?.stopRewind();
     setIsPlaying((playing) => !playing);
   }, []);
+
+  const handleOpenShortcuts = useCallback(() => setShowShortcuts(true), []);
 
   const requestResetProject = useCallback(() => {
     setConfirmAction({
@@ -511,22 +573,23 @@ export default function App() {
         onRedo={undo.redo}
         onToggleLeftPanel={handleToggleMedia}
         onToggleRightPanel={handleToggleProperties}
-        leftPanelOpen={isDesktopWorkspace() ? workspaceLayout.leftOpen : mobileLeftOpen}
-        rightPanelOpen={isDesktopWorkspace() ? workspaceLayout.rightOpen : mobileRightOpen}
+        onOpenShortcuts={handleOpenShortcuts}
+        leftPanelOpen={isDesktop ? workspaceLayout.leftOpen : mobileLeftOpen}
+        rightPanelOpen={isDesktop ? workspaceLayout.rightOpen : mobileRightOpen}
         hasFiles={hasFiles}
         autosaveStatus={autosaveState.status}
       />
 
       {!hasFiles ? (
-        <div className="flex-1 flex items-center justify-center p-4 sm:p-8 overflow-y-auto relative">
+        <div className="flex-1 flex justify-center p-4 sm:p-8 overflow-y-auto relative">
           <div className="absolute inset-0 bg-grid-pattern bg-grid-md opacity-40 pointer-events-none [mask-image:radial-gradient(circle_at_center,black,transparent_76%)]" />
-          <div className="w-full max-w-2xl flex flex-col gap-5 animate-fade-in relative z-10">
+          <div className="w-full max-w-2xl my-auto flex flex-col gap-5 animate-fade-in relative z-10">
             <div className="text-center max-w-xl mx-auto">
               <span className="section-kicker">Espacio de video vertical</span>
-              <h1 className="display-font mt-3 text-2xl sm:text-[32px] leading-tight font-extrabold tracking-[-0.04em] text-neutral-50 text-balance">
+              <h1 className="display-font mt-3 text-2xl sm:text-[32px] leading-tight font-bold tracking-[-0.03em] text-ink text-balance">
                 Tu estudio vertical, listo para cortar.
               </h1>
-              <p className="mt-2 text-xs sm:text-sm text-neutral-500 leading-relaxed">
+              <p className="mt-2 text-xs sm:text-sm text-ink-muted leading-relaxed">
                 Un flujo preciso para montar, diseñar y exportar contenido 9:16.
               </p>
             </div>
@@ -535,42 +598,44 @@ export default function App() {
             </div>
             <div className="flex items-center gap-3">
               <div className="h-px bg-glass-border flex-1" />
-              <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-neutral-600">o importa desde</span>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">o importa desde</span>
               <div className="h-px bg-glass-border flex-1" />
             </div>
             <YouTubeImporter onFilesAdded={handleFilesAdded} currentFileCount={files.length} />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm text-neutral-400">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm text-ink-muted">
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
                 <div className="flex items-center justify-between mb-3">
                   <div className="text-xs text-signal font-mono font-bold">01</div>
                   <span className="w-1.5 h-1.5 rounded-full bg-signal/70" />
                 </div>
-                <div className="font-semibold text-neutral-100 text-xs">Importa</div>
-                <p className="text-[11px] leading-relaxed mt-1 text-neutral-500">Sube archivos o trae enlaces de YouTube.</p>
+                <div className="font-semibold text-ink text-xs">Importa</div>
+                <p className="text-[11px] leading-relaxed mt-1 text-ink-muted">Sube archivos o trae enlaces de YouTube.</p>
               </div>
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
                 <div className="flex items-center justify-between mb-3">
                   <div className="text-xs text-accent font-mono font-bold">02</div>
                   <span className="w-1.5 h-1.5 rounded-full bg-accent/70" />
                 </div>
-                <div className="font-semibold text-neutral-100 text-xs">Edita</div>
-                <p className="text-[11px] leading-relaxed mt-1 text-neutral-500">Corta, reordena y afina cada transición.</p>
+                <div className="font-semibold text-ink text-xs">Edita</div>
+                <p className="text-[11px] leading-relaxed mt-1 text-ink-muted">Corta, reordena y afina cada transición.</p>
               </div>
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
                 <div className="flex items-center justify-between mb-3">
                   <div className="text-xs text-flare font-mono font-bold">03</div>
                   <span className="w-1.5 h-1.5 rounded-full bg-flare/70" />
                 </div>
-                <div className="font-semibold text-neutral-100 text-xs">Exporta</div>
-                <p className="text-[11px] leading-relaxed mt-1 text-neutral-500">Entrega en 1080×1920, listo para publicar.</p>
+                <div className="font-semibold text-ink text-xs">Exporta</div>
+                <p className="text-[11px] leading-relaxed mt-1 text-ink-muted">Entrega en 1080×1920, listo para publicar.</p>
               </div>
             </div>
           </div>
         </div>
       ) : (
         <EditorShell
+          isDesktop={isDesktop}
+          isTablet={isTablet}
           toolRail={(
-            <ToolRail activeTool={activeTool} panelOpen={workspaceLayout.leftOpen} onSelect={handleToolSelect} />
+            <ToolRail activeTool={activeTool} panelOpen={isDesktop ? workspaceLayout.leftOpen : mobileLeftOpen} onSelect={handleToolSelect} />
           )}
           assetPanel={(
             <LeftSidebar
@@ -583,7 +648,11 @@ export default function App() {
               onApplyTheme={handleApplyTheme}
               activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
+              clips={clips}
+              transitions={transitions}
+              meta={meta}
               onAddText={handleAddText}
+              onAddTextsBatch={handleAddTextsBatch}
               activeClip={activeClip}
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
@@ -615,6 +684,8 @@ export default function App() {
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
               onUpdateText={handleUpdateText}
+              onDuplicateText={handleDuplicateText}
+              onDeleteText={handleDeleteText}
               onTransformChange={handleTransformChange}
               isPlaying={isPlaying}
               onTimeUpdate={handlePreviewTime}
@@ -662,12 +733,15 @@ export default function App() {
                 transitions,
                 fileById,
                 onSelect: handleTimelineSelect,
-                onDelete: handleDeleteClip,
+                onSelectText: handleTimelineSelectText,
+                onUpdateTextRange: handleUpdateTextByClip,
+                onDelete: requestDeleteClipById,
                 onDuplicate: handleDuplicateClip,
                 onTrimClip: handleTrimClipById,
                 onReorder: handleReorder,
                 onTransitionChange: handleTransitionChange,
                 onApplyTransitionToAll: handleApplyTransitionToAll,
+                onPreviewTransition: handlePreviewTransition,
                 timelineZoom,
                 trackWidth,
                 isPlaying,
@@ -720,7 +794,7 @@ export default function App() {
         />
       )}
 
-      {hasFiles && (
+      {hasFiles && !isTablet && (
         <>
           <MobileDrawer
             open={mobileLeftOpen}
@@ -738,7 +812,11 @@ export default function App() {
               onApplyTheme={handleApplyTheme}
               activeThemeId={meta.themeId}
               hasClips={clips.length > 0}
+              clips={clips}
+              transitions={transitions}
+              meta={meta}
               onAddText={handleAddText}
+              onAddTextsBatch={handleAddTextsBatch}
               activeClip={activeClip}
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
@@ -807,13 +885,17 @@ export default function App() {
         onCancel={cancelExit}
         variant="danger"
       />
-      {mediaPreviewFile && (
-        <MediaPreviewModal key={`${mediaPreviewFile.id}:${mediaPreviewFile.url}`} file={mediaPreviewFile} onClose={handleCloseMediaPreview} />
-      )}
-      {showTopData && meta.collaborativeRanking?.enabled && (
-        <CollaborativeTopDialog clips={clips} fileById={fileById} meta={meta} activeClipId={activeClipId} onUpdate={handleUpdateCollaborativeTop} onMetaChange={setMeta} onPrepareMissing={handlePrepareCollaborativeClips} onClose={handleCloseTopData} undo={undo} />
-      )}
-      <ShortcutOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      <Suspense fallback={null}>
+        {mediaPreviewFile && (
+          <MediaPreviewModal key={`${mediaPreviewFile.id}:${mediaPreviewFile.url}`} file={mediaPreviewFile} onClose={handleCloseMediaPreview} />
+        )}
+        {showTopData && meta.collaborativeRanking?.enabled && (
+          <CollaborativeTopDialog clips={clips} fileById={fileById} meta={meta} activeClipId={activeClipId} onUpdate={handleUpdateCollaborativeTop} onMetaChange={setMeta} onPrepareMissing={handlePrepareCollaborativeClips} onClose={handleCloseTopData} undo={undo} />
+        )}
+        {showShortcuts && (
+          <ShortcutOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+        )}
+      </Suspense>
       <ToastContainer />
     </div>
   );

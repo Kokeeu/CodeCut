@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import {
   extractMediaMetadata,
   MAX_MEDIA_FILE_MB,
@@ -8,7 +8,7 @@ import {
 import FullscreenLoader from './FullscreenLoader.jsx';
 import { collectDroppedFiles, selectFolderVideos } from '../lib/mediaDrop.js';
 
-export default function VideoUploader({ onFilesAdded, compact, remainingSlots = MAX_MEDIA_FILES }) {
+const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact, remainingSlots = MAX_MEDIA_FILES }, ref) {
   const inputRef = useRef(null);
   const folderInputRef = useRef(null);
   const busyRef = useRef(false);
@@ -68,6 +68,11 @@ export default function VideoUploader({ onFilesAdded, compact, remainingSlots = 
     handleFiles(() => collectDroppedFiles(e.dataTransfer));
   }, [handleFiles]);
 
+  useImperativeHandle(ref, () => ({
+    handleDropEvent: onDrop,
+    openFilePicker: () => { if (!busyRef.current) inputRef.current?.click(); },
+  }), [onDrop]);
+
   const onChange = (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -82,20 +87,44 @@ export default function VideoUploader({ onFilesAdded, compact, remainingSlots = 
 
   if (compact) {
     return (
-      <div className="relative">
-        <button
-          onClick={() => inputRef.current?.click()}
-          disabled={busy || remainingSlots <= 0}
-          className="group inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-dashed border-glass-border hover:border-accent/50 hover:bg-accent/5 text-xs text-neutral-300 disabled:opacity-50 transition-all duration-150 focus-ring"
-        >
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" className="text-accent/70 group-hover:text-accent transition-colors">
-            <path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-          {busy ? 'Cargando…' : remainingSlots <= 0 ? 'Biblioteca llena' : 'Añadir videos'}
-        </button>
+      <div
+        className={[
+          'relative rounded-xl transition-colors',
+          isDragging ? 'ring-1 ring-accent bg-accent/10 p-1' : '',
+        ].join(' ')}
+        onDrop={onDrop}
+        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+      >
+        <div className="grid grid-cols-[1fr_auto] gap-1.5">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={busy || remainingSlots <= 0}
+            className="group inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-dashed border-glass-border hover:border-accent/50 hover:bg-accent/5 text-xs text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" className="text-accent/70 group-hover:text-accent transition-colors">
+              <path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            {busy ? 'Cargando…' : remainingSlots <= 0 ? 'Biblioteca llena' : 'Añadir videos'}
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            disabled={busy || remainingSlots <= 0}
+            title="Seleccionar carpeta con videos"
+            aria-label="Seleccionar carpeta"
+            className="inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-accent/10 text-xs text-ink-muted hover:text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5v-7z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
         <input ref={inputRef} type="file" accept="video/*" multiple onChange={onChange} className="hidden" />
+        <input ref={folderInputRef} type="file" webkitdirectory="" multiple onChange={onFolderChange} className="hidden" />
         {error && (
-          <p className="mt-1.5 text-[11px] text-red-400 px-1 leading-snug">{error}</p>
+          <p role="alert" className="mt-1.5 text-[11px] text-flare-soft px-1 leading-snug">{error}</p>
         )}
         {busy && <FullscreenLoader message="Procesando videos…" />}
       </div>
@@ -167,4 +196,6 @@ export default function VideoUploader({ onFilesAdded, compact, remainingSlots = 
       {busy && <FullscreenLoader message="Procesando videos…" />}
     </div>
   );
-}
+});
+
+export default VideoUploader;
