@@ -1,4 +1,4 @@
-import { FONT_CSS } from './fonts.js';
+import { FONT_CSS } from './fonts.ts';
 import {
   DEFAULT_THEME_ID,
   TEMPLATE_THEMES,

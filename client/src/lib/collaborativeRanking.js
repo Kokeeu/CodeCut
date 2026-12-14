@@ -1,5 +1,5 @@
 import { getTemplateTheme } from './templateThemes.js';
-import { getExportEncodingSummary } from './exportSettings.js';
+import { getExportEncodingSummary } from './exportSettings.ts';
 
 const EXPORT_W = 1080;
 const EXPORT_H = 1920;

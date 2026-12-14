@@ -1,4 +1,4 @@
-import { DEFAULT_CROP } from './crop.js';
+import { DEFAULT_CROP } from './crop.ts';
 
 export { DEFAULT_CROP };
 export const DEFAULT_TRANSITION = { type: 'none', durationSec: 0 };

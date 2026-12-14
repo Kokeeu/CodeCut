@@ -8,19 +8,19 @@ Sí editas: componentes, hooks, librerías puras, estilos, preview, timeline, in
 
 No editas el servidor salvo que el cambio altere un contrato de `../AGENTS.md`. En ese caso actualizas el par compartido en el mismo cambio. No muevas lógica de FFmpeg al cliente ni lógica de documento al servidor.
 
-El cliente es ESM (`"type": "module"`). El desarrollador lo arranca en `:5173`. Tú no ejecutas `npm run dev`, `npm run build`, `npm test` ni `vite preview`.
+El cliente es ESM (`"type": "module"`) con TypeScript gradual (`allowJs: true`, `strict: true` en `.ts`; `npm run typecheck`). Todo acceso a red pasa por `backend` (`src/lib/backend/index.ts`): ningún componente ni hook llama a `fetch('/api/...')`, `XMLHttpRequest` ni `EventSource`. El desarrollador lo arranca en `:5173`. Tú no ejecutas `npm run dev`, `npm run build`, `npm test` ni `vite preview`.
 
 ## Qué leer según la tarea
 
 | Tarea | Empieza en |
 |---|---|
-| Cualquier edición de clips, textos o meta | `src/lib/projectDocument.js`, luego `src/hooks/useProjectState.js` |
-| Reproducción, seek, transiciones en preview | `src/lib/transitions.js`, `src/lib/playbackClock.js`, `src/components/PreviewStage.jsx`, `src/components/VideoPreview.jsx` |
+| Cualquier edición de clips, textos o meta | `src/lib/projectDocument.ts`, luego `src/hooks/useProjectState.js` |
+| Reproducción, seek, transiciones en preview | `src/lib/transitions.ts`, `src/lib/playbackClock.js`, `src/components/PreviewStage.jsx`, `src/components/VideoPreview.jsx` |
 | Lienzo, drag de textos, PIP visual | `src/components/VideoPreview.jsx`, `src/components/preview/ClipMedia.jsx` |
 | Inspector | `src/components/PropertiesPanel.jsx` |
-| Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.js` |
+| Shell, paneles, móvil | `src/components/EditorShell.jsx`, `src/hooks/useWorkspaceLayout.js`, `src/lib/workspaceLayout.ts` |
 | Plantillas y temas | `src/lib/projectDefaults.js`, `src/lib/clipTemplates.js`, `src/lib/templateThemes.js`, `src/lib/badgeDrawers.js`, `src/lib/templateData.js`, `src/lib/customTemplates.js` |
-| Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.js`, `src/hooks/useExportJob.js` |
+| Export desde la UI | `src/lib/exportRequest.js`, `src/lib/exportSettings.ts`, `src/hooks/useExportJob.js` |
 | YouTube en el cliente | `src/lib/youtubeImport.js`, `src/components/YouTubeImporter.jsx` |
 | Ranking colaborativo | `src/lib/collaborativeRanking.js`, `src/lib/collaborativeProject.js`, `src/components/CollaborativeTopDialog.jsx` |
 | Medios y restauración | `src/lib/mediaImport.js`, `src/lib/mediaStore.js`, `src/hooks/useProjectAutosave.js` |
@@ -60,7 +60,7 @@ Velocidades permitidas: `0.25`, `0.5`, `0.75`, `1`, `1.5`, `2`, `3`.
 - El inspector no tiene pestañas de navegación. Responde a la selección.
 - Separadores con rol, límites y teclado. Iconos con `title` o `aria-label`. Foco con `.focus-ring`.
 - Animación de UI con opacidad y transform, y con `prefers-reduced-motion`.
-- Las dimensiones del workspace se validan en `workspaceLayout.js` antes de persistirse.
+- Las dimensiones del workspace se validan en `workspaceLayout.ts` antes de persistirse.
 
 `VideoPreview` controla la reproducción del editor y expone `seekTo` por ref. `MediaPreviewModal` reproduce un archivo original desde la biblioteca con controles nativos; abrirlo pausa el editor y suspende sus atajos. Esta selección vive fuera del undo en `App.jsx`. Los clips del timeline usan `@dnd-kit/sortable`. Los textos se arrastran con eventos de puntero, no con dnd-kit.
 
@@ -70,11 +70,11 @@ El inspector selecciona textos por su contenido y color (con flechas de desplaza
 
 Nueva plantilla: objeto en `TEMPLATES` (`id`, `name`, `font`, `color`, `blur`, `blurEnabled`, `texts`). Si el primer clip y los siguientes muestran textos distintos, usa `clipSequence` y la lógica de `clipTemplates.js`. Si incluye notas de varios participantes, `collaborativeRanking: true`. Los textos principales que compartan estilo o conserven contenido al cambiar de plantilla llevan `dataKey`/`dataLabel`; los contadores automáticos añaden `autoRank` o `autoLabel`. Al aplicar una plantilla general no se abre ningún diálogo: el usuario edita directamente en el lienzo e inspector.
 
-Nueva fuente: `FONT_OPTIONS` y `FONT_CSS` en `src/lib/fonts.js`, import en `index.css`, y el par del servidor (TTF + `FONT_REGISTRY`). El id de fuente es estable.
+Nueva fuente: `FONT_OPTIONS` y `FONT_CSS` en `src/lib/fonts.ts`, import en `index.css`, y el par del servidor (TTF + `FONT_REGISTRY`). El id de fuente es estable.
 
-Nueva animación de texto: entrada en `src/lib/textAnimations.js` con estilo de preview y, si se exporta, las mismas expresiones FFmpeg en `server/lib/textAnimations.js` (y en `appendBadgeOverlayFilter` de `ffmpegPipeline.js`). Tipos actuales: `fade-in`, `slide-up`, `slide-left`, `slide-right`, `scale-in`, `pop`, `zoom-out`, `bounce`, `typewriter`, `karaoke`, y salidas `fade-out`, `slide-down`, `scale-out`.
+Nueva animación de texto: entrada en `src/lib/textAnimations.ts` con estilo de preview y, si se exporta, las mismas expresiones FFmpeg en `server/lib/textAnimations.js` (y en `appendBadgeOverlayFilter` de `ffmpegPipeline.js`). Tipos actuales: `fade-in`, `slide-up`, `slide-left`, `slide-right`, `scale-in`, `pop`, `zoom-out`, `bounce`, `typewriter`, `karaoke`, y salidas `fade-out`, `slide-down`, `scale-out`.
 
-Nueva preferencia de layout: función pura en `workspaceLayout.js`, después el hook. No la guardes dentro del documento del proyecto.
+Nueva preferencia de layout: función pura en `workspaceLayout.ts`, después el hook. No la guardes dentro del documento del proyecto.
 
 Cambio de posición base del video: `MAIN_Y` en `CardTemplate.jsx`, `MAIN_VIDEO_Y` en `preview/ClipMedia.jsx` y `MAIN_Y` del pipeline. El servidor escala desde 1080×1920; no hardcodees otra resolución en el preview.
 

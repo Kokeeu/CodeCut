@@ -1,9 +1,20 @@
-function easeOutCubic(p) {
+function easeOutCubic(p: number): number {
   const clamped = Math.min(1, Math.max(0, p));
   return 1 - ((1 - clamped) ** 3);
 }
 
-const ANIMATIONS = {
+export interface TextAnimationDef {
+  label: string;
+  isTypewriter?: boolean;
+  isKaraoke?: boolean;
+  getPreviewStyle?: (progress: number, tx?: number, ty?: number, text?: string, displayScale?: number) => Record<string, unknown>;
+  getFfmpegEnable?: (animDur: number, s: number) => string;
+  getFfmpegY?: (ty: number, animDur: number, s: number, scaleFactor?: number) => string;
+  getFfmpegX?: (baseXExpr: string, animDur: number, s: number, scaleFactor?: number) => string;
+  getFfmpegFontSize?: (size: number, animDur: number, s: number) => string;
+}
+
+const ANIMATIONS: Record<string, TextAnimationDef> = {
   'fade-in': {
     label: 'Fundido de entrada',
     getPreviewStyle(progress) {
@@ -130,13 +141,27 @@ const ANIMATIONS = {
   },
 };
 
-export const OUT_ANIMATION_TYPES = [
+export interface OutAnimationOption {
+  value: string;
+  label: string;
+}
+
+export const OUT_ANIMATION_TYPES: OutAnimationOption[] = [
   { value: 'fade-out', label: 'Fundido de salida' },
   { value: 'slide-down', label: 'Deslizar hacia abajo' },
   { value: 'scale-out', label: 'Escala de salida' },
 ];
 
-export function getPreviewOutAnimationStyle(outAnimation, remainingSec, displayScale = 1) {
+export interface OutAnimation {
+  type?: string;
+  duration?: unknown;
+}
+
+export function getPreviewOutAnimationStyle(
+  outAnimation: OutAnimation | null | undefined,
+  remainingSec: number,
+  displayScale = 1,
+): Record<string, unknown> {
   if (!outAnimation || !outAnimation.type) return {};
   const dur = Math.max(0.05, Number(outAnimation.duration) || 0.35);
   if (remainingSec >= dur) return {};
@@ -159,16 +184,21 @@ export function getPreviewOutAnimationStyle(outAnimation, remainingSec, displayS
   return {};
 }
 
-export function getKaraokeTokens(text) {
+export interface KaraokeTokens {
+  parts: string[];
+  wordIndexes: number[];
+}
+
+export function getKaraokeTokens(text: string): KaraokeTokens {
   const parts = String(text || '').match(/\S+|\s+/g) || [];
-  const wordIndexes = [];
+  const wordIndexes: number[] = [];
   parts.forEach((part, i) => {
     if (/\S/.test(part)) wordIndexes.push(i);
   });
   return { parts, wordIndexes };
 }
 
-export function getKaraokeActiveWordIndex(text, progress) {
+export function getKaraokeActiveWordIndex(text: string, progress: number): number {
   const { wordIndexes } = getKaraokeTokens(text);
   if (wordIndexes.length === 0) return -1;
   const p = Math.min(1, Math.max(0, Number(progress) || 0));
@@ -176,7 +206,7 @@ export function getKaraokeActiveWordIndex(text, progress) {
   return Math.min(wordIndexes.length - 1, Math.floor(p * wordIndexes.length));
 }
 
-export function getKaraokeHighlight(text, progress) {
+export function getKaraokeHighlight(text: string, progress: number): string {
   const { parts, wordIndexes } = getKaraokeTokens(text);
   if (wordIndexes.length === 0) return '';
   const p = Math.min(1, Math.max(0, Number(progress) || 0));
@@ -187,7 +217,18 @@ export function getKaraokeHighlight(text, progress) {
   return parts.slice(0, lastPart + 1).join('');
 }
 
-export function getKaraokeSegments(text, startTime, animDuration, totalDuration) {
+export interface KaraokeSegment {
+  text: string;
+  startTime: number;
+  endTime: number;
+}
+
+export function getKaraokeSegments(
+  text: string,
+  startTime: number,
+  animDuration: number,
+  totalDuration: number,
+): KaraokeSegment[] {
   const { parts, wordIndexes } = getKaraokeTokens(text);
   if (wordIndexes.length === 0) return [];
   const n = wordIndexes.length;
@@ -202,18 +243,25 @@ export function getKaraokeSegments(text, startTime, animDuration, totalDuration)
   }));
 }
 
-export function getAnimation(type) {
-  return ANIMATIONS[type] || ANIMATIONS['fade-in'];
+export function getAnimation(type: string | undefined): TextAnimationDef {
+  return ANIMATIONS[type as string] || ANIMATIONS['fade-in'];
 }
 
-export function getAnimationTypes() {
+export function getAnimationTypes(): { value: string; label: string }[] {
   return Object.entries(ANIMATIONS).map(([value, def]) => ({
     value,
     label: def.label,
   }));
 }
 
-export function getPreviewAnimationStyle(type, progress, tx, ty, text, displayScale = 1) {
+export function getPreviewAnimationStyle(
+  type: string | undefined,
+  progress: number,
+  tx?: number,
+  ty?: number,
+  text?: string,
+  displayScale = 1,
+): Record<string, unknown> {
   const anim = getAnimation(type);
   if (!anim.getPreviewStyle) return {};
   return anim.getPreviewStyle(progress, tx, ty, text, displayScale) || {};

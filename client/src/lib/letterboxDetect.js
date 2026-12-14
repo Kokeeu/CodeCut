@@ -1,4 +1,4 @@
-import { DEFAULT_CROP, hasCrop, normalizeCrop } from './crop.js';
+import { DEFAULT_CROP, hasCrop, normalizeCrop } from './crop.ts';
 
 const LUMA_PIXEL_LIMIT = 24;
 const LUMA_MEAN_LIMIT = 18;

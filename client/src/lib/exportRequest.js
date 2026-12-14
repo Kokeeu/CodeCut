@@ -1,5 +1,5 @@
-import { sanitizeTransition } from './transitions.js';
-import { normalizeCrop } from './crop.js';
+import { sanitizeTransition } from './transitions.ts';
+import { normalizeCrop } from './crop.ts';
 
 export function buildExportClips(files, clips, ratingOverlayBlobs = [], textOverlaysByClip = []) {
   const fileIndexById = Object.fromEntries(files.map((file, index) => [file.id, index]));

@@ -1,5 +1,5 @@
-import { getExportEncodingSummary } from './exportSettings.js';
-import { FONT_CSS } from './fonts.js';
+import { getExportEncodingSummary } from './exportSettings.ts';
+import { FONT_CSS } from './fonts.ts';
 import {
   computeBadgeAnchorFraction,
   computeRotatedBounds,

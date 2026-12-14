@@ -32,15 +32,15 @@ Estas parejas deben permanecer alineadas. Un valor nuevo en un solo lado rompe p
 
 | Tema | Cliente | Servidor |
 |---|---|---|
-| Velocidades y cadena `atempo` | `client/src/lib/speed.js` | `server/lib/speed.js` |
-| Expresiones FFmpeg de animación | `client/src/lib/textAnimations.js` | `server/lib/textAnimations.js` |
-| Tipos `xfade` | `client/src/lib/transitions.js` | `server/lib/ffmpegPipeline.js` |
-| Resolución, fps, CRF, techos de bitrate, GPU | `client/src/lib/exportSettings.js` | `server/lib/exportConfig.js`, `server/lib/gpuEncoders.js` |
+| Velocidades y cadena `atempo` | `client/src/lib/speed.ts` | `server/lib/speed.js` |
+| Expresiones FFmpeg de animación | `client/src/lib/textAnimations.ts` | `server/lib/textAnimations.js` |
+| Tipos `xfade` | `client/src/lib/transitions.ts` | `server/lib/ffmpegPipeline.js` |
+| Resolución, fps, CRF, techos de bitrate, GPU | `client/src/lib/exportSettings.ts` | `server/lib/exportConfig.js`, `server/lib/gpuEncoders.js` |
 | Brillo y saturación del fondo | `BG_BRIGHTNESS`, `BG_SATURATION` en `projectDefaults.js` | Las mismas constantes en `ffmpegPipeline.js` |
-| Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `client/src/lib/fonts.js`, import en `index.css` | TTF en `server/assets/fonts/` y `FONT_REGISTRY` |
+| Fuentes | `FONT_OPTIONS` y `FONT_CSS` en `client/src/lib/fonts.ts`, import en `index.css` | TTF en `assets/fonts/` (raíz) y `FONT_REGISTRY` |
 | Cupo de medios | 10 archivos, 1 GB c/u (`mediaImport.js`) | `uploadPolicy.js` (`MAX_UPLOAD_*`) |
 | Alturas de YouTube | `720`, `1080`, `1440`, `2160` | `youtubeDownloader.js` |
-| Recorte de bordes (`crop`) | `client/src/lib/crop.js` (`top`/`bottom`/`left`/`right` en %) | `server/lib/crop.js` + `ffmpegPipeline.js` (`crop=`) |
+| Recorte de bordes (`crop`) | `client/src/lib/crop.ts` (`top`/`bottom`/`left`/`right` en %) | `server/lib/crop.js` + `ffmpegPipeline.js` (`crop=`) |
 | Posición base del video | `MAIN_Y` en `CardTemplate.jsx` y `MAIN_VIDEO_Y` en `preview/ClipMedia.jsx` (360 sobre 1080×1920; centrado en el hueco 16:9 cuando hay `crop`) | `MAIN_Y` en `ffmpegPipeline.js`, escalado desde `OUTPUT_W` / `OUTPUT_H` |
 
 El editor guarda `fileId`. La exportación envía `fileIndex` dentro del multipart. Las transiciones del editor son un array (`transitions.length === clips.length - 1`). Las de la API son un objeto con clave `` `${clipA}|${clipB}` ``.
@@ -73,7 +73,7 @@ client/src/
   hooks/useEditor.js          duración, snap, tiempo global
   hooks/useWorkspaceLayout.js layout persistido
   hooks/useExportJob.js       job de export en la UI
-  lib/projectDocument.js      reducer puro
+  lib/projectDocument.ts      reducer puro
   lib/projectDefaults.js      defaults, plantillas, nextId
   lib/clipTemplates.js        fases de plantilla por clip
   lib/templateData.js         conservación de datos entre plantillas
@@ -123,7 +123,7 @@ Jobs en `server/temp/jobs/`. Caducan 15 minutos después de terminar. Un job a m
 
 ## Reglas de trabajo
 
-- JavaScript. El cliente es ESM; el servidor es CommonJS. Sin TypeScript y sin PropTypes.
+- JavaScript y TypeScript gradual en el cliente (`allowJs: true`, `strict: true` en `.ts/.tsx`; ver `docs/adr/ADR-007`). El servidor se mantiene en CommonJS. Sin PropTypes. Todo acceso a red del cliente pasa por `client/src/lib/backend/` (`BackendAdapter`); ningún componente ni hook usa `fetch('/api/...')`, `XMLHttpRequest` ni `EventSource` fuera de ahí.
 - Tailwind con tokens de `tailwind.config.js` y variables de `index.css`. Interfaz en Inter, marca en Space Grotesk, valores técnicos en JetBrains Mono.
 - Color de acción: `accent`. Estado y foco: `signal`. Énfasis editorial o destructivo: `flare`. El morado no es color primario.
 - Movimiento con opacidad y transform, respetando `prefers-reduced-motion`.

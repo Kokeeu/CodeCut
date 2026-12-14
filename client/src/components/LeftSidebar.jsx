@@ -8,7 +8,7 @@ import ColorField from './ColorField.jsx';
 import { DEFAULT_META } from '../lib/projectDefaults.js';
 import { MAX_MEDIA_FILES } from '../lib/mediaImport.js';
 import { TEXT_PRESETS } from '../lib/textPresets.js';
-import { FONT_CSS } from '../lib/fonts.js';
+import { FONT_CSS } from '../lib/fonts.ts';
 import { parseTimedLyrics } from '../lib/lyricsParser.js';
 import { getPlaybackClock } from '../lib/playbackClock.js';
 import useToast from '../hooks/useToast.js';

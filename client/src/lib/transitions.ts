@@ -8,29 +8,48 @@ export const XFADE_TYPES = [
   'slideright',
   'circleopen',
   'circleclose',
-];
+] as const;
 
-const XFADE_TYPE_SET = new Set(XFADE_TYPES);
+export type XfadeType = (typeof XFADE_TYPES)[number];
 
-export function isXfadeType(type) {
-  return XFADE_TYPE_SET.has(type);
+export interface TransitionSpec {
+  type: string;
+  durationSec: number;
 }
 
-export function sanitizeTransition(transition) {
+export interface ClipTiming {
+  id?: string;
+  sourceStart?: unknown;
+  sourceEnd?: unknown;
+  speed?: unknown;
+  [key: string]: unknown;
+}
+
+const XFADE_TYPE_SET = new Set<string>(XFADE_TYPES);
+
+export function isXfadeType(type: unknown): boolean {
+  return typeof type === 'string' && XFADE_TYPE_SET.has(type);
+}
+
+export function sanitizeTransition(transition?: { type?: unknown; durationSec?: unknown } | null): TransitionSpec {
   if (!transition || !transition.type || transition.type === 'none') {
     return { type: 'none', durationSec: 0 };
   }
-  const type = isXfadeType(transition.type) ? transition.type : 'fade';
+  const type = isXfadeType(transition.type) ? (transition.type as string) : 'fade';
   const durationSec = Math.max(0, Number(transition.durationSec) || 0);
   return { type, durationSec };
 }
 
-export function clipOutputDuration(clip) {
+export function clipOutputDuration(clip: ClipTiming | null | undefined): number {
   if (!clip) return 0;
   return Math.max(0, (Number(clip.sourceEnd) - Number(clip.sourceStart)) / (Number(clip.speed) || 1));
 }
 
-export function transitionDuration(transition, clipA, clipB) {
+export function transitionDuration(
+  transition: { type?: unknown; durationSec?: unknown } | null | undefined,
+  clipA: ClipTiming,
+  clipB: ClipTiming,
+): number {
   const t = sanitizeTransition(transition);
   if (t.type === 'none') return 0;
   if (t.durationSec <= 0) return 0;
@@ -38,15 +57,17 @@ export function transitionDuration(transition, clipA, clipB) {
   return Math.min(t.durationSec, maxDur);
 }
 
-export function resolveTransitionDurations(clips, transitions = []) {
+export function resolveTransitionDurations(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
+): number[] {
   const count = Math.max(0, (clips?.length || 0) - 1);
   if (count === 0) return [];
   const clipDurs = clips.map(clipOutputDuration);
-  const durs = new Array(count).fill(0);
+  const durs = new Array<number>(count).fill(0);
   for (let i = 0; i < count; i += 1) {
     durs[i] = transitionDuration(transitions?.[i], clips[i], clips[i + 1]);
   }
-  // Ensure adjacent transitions on both sides of any clip never exceed its duration.
   for (let pass = 0; pass < 2; pass += 1) {
     for (let c = 1; c < clips.length - 1; c += 1) {
       const sum = durs[c - 1] + durs[c];
@@ -64,7 +85,11 @@ export function resolveTransitionDurations(clips, transitions = []) {
   return durs;
 }
 
-export function clipSelectSourceOffset(clips, transitions, clipIndex) {
+export function clipSelectSourceOffset(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
+  clipIndex: number,
+): number {
   if (!clips || clipIndex <= 0 || clipIndex >= clips.length) return 0;
   const durs = resolveTransitionDurations(clips, transitions);
   const overlap = durs[clipIndex - 1] || 0;
@@ -74,7 +99,11 @@ export function clipSelectSourceOffset(clips, transitions, clipIndex) {
 const SEAM_EPS = 1e-3;
 const FRAME_SEC = 1 / 30;
 
-export function clipAdvanceSourceOffset(clips, transitions, clipIndex) {
+export function clipAdvanceSourceOffset(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
+  clipIndex: number,
+): number {
   const base = clipSelectSourceOffset(clips, transitions, clipIndex);
   if (!clips || clipIndex < 0 || clipIndex >= clips.length) return base;
   const speed = Number(clips[clipIndex].speed) || 1;
@@ -83,8 +112,11 @@ export function clipAdvanceSourceOffset(clips, transitions, clipIndex) {
   return Math.min(base + extra, Math.max(0, sourceDur - extra));
 }
 
-export function getClipStarts(clips, transitions = []) {
-  const starts = [];
+export function getClipStarts(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
+): number[] {
+  const starts: number[] = [];
   const durs = resolveTransitionDurations(clips, transitions);
   let cum = 0;
   for (let i = 0; i < clips.length; i++) {
@@ -97,14 +129,20 @@ export function getClipStarts(clips, transitions = []) {
   return starts;
 }
 
-export function getTotalDuration(clips, transitions = []) {
+export function getTotalDuration(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
+): number {
   if (!clips.length) return 0;
   const starts = getClipStarts(clips, transitions);
   const last = clips.length - 1;
   return starts[last] + clipOutputDuration(clips[last]);
 }
 
-export function getSnapPoints(clips, transitions = []) {
+export function getSnapPoints(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
+): number[] {
   const starts = getClipStarts(clips, transitions);
   const points = [...starts];
   const total = getTotalDuration(clips, transitions);
@@ -114,7 +152,12 @@ export function getSnapPoints(clips, transitions = []) {
   return points;
 }
 
-export function globalTimeFromClipOffset(clips, transitions, clipId, sourceOffset) {
+export function globalTimeFromClipOffset(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
+  clipId: string | undefined,
+  sourceOffset: number,
+): number {
   const idx = clips.findIndex((c) => c.id === clipId);
   if (idx < 0) return 0;
   const starts = getClipStarts(clips, transitions);
@@ -122,7 +165,27 @@ export function globalTimeFromClipOffset(clips, transitions, clipId, sourceOffse
   return starts[idx] + Math.max(0, Number(sourceOffset) || 0) / speed;
 }
 
-export function resolvePlayback(clips, transitions, globalTime) {
+export interface PlaybackIncoming {
+  index: number;
+  sourceOffset: number;
+  outputOffset: number;
+  progress: number;
+  type: string;
+  duration: number;
+}
+
+export interface PlaybackResolution {
+  index: number;
+  sourceOffset: number;
+  outputOffset: number;
+  incoming: PlaybackIncoming | null;
+}
+
+export function resolvePlayback(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
+  globalTime: number,
+): PlaybackResolution {
   if (!clips.length) {
     return { index: -1, sourceOffset: 0, outputOffset: 0, incoming: null };
   }
@@ -180,7 +243,16 @@ export function resolvePlayback(clips, transitions, globalTime) {
   return { index: last, sourceOffset: dur * speed, outputOffset: dur, incoming: null };
 }
 
-export function getPreviewTransitionStyles(type, progress) {
+export interface PreviewTransitionStyles {
+  incomingOnTop: boolean;
+  outgoing: Record<string, number | string>;
+  incoming: Record<string, number | string>;
+  veil: { background: string; opacity: number } | null;
+  audioOut: number;
+  audioIn: number;
+}
+
+export function getPreviewTransitionStyles(type: string | undefined, progress: number): PreviewTransitionStyles {
   const p = Math.max(0, Math.min(1, Number(progress) || 0));
   switch (type) {
     case 'fadeblack':

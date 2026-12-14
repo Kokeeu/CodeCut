@@ -12,7 +12,7 @@ import {
   makeClip,
   nextId,
 } from '../lib/projectDefaults.js';
-import { normalizeCrop } from '../lib/crop.js';
+import { normalizeCrop } from '../lib/crop.ts';
 import { DEFAULT_THEME_ID, resolveTemplateWithTheme } from '../lib/templateThemes.js';
 import { findCustomTemplateById } from '../lib/customTemplates.js';
 import { applyClipTemplate, sliceClipTexts } from '../lib/clipTemplates.js';
@@ -23,7 +23,7 @@ import {
   createEmptyDocument,
   normalizeTransitions,
   reduceProjectDocument,
-} from '../lib/projectDocument.js';
+} from '../lib/projectDocument.ts';
 import { MAX_MEDIA_FILES, PERSISTENT_MEDIA_MAX_BYTES, probeMediaUrl } from '../lib/mediaImport.js';
 import { extractWaveform } from '../lib/waveform.js';
 import { invalidateFrameCache } from '../lib/timelineThumbnails.js';

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useThrottledCallback from '../hooks/useThrottledCallback.js';
-import { normalizeCrop } from '../lib/crop.js';
-import { getPreviewTransitionStyles } from '../lib/transitions.js';
+import { normalizeCrop } from '../lib/crop.ts';
+import { getPreviewTransitionStyles } from '../lib/transitions.ts';
 import ClipMedia from './preview/ClipMedia.jsx';
 
 const EXPORT_W = 1080;

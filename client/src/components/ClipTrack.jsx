@@ -8,7 +8,7 @@ import {
   getPlayheadLeft,
   MIN_CLIP_WIDTH,
 } from '../lib/timelineScale.js';
-import { clipOutputDuration, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations } from '../lib/transitions.js';
+import { clipOutputDuration, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations } from '../lib/transitions.ts';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.js';
 import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.js';
 

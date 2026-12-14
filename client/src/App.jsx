@@ -44,9 +44,9 @@ import useWorkspaceLayout from './hooks/useWorkspaceLayout.js';
 import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.js';
 import { TEMPLATES } from './lib/projectDefaults.js';
 import { getPlaybackClock } from './lib/playbackClock.js';
-import { getClipStarts, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.js';
+import { getClipStarts, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.ts';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.js';
-import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.js';
+import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.ts';
 
 
 export default function App() {

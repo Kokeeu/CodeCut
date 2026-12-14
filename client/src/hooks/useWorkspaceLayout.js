@@ -4,7 +4,7 @@ import {
   clampLayoutValue,
   readWorkspaceLayout,
   writeWorkspaceLayout,
-} from '../lib/workspaceLayout.js';
+} from '../lib/workspaceLayout.ts';
 
 export default function useWorkspaceLayout() {
   const [layout, setLayout] = useState(() => (

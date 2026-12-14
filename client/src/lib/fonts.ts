@@ -1,4 +1,15 @@
-export const FONT_CATEGORIES = [
+export interface FontCategory {
+  id: string;
+  label: string;
+}
+
+export interface FontOption {
+  value: string;
+  label: string;
+  category: string;
+}
+
+export const FONT_CATEGORIES: FontCategory[] = [
   { id: 'impact', label: 'Impacto / Display' },
   { id: 'modern', label: 'Modernas / Sans' },
   { id: 'serif', label: 'Editorial / Serif' },
@@ -6,7 +17,7 @@ export const FONT_CATEGORIES = [
   { id: 'mono', label: 'Técnicas / Mono' },
 ];
 
-export const FONT_OPTIONS = [
+export const FONT_OPTIONS: FontOption[] = [
   { value: 'anton', label: 'Anton', category: 'impact' },
   { value: 'bebasneue', label: 'Bebas Neue', category: 'impact' },
   { value: 'syne', label: 'Syne', category: 'impact' },
@@ -27,7 +38,7 @@ export const FONT_OPTIONS = [
   { value: 'jetbrainsmono', label: 'JetBrains Mono', category: 'mono' },
 ];
 
-export const FONT_CSS = {
+export const FONT_CSS: Record<string, string> = {
   inter: "'Inter', sans-serif",
   montserrat: "'Montserrat', sans-serif",
   bebasneue: "'Bebas Neue', sans-serif",
@@ -48,7 +59,11 @@ export const FONT_CSS = {
   arial: 'Arial, sans-serif',
 };
 
-export function getGroupedFontOptions() {
+export interface FontGroup extends FontCategory {
+  fonts: FontOption[];
+}
+
+export function getGroupedFontOptions(): FontGroup[] {
   return FONT_CATEGORIES.map((category) => ({
     ...category,
     fonts: FONT_OPTIONS.filter((font) => font.category === category.id),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CROP_PRESETS, DEFAULT_CROP, cropsEqual, hasCrop, normalizeCrop } from '../lib/crop.js';
+import { CROP_PRESETS, DEFAULT_CROP, cropsEqual, hasCrop, normalizeCrop } from '../lib/crop.ts';
 import { detectClipBlackBars } from '../lib/letterboxDetect.js';
 import useToast from '../hooks/useToast.js';
 import RangeSlider from './RangeSlider.jsx';

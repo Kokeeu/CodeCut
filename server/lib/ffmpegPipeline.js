@@ -74,7 +74,7 @@ if (!fs.existsSync(TEMP_DIR)) {
   fs.mkdirSync(TEMP_DIR, { recursive: true });
 }
 
-const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
+const FONTS_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const FONT_REGISTRY = {
   inter: path.join(FONTS_DIR, 'Inter-Bold.ttf'),
   montserrat: path.join(FONTS_DIR, 'Montserrat-Bold.ttf'),

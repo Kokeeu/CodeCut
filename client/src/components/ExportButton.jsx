@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.js';
 import { renderClipTextBadgeOverlays } from '../lib/textBadgeOverlay.js';
 import useExportJob from '../hooks/useExportJob.js';
+import { backend } from '../lib/backend/index.ts';
 import { createExportFormData } from '../lib/exportRequest.js';
 import {
   DEFAULT_EXPORT_CONFIG,
@@ -10,7 +11,7 @@ import {
   QUALITY_OPTIONS,
   RESOLUTIONS,
   getExportEncodingSummary,
-} from '../lib/exportSettings.js';
+} from '../lib/exportSettings.ts';
 
 function PlatformIcon({ platform }) {
   if (platform === 'tiktok') {
@@ -59,11 +60,9 @@ let cachedGpuEncoder = undefined;
 async function fetchServerGpuEncoder() {
   if (cachedGpuEncoder) return cachedGpuEncoder;
   try {
-    const res = await fetch('/api/health');
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.gpuEncoder) cachedGpuEncoder = data.gpuEncoder;
-    return data?.gpuEncoder || null;
+    const data = await backend.health();
+    if (data.gpuEncoder) cachedGpuEncoder = data.gpuEncoder;
+    return data.gpuEncoder || null;
   } catch {
     return null;
   }

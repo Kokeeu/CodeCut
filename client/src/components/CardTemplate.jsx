@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from 'react';
-import { FONT_CSS } from '../lib/fonts.js';
+import { FONT_CSS } from '../lib/fonts.ts';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.jsx';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../lib/projectDefaults.js';
 import { isStyledBadgeText, renderStyledBadgePreview, resolveAutoFitFontSize } from '../lib/textBadgeOverlay.js';

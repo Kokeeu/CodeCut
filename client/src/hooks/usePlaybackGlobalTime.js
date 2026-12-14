@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.js';
-import { globalTimeFromClipOffset } from '../lib/transitions.js';
+import { globalTimeFromClipOffset } from '../lib/transitions.ts';
 
 const serverClock = { clipId: null, offset: 0 };
 

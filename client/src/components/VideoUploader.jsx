@@ -1,10 +1,9 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import {
-  extractMediaMetadata,
   MAX_MEDIA_FILE_MB,
   MAX_MEDIA_FILES,
-  validateMediaFile,
 } from '../lib/mediaImport.js';
+import { backend } from '../lib/backend/index.ts';
 import FullscreenLoader from './FullscreenLoader.jsx';
 import { collectDroppedFiles, selectFolderVideos } from '../lib/mediaDrop.js';
 
@@ -36,13 +35,13 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
         return;
       }
       for (const file of list) {
-        const err = validateMediaFile(file);
+        const err = backend.media.validateFile(file);
         if (err) {
           setError(err);
           return;
         }
       }
-      const results = await Promise.all(list.map(extractMediaMetadata));
+      const results = await Promise.all(list.map((file) => backend.media.extractMetadata(file)));
       const metas = results.filter(Boolean);
       if (metas.length !== list.length) {
         metas.forEach(({ url }) => URL.revokeObjectURL(url));

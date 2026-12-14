@@ -2,8 +2,8 @@ import { memo, useMemo } from 'react';
 import CanvasWorkspace from './CanvasWorkspace.jsx';
 import VideoPreview from './VideoPreview.jsx';
 import { usePlaybackClockSnapshot } from '../hooks/usePlaybackGlobalTime.js';
-import { globalTimeFromClipOffset, resolvePlayback } from '../lib/transitions.js';
-import { hasCrop } from '../lib/crop.js';
+import { globalTimeFromClipOffset, resolvePlayback } from '../lib/transitions.ts';
+import { hasCrop } from '../lib/crop.ts';
 
 export default memo(function PreviewStage({
   previewRef,

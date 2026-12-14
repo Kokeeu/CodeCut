@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import {
-  cancelExportJob,
-  createExportJob,
-  subscribeToExport,
-  triggerExportDownload,
-} from '../lib/exportApi.js';
+import { backend } from '../lib/backend/index.ts';
 import { exportJobReducer, INITIAL_EXPORT_STATE } from '../lib/exportJobState.js';
 
 export default function useExportJob(exportConfig) {
@@ -36,7 +31,7 @@ export default function useExportJob(exportConfig) {
   const finishDownload = useCallback((jobId) => {
     dispatch({ type: 'downloading' });
     try {
-      triggerExportDownload(jobId, `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`);
+      backend.export.triggerDownload(jobId, `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`);
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);
     } catch (error) {
@@ -54,7 +49,7 @@ export default function useExportJob(exportConfig) {
     try {
       const formData = await prepareFormData();
       if (operationRef.current !== operation) return;
-      const jobId = await createExportJob(
+      const jobId = await backend.export.createJob(
         formData,
         abortRef.current.signal,
         (fraction) => {
@@ -64,12 +59,12 @@ export default function useExportJob(exportConfig) {
         }
       );
       if (operationRef.current !== operation) {
-        await cancelExportJob(jobId).catch(() => {});
+        await backend.export.cancel(jobId).catch(() => {});
         return;
       }
       jobIdRef.current = jobId;
       dispatch({ type: 'processing', progress: 0 });
-      unsubscribeRef.current = subscribeToExport(
+      unsubscribeRef.current = backend.export.subscribe(
         jobId,
         (update) => {
           if (jobIdRef.current !== jobId) return;
@@ -101,7 +96,7 @@ export default function useExportJob(exportConfig) {
     dispatch({ type: 'reset' });
     if (!jobId) return;
     try {
-      await cancelExportJob(jobId);
+      await backend.export.cancel(jobId);
     } catch (error) {
       dispatch({ type: 'fail', error: error.message || 'No se pudo cancelar la exportación.' });
     }

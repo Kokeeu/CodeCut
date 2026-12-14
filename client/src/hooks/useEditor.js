@@ -4,7 +4,7 @@ import {
   getClipStarts,
   getSnapPoints,
   globalTimeFromClipOffset,
-} from '../lib/transitions.js';
+} from '../lib/transitions.ts';
 
 export default function useEditor(clips, transitions) {
   const totalDuration = useMemo(

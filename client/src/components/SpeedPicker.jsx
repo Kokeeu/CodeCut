@@ -1,4 +1,4 @@
-import { SPEED_OPTIONS, SPEED_LABELS } from '../lib/speed.js';
+import { SPEED_OPTIONS, SPEED_LABELS } from '../lib/speed.ts';
 
 export default function SpeedPicker({ speed, onChange }) {
   return (

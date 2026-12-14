@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { clipOutputDuration } from '../lib/transitions.js';
+import { clipOutputDuration } from '../lib/transitions.ts';
 import { sliceWaveformPeaks } from '../lib/waveform.js';
-import { hasCrop, normalizeCrop } from '../lib/crop.js';
+import { hasCrop, normalizeCrop } from '../lib/crop.ts';
 import {
   getCachedTimelineFrame,
   getClipTileSlots,

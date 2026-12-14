@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  extractMediaMetadata,
   MAX_MEDIA_FILES,
   PERSISTENT_MEDIA_MAX_BYTES,
-  validateMediaFile,
 } from '../lib/mediaImport.js';
 import {
-  filenameFromResponse,
   mimeForFileName,
   parseYouTubeInput,
   YOUTUBE_QUALITY_OPTIONS,
 } from '../lib/youtubeImport.js';
+import { backend } from '../lib/backend/index.ts';
 
 const TERMINAL_STATUSES = new Set(['prepared', 'imported', 'error', 'cancelled']);
 
@@ -102,9 +100,8 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   const checkHealth = async () => {
     setHealth({ checking: true, available: null, version: null });
     try {
-      const response = await fetch('/api/youtube/health');
-      const data = await response.json();
-      setHealth({ checking: false, available: !!data.available, version: data.version || null, error: data.error || null });
+      const data = await backend.youtube.health();
+      setHealth({ checking: false, available: data.available, version: data.version, error: data.error });
     } catch (_) {
       setHealth({ checking: false, available: false, version: null, error: 'No se pudo contactar al servidor.' });
     }
@@ -131,20 +128,14 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     const controller = new AbortController();
     abortersRef.current.set(jobId, controller);
     try {
-      const response = await fetch(`/api/youtube/imports/${encodeURIComponent(jobId)}/file`, { signal: controller.signal });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || `No se pudo transferir el archivo (${response.status}).`);
-      }
-      const name = filenameFromResponse(response);
-      const blob = await response.blob();
+      const { blob, name } = await backend.youtube.fetchFile(jobId, controller.signal);
       const type = mimeForFileName(name, blob.type);
       const file = new File([blob], name, { type });
-      const validationError = validateMediaFile(file);
+      const validationError = backend.media.validateFile(file);
       if (validationError) throw new Error(validationError);
       if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') return;
       patchRow(jobId, { status: 'preparing', name, large: file.size > PERSISTENT_MEDIA_MAX_BYTES });
-      const metadata = await extractMediaMetadata(file);
+      const metadata = await backend.media.extractMetadata(file);
       if (!metadata) throw new Error('El navegador no pudo leer el video descargado.');
       if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
         URL.revokeObjectURL(metadata.url);
@@ -169,20 +160,18 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   };
 
   const connectToJob = (job) => {
-    const source = new EventSource(`/api/youtube/imports/${encodeURIComponent(job.id)}/progress`);
-    sourcesRef.current.set(job.id, source);
-    source.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
+    const unsubscribe = backend.youtube.subscribe(
+      job.id,
+      (data) => {
         if (data.status === 'ready') {
-          source.close();
+          unsubscribe();
           sourcesRef.current.delete(job.id);
           patchRow(job.id, { title: data.title || null, status: 'fetching', progress: 1 });
           enqueuePreparation(job.id);
           return;
         }
         if (data.status === 'error' || data.status === 'cancelled') {
-          source.close();
+          unsubscribe();
           sourcesRef.current.delete(job.id);
           patchRow(job.id, { status: data.status, error: data.error || null, progress: data.progress || 0 });
           finalizeBatchIfReady();
@@ -193,21 +182,17 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
           title: data.title || null,
           progress: Number.isFinite(Number(data.progress)) ? Number(data.progress) : 0,
         });
-      } catch (_) {
-        patchRow(job.id, { status: 'error', error: 'El servidor envió una actualización inválida.' });
-        source.close();
+      },
+      (connectionError) => {
+        const current = rowsRef.current.find((row) => row.id === job.id);
+        if (!current || ['fetching', 'preparing', 'imported', 'error', 'cancelled'].includes(current.status)) return;
+        unsubscribe();
         sourcesRef.current.delete(job.id);
+        patchRow(job.id, { status: 'error', error: connectionError.message });
         finalizeBatchIfReady();
-      }
-    };
-    source.onerror = () => {
-      const current = rowsRef.current.find((row) => row.id === job.id);
-      if (!current || ['fetching', 'preparing', 'imported', 'error', 'cancelled'].includes(current.status)) return;
-      source.close();
-      sourcesRef.current.delete(job.id);
-      patchRow(job.id, { status: 'error', error: 'Se perdió la conexión con el servidor.' });
-      finalizeBatchIfReady();
-    };
+      },
+    );
+    sourcesRef.current.set(job.id, unsubscribe);
   };
 
   const startImport = async () => {
@@ -221,13 +206,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     setError(null);
     setRunning(true);
     try {
-      const response = await fetch('/api/youtube/imports', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls, maxHeight }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || `No se pudo iniciar la importación (${response.status}).`);
+      const data = await backend.youtube.startImport(urls, maxHeight);
       const nextRows = data.jobs.map((job, index) => ({
         id: job.id,
         sourceUrl: job.sourceUrl,
@@ -248,12 +227,12 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   const cancelJob = (id) => {
     const current = rowsRef.current.find((row) => row.id === id);
     if (!current || TERMINAL_STATUSES.has(current.status)) return;
-    sourcesRef.current.get(id)?.close();
+    sourcesRef.current.get(id)?.();
     sourcesRef.current.delete(id);
     abortersRef.current.get(id)?.abort();
     abortersRef.current.delete(id);
     patchRow(id, { status: 'cancelled', error: null });
-    fetch(`/api/youtube/imports/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+    backend.youtube.cancel(id).catch(() => {});
     finalizeBatchIfReady();
   };
 
@@ -279,7 +258,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   }, [open, running]);
 
   useEffect(() => () => {
-    sourcesRef.current.forEach((source) => source.close());
+    sourcesRef.current.forEach((unsubscribe) => unsubscribe());
     abortersRef.current.forEach((controller) => controller.abort());
     metadataRef.current.forEach((meta) => { if (meta?.url) URL.revokeObjectURL(meta.url); });
     metadataRef.current.clear();

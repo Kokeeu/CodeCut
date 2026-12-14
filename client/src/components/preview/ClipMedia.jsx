@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { FONT_CSS } from '../../lib/fonts.js';
+import { FONT_CSS } from '../../lib/fonts.ts';
 import CollaborativeRatingOverlay from '../CollaborativeRatingOverlay.jsx';
-import { getAnimation, getKaraokeActiveWordIndex, getKaraokeHighlight, getKaraokeTokens, getPreviewOutAnimationStyle } from '../../lib/textAnimations.js';
+import { getAnimation, getKaraokeActiveWordIndex, getKaraokeHighlight, getKaraokeTokens, getPreviewOutAnimationStyle } from '../../lib/textAnimations.ts';
 import { isStyledBadgeText, renderStyledBadgePreview, resolveAutoFitFontSize } from '../../lib/textBadgeOverlay.js';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.js';
 import { BG_BRIGHTNESS, BG_SATURATION } from '../../lib/projectDefaults.js';
-import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.js';
+import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.ts';
 
 const OUTPUT_HEIGHT = 1920;
 const OUTPUT_WIDTH = 1080;

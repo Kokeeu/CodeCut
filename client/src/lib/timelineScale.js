@@ -1,4 +1,4 @@
-import { getTotalDuration } from './transitions.js';
+import { getTotalDuration } from './transitions.ts';
 
 export const PX_PER_SEC = 26;
 export const MIN_CLIP_WIDTH = 4;
