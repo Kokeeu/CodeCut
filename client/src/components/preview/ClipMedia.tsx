@@ -29,6 +29,7 @@ export interface ClipMediaProps {
   files?: ProjectMediaFile[];
   currentOffset: number;
   interactive?: boolean;
+  preloading?: boolean;
   selectedTextId?: string | null;
   onSelectText?: (textId: string | null) => void;
   onEditTextInline?: (textId: string) => void;
@@ -52,7 +53,7 @@ function hexToRgba(hex: string | null | undefined, alpha: number): string {
 
 export default function ClipMedia({
   clip, fileUrl, videoRef, bgCanvasRef, pipRef, meta, displayScale, files,
-  currentOffset, interactive, selectedTextId, onSelectText, onEditTextInline, startTextDrag, textRefs,
+  currentOffset, interactive, preloading = false, selectedTextId, onSelectText, onEditTextInline, startTextDrag, textRefs,
   onPlay, onPause,
 }: ClipMediaProps) {
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
@@ -155,8 +156,10 @@ export default function ClipMedia({
           <video
             ref={videoRef}
             src={fileUrl}
+            preload="auto"
             crossOrigin="anonymous"
             playsInline
+            muted={preloading || Boolean(clip.audio?.mute)}
             onPlay={onPlay}
             onPause={onPause}
             onLoadedMetadata={(event) => {
@@ -207,6 +210,7 @@ export default function ClipMedia({
           <video
             ref={pipRef}
             src={pipFile.url}
+            preload="auto"
             crossOrigin="anonymous"
             playsInline
             muted
@@ -227,7 +231,7 @@ export default function ClipMedia({
           />
         );
       })()}
-      {scrimTop > 0 && (
+      {!preloading && scrimTop > 0 && (
         <div
           className="absolute top-0 left-0 right-0 pointer-events-none"
           style={{
@@ -237,7 +241,7 @@ export default function ClipMedia({
           }}
         />
       )}
-      {scrimBottom > 0 && (
+      {!preloading && scrimBottom > 0 && (
         <div
           className="absolute bottom-0 left-0 right-0 pointer-events-none"
           style={{
@@ -247,7 +251,7 @@ export default function ClipMedia({
           }}
         />
       )}
-      {showProgressBar && (
+      {!preloading && showProgressBar && (
         <div
           className="absolute top-0 left-0 pointer-events-none"
           style={{
@@ -258,7 +262,7 @@ export default function ClipMedia({
           }}
         />
       )}
-      {meta?.collaborativeRanking?.enabled && (
+      {!preloading && meta?.collaborativeRanking?.enabled && (
         <CollaborativeRatingOverlay
           participants={meta.collaborativeRanking.participants || []}
           rating={clip.collaborativeRating}
@@ -266,7 +270,7 @@ export default function ClipMedia({
           themeId={meta.themeId}
         />
       )}
-      {texts.map((rawText) => {
+      {!preloading && texts.map((rawText) => {
         const text = rawText as StyledProjectText;
         if (text.hidden) return null;
         const startOffset = Math.max(0, Number(text.startOffset) || 0);

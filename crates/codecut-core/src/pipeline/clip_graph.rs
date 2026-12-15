@@ -191,11 +191,12 @@ pub fn append_clip_video_audio(
     filters.push(video_filter);
 
     let clip_dur = clip.source_duration();
+    let exact_dur = clip_dur.max(1.0 / f64::from(output_fps));
     let audio = clip.audio.unwrap_or_default();
     let mut audio_filter = if clip.has_audio == Some(false) || audio.mute {
         format!(
             "anullsrc=channel_layout=stereo:sample_rate={AUDIO_RATE},atrim=duration={:.3},asetpts=PTS-STARTPTS",
-            clip_dur
+            exact_dur
         )
     } else {
         let mut chain = format!(
@@ -228,6 +229,10 @@ pub fn append_clip_video_audio(
                 ",afade=t=out:st={fade_start:.3}:d={safe_fade_out:.3}"
             ));
         }
+        // Align audio length exactly to clip video duration so concat never stalls the last frame.
+        chain.push_str(&format!(
+            ",apad,atrim=duration={exact_dur:.3},asetpts=PTS-STARTPTS"
+        ));
         chain
     };
     audio_filter.push_str(&format!(
@@ -288,7 +293,7 @@ pub fn append_clip_video_audio(
     }
 
     filters.push(format!(
-        "[c{i}base]fps={output_fps},format=yuv420p,setsar=1[c{i}pre]"
+        "[c{i}base]fps={output_fps},trim=duration={exact_dur:.3},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[c{i}pre]"
     ));
     let mut composed_label = format!("c{i}pre");
 

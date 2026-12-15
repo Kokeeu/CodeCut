@@ -33,9 +33,15 @@ export interface VideoPreviewIncoming {
   sourceOffset: number;
 }
 
+export interface VideoPreviewNextClip {
+  clip: ProjectClip;
+  fileUrl: string | null;
+}
+
 export interface VideoPreviewProps {
   clip: ProjectClip | null | undefined;
   fileUrl: string | null | undefined;
+  nextClip?: VideoPreviewNextClip | null;
   nextClipFileUrl?: string | null;
   isPlaying: boolean;
   onTimeUpdate?: (offset: number, clipId?: string) => void;
@@ -75,10 +81,17 @@ interface SnapGuides {
   label: string;
 }
 
-interface AudioBoostState {
-  el: HTMLVideoElement | null;
-  ctx: AudioContext | null;
-  gain: GainNode | null;
+interface AudioBoostNode {
+  ctx: AudioContext;
+  gain: GainNode;
+}
+
+type DeckSlot = 0 | 1;
+
+interface DeckAssignmentState {
+  activeSlot: DeckSlot;
+  activeClipId: string | null;
+  standbyClipId: string | null;
 }
 
 type DragState =
@@ -202,14 +215,18 @@ function snapValue(
 
 const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function VideoPreview(
   {
-    clip, fileUrl, nextClipFileUrl, isPlaying, onTimeUpdate, onClipEnded, onPlayStateChange,
+    clip, fileUrl, nextClip, isPlaying, onTimeUpdate, onClipEnded, onPlayStateChange,
     meta, onTransformChange, selectedTextId, onSelectText, onUpdateText, onDuplicateText, onDeleteText,
     currentOffset, files, showGuides, showSafeZone = false, incoming,
   },
   ref
 ) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const bgCanvasRef = useRef<HTMLCanvasElement>(null);
+  const slot0VideoRef = useRef<HTMLVideoElement>(null);
+  const slot1VideoRef = useRef<HTMLVideoElement>(null);
+  const slot0BgRef = useRef<HTMLCanvasElement>(null);
+  const slot1BgRef = useRef<HTMLCanvasElement>(null);
+  const slot0PipRef = useRef<HTMLVideoElement>(null);
+  const slot1PipRef = useRef<HTMLVideoElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -220,18 +237,89 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const isPlayingRef = useRef(isPlaying);
   const rewindRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const seekTargetRef = useRef<number | null>(null);
-  const pipVideoRef = useRef<HTMLVideoElement>(null);
-  const inVideoRef = useRef<HTMLVideoElement>(null);
-  const inBgCanvasRef = useRef<HTMLCanvasElement>(null);
-  const inPipRef = useRef<HTMLVideoElement>(null);
   const inlineInputRef = useRef<HTMLTextAreaElement>(null);
   const offsetRef = useRef(currentOffset);
   const clipIdRef = useRef<string | undefined>(clip?.id);
   const lastBgPaintRef = useRef(0);
-  const audioBoostRef = useRef<AudioBoostState>({ el: null, ctx: null, gain: null });
+  const audioBoostMapRef = useRef<WeakMap<HTMLVideoElement, AudioBoostNode>>(new WeakMap());
+  const sharedAudioCtxRef = useRef<AudioContext | null>(null);
   offsetRef.current = currentOffset;
   isPlayingRef.current = isPlaying;
   clipIdRef.current = clip?.id;
+
+  const curClipId = clip?.id ?? null;
+  const standbyTargetId = incoming?.clip?.id ?? nextClip?.clip?.id ?? null;
+
+  const [deckState, setDeckState] = useState<DeckAssignmentState>({
+    activeSlot: 0,
+    activeClipId: curClipId,
+    standbyClipId: standbyTargetId,
+  });
+
+  // Swap A/B deck synchronously before commit so the pre-buffered standby <video> never reloads its src.
+  let activeSlot: DeckSlot = deckState.activeSlot;
+  if (curClipId !== deckState.activeClipId || standbyTargetId !== deckState.standbyClipId) {
+    const canSwapToStandby = Boolean(
+      curClipId
+      && curClipId !== deckState.activeClipId
+      && curClipId === deckState.standbyClipId
+    );
+    const nextActiveSlot: DeckSlot = canSwapToStandby
+      ? (deckState.activeSlot === 0 ? 1 : 0)
+      : deckState.activeSlot;
+    activeSlot = nextActiveSlot;
+    setDeckState({
+      activeSlot: nextActiveSlot,
+      activeClipId: curClipId,
+      standbyClipId: standbyTargetId,
+    });
+  }
+  const standbySlot: DeckSlot = activeSlot === 0 ? 1 : 0;
+
+  const videoRef = activeSlot === 0 ? slot0VideoRef : slot1VideoRef;
+  const bgCanvasRef = activeSlot === 0 ? slot0BgRef : slot1BgRef;
+  const pipVideoRef = activeSlot === 0 ? slot0PipRef : slot1PipRef;
+  const inVideoRef = standbySlot === 0 ? slot0VideoRef : slot1VideoRef;
+  const inBgCanvasRef = standbySlot === 0 ? slot0BgRef : slot1BgRef;
+  const inPipRef = standbySlot === 0 ? slot0PipRef : slot1PipRef;
+
+  const applyVideoAudioGain = (
+    v: HTMLVideoElement,
+    desired: number,
+    muted: boolean,
+    resumeIfPlaying: boolean,
+  ) => {
+    v.muted = muted;
+    const targetGain = muted ? 0 : Math.max(0, Math.min(2, desired));
+    let boostNode = audioBoostMapRef.current.get(v);
+    if (targetGain > 1 && !boostNode && typeof window !== 'undefined') {
+      const AudioCtx = window.AudioContext
+        || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = sharedAudioCtxRef.current || new AudioCtx();
+          sharedAudioCtxRef.current = ctx;
+          const source = ctx.createMediaElementSource(v);
+          const gainNode = ctx.createGain();
+          source.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          boostNode = { ctx, gain: gainNode };
+          audioBoostMapRef.current.set(v, boostNode);
+        } catch {
+          // Fall back to standard HTMLMediaElement volume clamping.
+        }
+      }
+    }
+    if (boostNode) {
+      v.volume = 1;
+      boostNode.gain.gain.value = targetGain;
+      if (resumeIfPlaying && boostNode.ctx.state === 'suspended') {
+        boostNode.ctx.resume().catch(() => {});
+      }
+    } else {
+      v.volume = Math.max(0, Math.min(1, targetGain));
+    }
+  };
 
   const [handles, setHandles] = useState<TextHandles | null>(null);
   const [cardH, setCardH] = useState(480);
@@ -348,9 +436,9 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       v.playbackRate = safeRate;
       if (pipVideoRef.current) pipVideoRef.current.playbackRate = safeRate;
     },
-  }), [clip, onTimeUpdate]);
+  }), [clip, activeSlot, onTimeUpdate]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     endedRef.current = false;
     isEndingRef.current = false;
     const v = videoRef.current;
@@ -359,19 +447,39 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       clearInterval(rewindRef.current);
       rewindRef.current = null;
     }
+    const rate = Math.max(0.0625, Math.min(16, clip.speed || 1));
+    if (v.playbackRate !== rate) v.playbackRate = rate;
+    const audio = clip.audio || { volume: 1, mute: false };
+    const initialOffset = Math.max(0, offsetRef.current || 0);
+    const desiredGain = (audio.volume ?? 1) * clipAudioGain(audio, initialOffset, clip);
+    applyVideoAudioGain(v, desiredGain, Boolean(audio.mute), isPlayingRef.current);
+
     const paint = () => paintBackgroundFrame(bgCanvasRef.current, v, clip);
     const playIfNeeded = () => {
       if (!isPlayingRef.current) return;
-      v.play().catch(() => {
-        if (isPlayingRef.current) v.play().catch(() => {});
-      });
-      pipVideoRef.current?.play?.().catch(() => {});
+      if (v.paused) {
+        v.play().catch(() => {
+          if (isPlayingRef.current && v.paused) v.play().catch(() => {});
+        });
+      }
+      const pv = pipVideoRef.current;
+      if (pv && pv.paused) pv.play().catch(() => {});
     };
     const applySeek = () => {
-      const tt = (clip.sourceStart ?? 0) + Math.max(0, offsetRef.current || 0);
-      seekTargetRef.current = tt;
-      v.currentTime = tt;
-      if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, offsetRef.current || 0);
+      const targetOffset = Math.max(0, offsetRef.current || 0);
+      const tt = (clip.sourceStart ?? 0) + targetOffset;
+      const tolerance = !v.paused ? 0.18 : 0.04;
+      const alreadyAtTarget = v.readyState >= 2 && Math.abs(v.currentTime - tt) <= tolerance;
+      if (alreadyAtTarget) {
+        seekTargetRef.current = null;
+      } else {
+        seekTargetRef.current = tt;
+        v.currentTime = tt;
+      }
+      const pv = pipVideoRef.current;
+      if (pv && Math.abs(pv.currentTime - targetOffset) > (!pv.paused ? 0.18 : 0.04)) {
+        pv.currentTime = targetOffset;
+      }
       paint();
       playIfNeeded();
     };
@@ -390,13 +498,13 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       v.removeEventListener('loadeddata', paint);
       v.removeEventListener('seeked', paint);
     };
-  }, [clip?.id, clip?.sourceStart]);
+  }, [clip?.id, clip?.sourceStart, fileUrl, activeSlot]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !clip) return;
     paintBackgroundFrame(bgCanvasRef.current, v, clip);
-  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled]);
+  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled, activeSlot]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -407,7 +515,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     if (pipVideoRef.current && pipVideoRef.current.playbackRate !== safeRate) {
       pipVideoRef.current.playbackRate = safeRate;
     }
-  }, [clip?.speed, clip?.id]);
+  }, [clip?.speed, clip?.id, activeSlot]);
 
   useEffect(() => {
     const pv = pipVideoRef.current;
@@ -415,7 +523,10 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const rate = Math.max(0.0625, Math.min(16, clip.speed || 1));
     const syncPip = () => {
       pv.playbackRate = rate;
-      pv.currentTime = Math.max(0, offsetRef.current || 0);
+      const targetOffset = Math.max(0, offsetRef.current || 0);
+      if (Math.abs(pv.currentTime - targetOffset) > (!pv.paused ? 0.18 : 0.04)) {
+        pv.currentTime = targetOffset;
+      }
       if (isPlayingRef.current && pv.paused) pv.play().catch(() => {});
     };
     if (pv.readyState >= 1) {
@@ -424,7 +535,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     }
     pv.addEventListener('loadedmetadata', syncPip, { once: true });
     return () => pv.removeEventListener('loadedmetadata', syncPip);
-  }, [clip?.pip?.enabled, clip?.pip?.fileId, clip?.id, clip?.speed]);
+  }, [clip?.pip?.enabled, clip?.pip?.fileId, clip?.id, clip?.speed, activeSlot]);
 
   const transStyles = useMemo(
     () => (incoming ? getPreviewTransitionStyles(incoming.type, incoming.progress) : null),
@@ -435,48 +546,9 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     if (!v || !clip) return;
     const audio = clip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioOut : 1;
-    v.muted = audio.mute || false;
     const rawTarget = Math.max(0, Math.min(2, (audio.volume ?? 1) * clipAudioGain(audio, currentOffset, clip) * gain));
-    const desired = audio.mute ? 0 : rawTarget;
-
-    if (desired > 1 && !audioBoostRef.current.gain && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext
-        || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        try {
-          const ctx = new AudioCtx();
-          const source = ctx.createMediaElementSource(v);
-          const gainNode = ctx.createGain();
-          source.connect(gainNode);
-          gainNode.connect(ctx.destination);
-          audioBoostRef.current = { el: v, ctx, gain: gainNode };
-        } catch {
-          // Fall back to standard HTMLMediaElement volume clamping.
-        }
-      }
-    }
-
-    if (audioBoostRef.current.gain && audioBoostRef.current.el === v) {
-      v.volume = 1;
-      audioBoostRef.current.gain.gain.value = desired;
-      if (isPlayingRef.current && audioBoostRef.current.ctx?.state === 'suspended') {
-        audioBoostRef.current.ctx.resume().catch(() => {});
-      }
-    } else {
-      v.volume = Math.max(0, Math.min(1, desired));
-    }
-  }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles]);
-
-  useEffect(() => {
-    if (!nextClipFileUrl || nextClipFileUrl === fileUrl) return undefined;
-    const preloadVideo = document.createElement('video');
-    preloadVideo.preload = 'metadata';
-    preloadVideo.src = nextClipFileUrl;
-    return () => {
-      preloadVideo.removeAttribute('src');
-      preloadVideo.load();
-    };
-  }, [nextClipFileUrl, fileUrl]);
+    applyVideoAudioGain(v, rawTarget, Boolean(audio.mute), isPlayingRef.current);
+  }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles, activeSlot]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -525,7 +597,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       v.removeEventListener('ended', finishClip);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [clip, isPlaying, throttledTimeUpdate, onClipEnded]);
+  }, [clip, activeSlot, isPlaying, throttledTimeUpdate, onClipEnded]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -553,58 +625,120 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const iv = inVideoRef.current;
     if (incoming && iv) {
       if (isPlaying) {
-        iv.play().catch(() => {});
-        inPipRef.current?.play?.().catch(() => {});
+        if (iv.paused) iv.play().catch(() => {});
+        if (inPipRef.current?.paused) inPipRef.current.play().catch(() => {});
       } else {
-        iv.pause();
+        if (!iv.paused) iv.pause();
         inPipRef.current?.pause?.();
       }
     }
-  }, [isPlaying, clip?.id, incoming?.clip?.id, clip?.sourceEnd, onClipEnded]);
+  }, [isPlaying, clip?.id, incoming?.clip?.id, clip?.sourceEnd, activeSlot, onClipEnded]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const iv = inVideoRef.current;
-    if (!incoming?.clip || !iv) return undefined;
-    const inClip = incoming.clip;
-    const tt = (inClip.sourceStart ?? 0) + Math.max(0, incoming.sourceOffset || 0);
-    const rate = Math.max(0.0625, Math.min(16, inClip.speed || 1));
-    const audio = inClip.audio || { volume: 1, mute: false };
-    const gain = transStyles ? transStyles.audioIn : 1;
-    const syncTolerance = isPlayingRef.current ? 0.12 : 0.03;
-    const paint = () => paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
+    if (!iv) return undefined;
 
-    const syncIncoming = () => {
-      if (Math.abs(iv.currentTime - tt) > syncTolerance) {
-        iv.currentTime = tt;
-        if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
+    if (incoming?.clip) {
+      const inClip = incoming.clip;
+      const tt = (inClip.sourceStart ?? 0) + Math.max(0, incoming.sourceOffset || 0);
+      const rate = Math.max(0.0625, Math.min(16, inClip.speed || 1));
+      const audio = inClip.audio || { volume: 1, mute: false };
+      const gain = transStyles ? transStyles.audioIn : 1;
+      const syncTolerance = isPlayingRef.current ? 0.12 : 0.03;
+      const paint = () => paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
+
+      const syncIncoming = () => {
+        if (Math.abs(iv.currentTime - tt) > syncTolerance) {
+          iv.currentTime = tt;
+          if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
+        }
+        if (iv.playbackRate !== rate) iv.playbackRate = rate;
+        if (inPipRef.current && inPipRef.current.playbackRate !== rate) inPipRef.current.playbackRate = rate;
+        const desiredGain = (audio.volume ?? 1) * clipAudioGain(audio, incoming.sourceOffset, inClip) * gain;
+        applyVideoAudioGain(iv, desiredGain, Boolean(audio.mute), isPlayingRef.current);
+        paint();
+        if (isPlayingRef.current && iv.paused) {
+          iv.play().catch(() => {});
+          inPipRef.current?.play?.().catch(() => {});
+        }
+      };
+
+      iv.addEventListener('loadeddata', paint);
+      iv.addEventListener('seeked', paint);
+      if (iv.readyState >= 1) {
+        syncIncoming();
+        return () => {
+          iv.removeEventListener('loadeddata', paint);
+          iv.removeEventListener('seeked', paint);
+        };
       }
-      iv.playbackRate = rate;
-      if (inPipRef.current) inPipRef.current.playbackRate = rate;
-      iv.muted = audio.mute || false;
-      iv.volume = audio.mute ? 0 : Math.max(0, Math.min(1, (audio.volume ?? 1) * clipAudioGain(audio, incoming.sourceOffset, inClip) * gain));
+      iv.addEventListener('loadedmetadata', syncIncoming, { once: true });
+      return () => {
+        iv.removeEventListener('loadedmetadata', syncIncoming);
+        iv.removeEventListener('loadeddata', paint);
+        iv.removeEventListener('seeked', paint);
+      };
+    }
+
+    // Standby pre-cueing: keep the next clip paused, muted and decoded at its exact sourceStart.
+    if (!iv.paused) {
+      try { iv.pause(); } catch (_) { /* ignore */ }
+    }
+    inPipRef.current?.pause?.();
+    applyVideoAudioGain(iv, 0, true, false);
+
+    const preloadClip = nextClip?.clip;
+    if (!preloadClip || !nextClip?.fileUrl) return undefined;
+
+    const targetStart = Math.max(0, preloadClip.sourceStart ?? 0);
+    const rate = Math.max(0.0625, Math.min(16, preloadClip.speed || 1));
+    const paint = () => paintBackgroundFrame(inBgCanvasRef.current, iv, preloadClip);
+    const cueStandby = () => {
+      if (!iv.paused) {
+        try { iv.pause(); } catch (_) { /* ignore */ }
+      }
+      applyVideoAudioGain(iv, 0, true, false);
+      if (iv.playbackRate !== rate) iv.playbackRate = rate;
+      if (Math.abs(iv.currentTime - targetStart) > 0.04) {
+        iv.currentTime = targetStart;
+      }
+      const sp = inPipRef.current;
+      if (sp) {
+        if (!sp.paused) sp.pause();
+        if (sp.readyState >= 1 && sp.currentTime > 0.04) sp.currentTime = 0;
+        if (sp.playbackRate !== rate) sp.playbackRate = rate;
+      }
       paint();
-      if (isPlayingRef.current && iv.paused) {
-        iv.play().catch(() => {});
-        inPipRef.current?.play?.().catch(() => {});
-      }
     };
 
     iv.addEventListener('loadeddata', paint);
     iv.addEventListener('seeked', paint);
     if (iv.readyState >= 1) {
-      syncIncoming();
+      cueStandby();
       return () => {
         iv.removeEventListener('loadeddata', paint);
         iv.removeEventListener('seeked', paint);
       };
     }
-    iv.addEventListener('loadedmetadata', syncIncoming, { once: true });
+    iv.addEventListener('loadedmetadata', cueStandby, { once: true });
     return () => {
-      iv.removeEventListener('loadedmetadata', syncIncoming);
+      iv.removeEventListener('loadedmetadata', cueStandby);
       iv.removeEventListener('loadeddata', paint);
       iv.removeEventListener('seeked', paint);
     };
-  }, [incoming, transStyles]);
+  }, [
+    incoming,
+    transStyles,
+    nextClip?.clip?.id,
+    nextClip?.clip?.sourceStart,
+    nextClip?.clip?.speed,
+    nextClip?.clip?.crop,
+    nextClip?.clip?.pip?.enabled,
+    nextClip?.clip?.pip?.fileId,
+    nextClip?.fileUrl,
+    meta?.blurEnabled,
+    activeSlot,
+  ]);
 
   useEffect(() => {
     const card = cardRef.current;
@@ -744,9 +878,9 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
-    if (audioBoostRef.current.ctx) {
-      audioBoostRef.current.ctx.close().catch(() => {});
-      audioBoostRef.current = { el: null, ctx: null, gain: null };
+    if (sharedAudioCtxRef.current) {
+      sharedAudioCtxRef.current.close().catch(() => {});
+      sharedAudioCtxRef.current = null;
     }
   }, []);
 
@@ -865,70 +999,90 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         }}
       >
         {clip && fileUrl ? (
-          (() => {
-            const outgoingLayer = (
-              <div
-                key="outgoing"
-                className="absolute inset-0 overflow-hidden"
-                style={{ zIndex: transStyles && !transStyles.incomingOnTop ? 3 : 1, ...((transStyles?.outgoing as unknown as CSSProperties | undefined) || {}) }}
-              >
-                <ClipMedia
-                  clip={clip}
-                  fileUrl={fileUrl}
-                  videoRef={videoRef}
-                  bgCanvasRef={bgCanvasRef}
-                  pipRef={pipVideoRef}
-                  meta={meta}
-                  displayScale={DISPLAY_SCALE}
-                  files={files}
-                  currentOffset={currentOffset}
-                  interactive
-                  selectedTextId={selectedTextId}
-                  onSelectText={onSelectText}
-                  onEditTextInline={setEditingTextId}
-                  startTextDrag={startTextDrag}
-                  textRefs={textRefs}
-                  onPlay={() => onPlayStateChange?.(true)}
-                  onPause={() => {
-                    if (isEndingRef.current || isPlayingRef.current || seekTargetRef.current !== null) {
-                      return;
+          <>
+            {([0, 1] as const).map((slot) => {
+              const isActive = slot === activeSlot;
+              const isIncoming = !isActive && Boolean(incoming?.clip && incoming.fileUrl);
+              const isStandbyPreload = !isActive && !isIncoming && Boolean(nextClip?.clip && nextClip.fileUrl);
+              const slotClip = isActive
+                ? clip
+                : isIncoming
+                  ? incoming!.clip
+                  : isStandbyPreload
+                    ? nextClip!.clip
+                    : null;
+              const slotFileUrl = isActive
+                ? fileUrl
+                : isIncoming
+                  ? incoming!.fileUrl
+                  : isStandbyPreload
+                    ? nextClip!.fileUrl
+                    : null;
+              const slotOffset = isActive
+                ? currentOffset
+                : isIncoming
+                  ? incoming!.sourceOffset
+                  : 0;
+              const slotVideoRef = slot === 0 ? slot0VideoRef : slot1VideoRef;
+              const slotBgRef = slot === 0 ? slot0BgRef : slot1BgRef;
+              const slotPipRef = slot === 0 ? slot0PipRef : slot1PipRef;
+
+              const layerStyle: CSSProperties = isActive
+                ? {
+                    zIndex: transStyles && !transStyles.incomingOnTop ? 3 : 2,
+                    ...((transStyles?.outgoing as unknown as CSSProperties | undefined) || {}),
+                  }
+                : isIncoming
+                  ? {
+                      zIndex: transStyles && transStyles.incomingOnTop ? 3 : 1,
+                      ...((transStyles?.incoming as unknown as CSSProperties | undefined) || {}),
                     }
-                    onPlayStateChange?.(false);
-                  }}
-                />
-              </div>
-            );
-            const incomingLayer = incoming?.clip && incoming.fileUrl ? (
-              <div
-                key="incoming"
-                className="absolute inset-0 overflow-hidden pointer-events-none"
-                style={{ zIndex: transStyles && transStyles.incomingOnTop ? 3 : 1, ...((transStyles?.incoming as unknown as CSSProperties | undefined) || {}) }}
-              >
-                <ClipMedia
-                  clip={incoming.clip}
-                  fileUrl={incoming.fileUrl}
-                  videoRef={inVideoRef}
-                  bgCanvasRef={inBgCanvasRef}
-                  pipRef={inPipRef}
-                  meta={meta}
-                  displayScale={DISPLAY_SCALE}
-                  files={files}
-                  currentOffset={incoming.sourceOffset}
-                  interactive={false}
-                />
-              </div>
-            ) : null;
-            // Stacking order is governed by zIndex so React never remounts <video> elements mid-transition.
-            return (
-              <>
-                {outgoingLayer}
-                {incomingLayer}
-                {transStyles?.veil && (
-                  <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 4, ...transStyles.veil }} />
-                )}
-              </>
-            );
-          })()
+                  : {
+                      zIndex: 0,
+                      opacity: 0,
+                    };
+
+              return (
+                <div
+                  key={`deck-${slot}`}
+                  aria-hidden={!isActive && !isIncoming ? true : undefined}
+                  className={`absolute inset-0 overflow-hidden${isActive ? '' : ' pointer-events-none'}`}
+                  style={layerStyle}
+                >
+                  {slotClip && slotFileUrl ? (
+                    <ClipMedia
+                      clip={slotClip}
+                      fileUrl={slotFileUrl}
+                      videoRef={slotVideoRef}
+                      bgCanvasRef={slotBgRef}
+                      pipRef={slotPipRef}
+                      meta={meta}
+                      displayScale={DISPLAY_SCALE}
+                      files={files}
+                      currentOffset={slotOffset}
+                      interactive={isActive}
+                      preloading={isStandbyPreload}
+                      selectedTextId={isActive ? selectedTextId : null}
+                      onSelectText={isActive ? onSelectText : undefined}
+                      onEditTextInline={isActive ? setEditingTextId : undefined}
+                      startTextDrag={isActive ? startTextDrag : undefined}
+                      textRefs={isActive ? textRefs : undefined}
+                      onPlay={isActive ? () => onPlayStateChange?.(true) : undefined}
+                      onPause={isActive ? () => {
+                        if (isEndingRef.current || isPlayingRef.current || seekTargetRef.current !== null) {
+                          return;
+                        }
+                        onPlayStateChange?.(false);
+                      } : undefined}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+            {transStyles?.veil && (
+              <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 4, ...transStyles.veil }} />
+            )}
+          </>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center text-ink-muted text-sm pointer-events-none">
             Ningún clip seleccionado

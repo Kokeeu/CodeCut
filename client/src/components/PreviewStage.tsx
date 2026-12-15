@@ -24,6 +24,11 @@ export interface PreviewIncomingClip {
   sourceOffset: number;
 }
 
+export interface PreviewNextClip {
+  clip: ProjectClip;
+  fileUrl: string | null;
+}
+
 export interface PreviewStageProps {
   previewRef?: Ref<VideoPreviewHandle>;
   clips: ProjectClip[];
@@ -92,11 +97,14 @@ export default memo(function PreviewStage({
         sourceOffset: playback.incoming.sourceOffset,
       }
     : null;
-  const nextClipFileUrl = useMemo(() => {
+  const nextClip = useMemo<PreviewNextClip | null>(() => {
     const nextIdx = (playback.index >= 0 ? playback.index : activeClipIndex) + 1;
     if (nextIdx < 0 || nextIdx >= clips.length) return null;
-    const nextFileId = clips[nextIdx].fileId;
-    return (nextFileId ? fileById[nextFileId]?.url : null) || null;
+    const candidate = clips[nextIdx];
+    const nextFileId = candidate.fileId;
+    const url = (nextFileId ? fileById[nextFileId]?.url : null) || null;
+    if (!url) return null;
+    return { clip: candidate, fileUrl: url };
   }, [playback.index, activeClipIndex, clips, fileById]);
 
   const clockMatchesActive = clock.clipId === activeClip?.id;
@@ -134,7 +142,8 @@ export default memo(function PreviewStage({
         ref={previewRef}
         clip={previewClip}
         fileUrl={previewFile ? previewFile.url : null}
-        nextClipFileUrl={nextClipFileUrl}
+        nextClip={nextClip}
+        nextClipFileUrl={nextClip?.fileUrl ?? null}
         isPlaying={isPlaying}
         onTimeUpdate={onTimeUpdate}
         onClipEnded={onClipEnded}
