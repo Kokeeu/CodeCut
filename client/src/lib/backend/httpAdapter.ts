@@ -9,8 +9,8 @@ import type {
   YoutubeJob,
   YoutubeProgressUpdate,
 } from './adapter.ts';
-import { extractMediaMetadata, validateMediaFile } from '../mediaImport.js';
-import { filenameFromResponse } from '../youtubeImport.js';
+import { extractMediaMetadata, validateMediaFile } from '../mediaImport.ts';
+import { filenameFromResponse } from '../youtubeImport.ts';
 
 function parseErrorBody(body: string, fallback: string): string {
   try {

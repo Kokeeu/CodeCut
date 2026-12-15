@@ -425,15 +425,15 @@ Cada fase deja el proyecto compilando, limpio y utilizable, sin ramas eternas ni
 ### Fase 4 — Migración completa a TypeScript + retiro limpio de `server/` Node.js
 *Cerrar deuda técnica y consolidar una sola arquitectura.*
 
-- [ ] Migrar **Oleada 2** (`client/src/lib/`): `projectDefaults.ts`, `clipTemplates.ts`, `templateData.ts`, `templateThemes.ts`, `customTemplates.ts`, `collaborativeProject.ts`, `collaborativeRanking.ts`, `badgeDrawers.ts`, `textBadgeOverlay.ts`, `lyricsParser.ts`, `letterboxDetect.ts`, `pipLayout.ts`, `timelineScale.ts`, `timelineThumbnails.ts`, `waveform.ts`.
-- [ ] Migrar **Oleada 3** (`client/src/hooks/`): `useProjectState.ts`, `useEditor.ts`, `useExportJob.ts`, `useWorkspaceLayout.ts`, `useProjectAutosave.ts` y hooks auxiliares.
-- [ ] Migrar **Oleada 4** (`client/src/components/` y `App.tsx`).
-- [ ] Activar `allowJs: false` y `strict: true` en `client/tsconfig.json`.
-- [ ] Retirar `server/` (Node.js) y scripts legacy (`start.sh`/`start.bat`/`start.ps1`), actualizando `AGENTS.md`, `client/AGENTS.md` y `README.md`.
+- [x] Migrar **Oleada 2** (`client/src/lib/`): `projectDefaults.ts`, `clipTemplates.ts`, `templateData.ts`, `templateThemes.ts`, `customTemplates.ts`, `collaborativeProject.ts`, `collaborativeRanking.ts`, `badgeDrawers.ts`, `textBadgeOverlay.ts`, `lyricsParser.ts`, `letterboxDetect.ts`, `pipLayout.ts`, `timelineScale.ts`, `timelineThumbnails.ts`, `waveform.ts` y el resto de módulos de `lib/` (`exportJobState.ts`, `exportRequest.ts`, `mediaDrop.ts`, `mediaImport.ts`, `mediaStore.ts`, `playbackClock.ts`, `textPresets.ts`, `youtubeImport.ts`).
+- [x] Migrar **Oleada 3** (`client/src/hooks/`): `useProjectState.ts`, `useEditor.ts`, `useExportJob.ts`, `useWorkspaceLayout.ts`, `useProjectAutosave.ts` y hooks auxiliares.
+- [x] Migrar **Oleada 4** (`client/src/components/` y `App.tsx`).
+- [x] Activar `allowJs: false` y `strict: true` en `client/tsconfig.json`.
+- [x] Retirar `server/` (Node.js) y scripts legacy (`start.sh`/`start.bat`/`start.ps1`), actualizando `AGENTS.md`, `client/AGENTS.md` y `README.md`.
 
 **Definition of Done (Fase 4):**
-- [ ] 0 archivos `.js`/`.jsx` de aplicación en `client/src/`.
-- [ ] `npm run typecheck` en modo estricto limpio y build completa sin rastro de `server/`.
+- [x] 0 archivos `.js`/`.jsx` de aplicación en `client/src/`.
+- [x] `npm run typecheck` en modo estricto limpio y build completa sin rastro de `server/`.
 
 ---
 

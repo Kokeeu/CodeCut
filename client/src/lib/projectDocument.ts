@@ -1,30 +1,46 @@
-import { DEFAULT_META, DEFAULT_TRANSITION, TEMPLATES } from './projectDefaults.js';
-import { loadCustomTemplates } from './customTemplates.js';
+import {
+  DEFAULT_META,
+  DEFAULT_TRANSITION,
+  TEMPLATES,
+  type AudioSpec,
+  type PipSpec,
+  type TextAnimationSpec,
+  type TransformSpec,
+} from './projectDefaults.ts';
+import { loadCustomTemplates } from './customTemplates.ts';
 import { sanitizeTransition } from './transitions.ts';
 import { normalizeCrop } from './crop.ts';
-import { applyThemeToDocument } from './templateThemes.js';
-import { getCollaborativeFields, syncCollaborativeDocument, updateCollaborativeDocument } from './collaborativeProject.js';
-import { resequenceTemplateClips } from './clipTemplates.js';
+import { applyThemeToDocument } from './templateThemes.ts';
+import {
+  getCollaborativeFields,
+  syncCollaborativeDocument,
+  updateCollaborativeDocument,
+  type CollaborativeRankingMeta,
+  type CollaborativeRatingState,
+  type CollaborativeUpdatePatch,
+} from './collaborativeProject.ts';
+import { resequenceTemplateClips } from './clipTemplates.ts';
 import type { TransitionSpec } from './transitions.ts';
-
-const updateCollaborativeDocumentTyped = updateCollaborativeDocument as unknown as (
-  document: ProjectDocument,
-  patch: Record<string, unknown>,
-) => ProjectDocument;
-
-interface CollaborativeFieldRefs {
-  heading?: { id?: string };
-  position?: { id?: string };
-}
 
 export interface ProjectText {
   id: string;
   text?: string;
+  x?: number;
+  y?: number;
+  size?: number;
+  font?: string;
+  color?: string;
+  align?: string;
   startOffset?: number;
   endOffset?: number | null;
+  animation?: TextAnimationSpec | null;
+  outAnimation?: TextAnimationSpec | null;
+  hidden?: boolean;
   dataKey?: string;
+  dataLabel?: string;
   copyGroupId?: string;
   themeRole?: string;
+  collaborativeField?: string;
   autoRank?: unknown;
   autoLabel?: unknown;
   [key: string]: unknown;
@@ -32,21 +48,35 @@ export interface ProjectText {
 
 export interface ProjectClip {
   id: string;
+  fileId?: string;
   sourceStart?: number;
   sourceEnd?: number;
+  introEnd?: number;
   speed?: number;
+  templatePhase?: string;
+  videoLayout?: string;
+  transform?: TransformSpec;
+  audio?: AudioSpec;
+  pip?: PipSpec;
   texts?: ProjectText[];
   crop?: unknown;
-  collaborativeRating?: Record<string, unknown>;
+  collaborativeRating?: CollaborativeRatingState | null;
   [key: string]: unknown;
 }
 
 export interface ProjectMeta {
+  blur?: number;
+  blurEnabled?: boolean;
+  scrimTop?: number;
+  scrimBottom?: number;
+  progressBar?: boolean;
+  progressBarColor?: string | null;
+  frameBorder?: boolean;
+  frameBorderColor?: string | null;
+  templateId?: string | null;
+  themeId?: string | null;
   rankOrder?: string;
-  collaborativeRanking?: {
-    enabled?: boolean;
-    [key: string]: unknown;
-  };
+  collaborativeRanking?: CollaborativeRankingMeta | null;
   [key: string]: unknown;
 }
 
@@ -119,24 +149,24 @@ function updateClip(clips: ProjectClip[], clipId: string, update: Record<string,
 export function reduceProjectDocument(document: ProjectDocument, action: ProjectAction): ProjectDocument {
   let next = reduceDocumentAction(document, action);
   if (RESEQUENCE_ACTIONS.has(action.type) && (next.clips !== document.clips || next.meta?.rankOrder !== document.meta?.rankOrder)) {
-    const resequenced = resequenceTemplateClips(next.clips, (next.meta?.rankOrder || null) as never) as ProjectClip[];
+    const resequenced = resequenceTemplateClips(next.clips, next.meta?.rankOrder || null);
     if (resequenced !== next.clips) next = { ...next, clips: resequenced };
   }
   const patch = action.patch as { text?: unknown } | undefined;
   if (action.type === 'text/updated' && typeof patch?.text === 'string' && next.meta?.collaborativeRanking?.enabled) {
     const clip = document.clips.find((item) => item.id === (action.clipId as string));
-    const fields = (clip ? getCollaborativeFields(clip) : {}) as unknown as CollaborativeFieldRefs;
+    const fields = clip ? getCollaborativeFields(clip) : {};
     const settings = fields.heading?.id === action.textId ? { title: patch.text }
       : fields.position?.id === action.textId ? { rankOrder: 'manual' } : null;
-    if (settings) next = updateCollaborativeDocumentTyped(next, { settings });
+    if (settings) next = updateCollaborativeDocument(next, { settings });
   }
-  return syncCollaborativeDocument(next) as ProjectDocument;
+  return syncCollaborativeDocument(next);
 }
 
 function reduceDocumentAction(document: ProjectDocument, action: ProjectAction): ProjectDocument {
   switch (action.type) {
     case 'ranking/updated':
-      return updateCollaborativeDocumentTyped(document, action.patch as Record<string, unknown>);
+      return updateCollaborativeDocument(document, action.patch as CollaborativeUpdatePatch);
 
     case 'meta/replaced':
       return { ...document, meta: action.meta as ProjectMeta };
@@ -459,7 +489,7 @@ function reduceDocumentAction(document: ProjectDocument, action: ProjectAction):
     }
 
     case 'theme/applied':
-      return applyThemeToDocument(document, action.themeId as string, [...TEMPLATES, ...loadCustomTemplates()]) as ProjectDocument;
+      return applyThemeToDocument(document, action.themeId as string, [...TEMPLATES, ...loadCustomTemplates()]);
 
     case 'document/replaced': {
       const replaced = action.document as ProjectDocument;

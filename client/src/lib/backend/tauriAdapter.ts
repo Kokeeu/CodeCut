@@ -16,7 +16,7 @@ import type {
   YoutubeProgressUpdate,
 } from './adapter.ts';
 import { commands, events } from './bindings.ts';
-import { extractMediaMetadata, validateMediaFile } from '../mediaImport.js';
+import { extractMediaMetadata, validateMediaFile } from '../mediaImport.ts';
 
 function asError(error: unknown): Error {
   if (error instanceof Error) return error;

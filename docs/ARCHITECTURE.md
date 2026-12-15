@@ -1,6 +1,6 @@
 # Arquitectura — Codecut 9:16
 
-> Estado: Fase 3 en revisión. El backend actual (Node/Express en `server/`) sigue funcionando al 100 % en modo navegador. La app Tauri usa IPC tipado y el micro-servidor local; este documento describe el destino y el estado intermedio.
+> Estado: Fase 4 completada. El cliente es 100 % TypeScript estricto (`allowJs: false`) y el backend está consolidado en el workspace Rust + Tauri v2 (`server/` Node.js retirado).
 
 ## Capas objetivo
 
@@ -20,8 +20,8 @@ Motores                    codecut-engine-cli (desktop) · codecut-engine-androi
 Todo acceso a red pasa por `client/src/lib/backend/`:
 
 - `adapter.ts` — interfaz `BackendAdapter` (`health`, `media`, `export`, `youtube`, `capabilities` y `project` opcional: guardado/apertura/autoguardado nativo y revinculación).
-- `httpAdapter.ts` — implementación actual contra Express (`/api/...` + SSE). Es el único lugar con `fetch`, `XMLHttpRequest` y `EventSource` en modo navegador.
-- `tauriAdapter.ts` — implementación Tauri v2 (`invoke` + eventos `export-progress`/`youtube-progress`, diálogo nativo, drag-and-drop con `mediaId`/`sourcePath` y export sin subir videos). `index.ts` la elige cuando detecta el runtime Tauri.
+- `httpAdapter.ts` — implementación HTTP opcional (`/api/...` + SSE, prevista para offload LAN con `codecut-server` en Fase 5). Es el único lugar con `fetch`, `XMLHttpRequest` y `EventSource`.
+- `tauriAdapter.ts` — implementación principal Tauri v2 (`invoke` + eventos `export-progress`/`youtube-progress`, diálogo nativo, drag-and-drop con `mediaId`/`sourcePath` y export sin subir videos). `index.ts` la elige cuando detecta el runtime Tauri.
 - `bindings.ts` — generado por `tauri-specta` al arrancar la app en debug; prohibido editarlo a mano tras generarlo.
 
 Ningún componente ni hook llama a `fetch('/api/...')` ni crea `EventSource` fuera de esa carpeta.

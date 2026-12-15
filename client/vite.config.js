@@ -23,11 +23,5 @@ export default defineConfig({
     fs: {
       allow: [clientDir, assetsDir],
     },
-    proxy: {
-      '/api': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-      },
-    },
   },
 });
