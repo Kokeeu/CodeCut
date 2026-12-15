@@ -3,7 +3,7 @@ import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.js';
 import { renderClipTextBadgeOverlays } from '../lib/textBadgeOverlay.js';
 import useExportJob from '../hooks/useExportJob.js';
 import { backend } from '../lib/backend/index.ts';
-import { createExportFormData } from '../lib/exportRequest.js';
+import { createExportFormData, createTauriExportPayload } from '../lib/exportRequest.js';
 import {
   DEFAULT_EXPORT_CONFIG,
   FPS_OPTIONS,
@@ -134,9 +134,12 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
       if (clip.fileId) usedFileIds.add(clip.fileId);
       if (clip.pip?.enabled && clip.pip?.fileId) usedFileIds.add(clip.pip.fileId);
     });
-    const missingFiles = files.filter((f) => usedFileIds.has(f.id) && !f.file);
+    const isTauri = backend.capabilities.transport === 'tauri';
+    const missingFiles = files.filter((f) => usedFileIds.has(f.id) && (isTauri ? !f.mediaId : !f.file));
     if (missingFiles.length > 0) {
-      fail(new Error('Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
+      fail(new Error(isTauri
+        ? 'Faltan algunos archivos de video. Vuelve a importarlos con el diálogo nativo o arrastrándolos a la ventana.'
+        : 'Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
       return;
     }
 
@@ -145,7 +148,7 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
         Promise.all(clips.map((clip) => renderCollaborativeOverlay(meta, clip, config))),
         renderClipTextBadgeOverlays(clips, config, meta),
       ]);
-      return createExportFormData({
+      const shared = {
         files,
         clips,
         transitions,
@@ -153,7 +156,8 @@ export default function ExportButton({ files, clips, transitions, meta, exportCo
         exportConfig: config,
         ratingOverlayBlobs,
         textOverlaysByClip,
-      });
+      };
+      return isTauri ? createTauriExportPayload(shared) : createExportFormData(shared);
     });
   };
 

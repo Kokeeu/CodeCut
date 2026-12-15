@@ -28,10 +28,17 @@ export default function useExportJob(exportConfig) {
     dispatch({ type: 'fail', error: error?.message || String(error) });
   }, [closeSubscription]);
 
-  const finishDownload = useCallback((jobId) => {
+  const finishDownload = useCallback(async (jobId) => {
     dispatch({ type: 'downloading' });
     try {
-      backend.export.triggerDownload(jobId, `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`);
+      const filename = `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`;
+      if (backend.export.saveExport) {
+        const savedPath = await backend.export.saveExport(jobId, filename);
+        if (savedPath === null) {
+          dispatch({ type: 'reset' });
+          return;
+        }
+      } else backend.export.triggerDownload(jobId, filename);
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);
     } catch (error) {

@@ -14,6 +14,8 @@ import ToastContainer from './components/ToastContainer.jsx';
 import MobileDrawer from './components/MobileDrawer.jsx';
 import BottomSheet from './components/BottomSheet.jsx';
 import PendingFilesBanner from './components/PendingFilesBanner.jsx';
+import FullscreenLoader from './components/FullscreenLoader.jsx';
+import useToast from './hooks/useToast.js';
 
 const MediaPreviewModal = lazy(() => import('./components/MediaPreviewModal.jsx'));
 const CollaborativeTopDialog = lazy(() => import('./components/CollaborativeTopDialog.jsx'));
@@ -46,6 +48,7 @@ import { TEMPLATES } from './lib/projectDefaults.js';
 import { getPlaybackClock } from './lib/playbackClock.js';
 import { getClipStarts, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.ts';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.js';
+import { backend } from './lib/backend/index.ts';
 import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary } from './lib/exportSettings.ts';
 
 
@@ -66,7 +69,7 @@ export default function App() {
     handleChangeRankOrder, handleChangeClipPhase, handleApplyTemplateToClip,
     handleSplit, handleTransitionChange, handleApplyTransitionToAll,
     handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
-    handleRestore,
+    handleRestore, handleRelinkFile,
   } = project;
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -84,8 +87,14 @@ export default function App() {
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const [activeTool, setActiveTool] = useState('media');
   const [timelineContainer, setTimelineContainer] = useState(null);
+  const [nativeDropBusy, setNativeDropBusy] = useState(false);
+  const toast = useToast();
   const workspaceLayout = useWorkspaceLayout();
   const previewRef = useRef(null);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const handleFilesAddedRef = useRef(handleFilesAdded);
+  handleFilesAddedRef.current = handleFilesAdded;
   const shuttleRef = useRef({ direction: 0, level: 0 });
   const advancingRef = useRef(false);
   const textAnimationTimerRef = useRef(null);
@@ -470,6 +479,9 @@ export default function App() {
       ? f.waveform.map((peak) => Math.round((Number(peak) || 0) * 100) / 100)
       : null,
     filmstripBase64: f.filmstripBase64,
+    ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
+    ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+    ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
   })), [files]);
 
   const autosaveState = useProjectAutosave({
@@ -480,10 +492,53 @@ export default function App() {
   });
 
   const onRestore = useCallback(async () => {
-    const data = autosaveState.restore();
+    const data = await autosaveState.restore();
     if (!data) return;
     await handleRestore(data);
   }, [autosaveState, handleRestore]);
+
+  const onRelinkFile = useCallback(async (file) => {
+    if (!file?.id) return false;
+    return handleRelinkFile(file.id);
+  }, [handleRelinkFile]);
+
+  useEffect(() => {
+    if (!backend.media.onNativeDrop) return undefined;
+    let unsubscribe = null;
+    let cancelled = false;
+    backend.media.onNativeDrop({
+      getQuota: () => {
+        const currentFiles = filesRef.current;
+        return {
+          remainingSlots: Math.max(0, MAX_MEDIA_FILES - currentFiles.length),
+          pendingNames: new Set(currentFiles.filter((file) => file._pending).map((file) => file.name)),
+        };
+      },
+      onStart: () => setNativeDropBusy(true),
+      onFiles: (metas) => {
+        if (!metas || metas.length === 0) return;
+        const result = handleFilesAddedRef.current(metas);
+        if (result?.rejected > 0) {
+          toast.error(`No se ${result.rejected === 1 ? 'pudo añadir' : 'pudieron añadir'} ${result.rejected} video${result.rejected === 1 ? '' : 's'} porque la biblioteca está llena.`);
+        }
+      },
+      onError: (err) => {
+        toast.error(err?.message || 'No se pudieron importar los archivos arrastrados.');
+      },
+      onEnd: () => setNativeDropBusy(false),
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unsubscribe = fn;
+    }).catch((err) => {
+      if (!cancelled) {
+        toast.error(err?.message || 'No se pudo activar la recepción de archivos arrastrados.');
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [toast]);
 
   const isDesktop = useMediaQuery('(min-width: 1280px)');
   const isTablet = useMediaQuery('(min-width: 768px)');
@@ -570,7 +625,7 @@ export default function App() {
   return (
     <div className="h-full flex flex-col bg-editor-bg studio-shell">
       <RestoreBanner onRestore={onRestore} onDismiss={autosaveState.dismiss} hasData={autosaveState.hasSavedData} />
-      <PendingFilesBanner files={pendingFiles} />
+      <PendingFilesBanner files={pendingFiles} onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined} />
       <TopBar
         files={files}
         clips={clips}
@@ -680,6 +735,7 @@ export default function App() {
               onReorderText={handleReorderText}
               previewPoster={previewPoster}
               onDeleteFile={handleDeleteFile}
+              onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined}
               fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
@@ -853,6 +909,7 @@ export default function App() {
               onReorderText={handleReorderText}
               previewPoster={previewPoster}
               onDeleteFile={handleDeleteFile}
+              onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined}
               fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
@@ -944,6 +1001,7 @@ export default function App() {
           <ShortcutOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
         )}
       </Suspense>
+      {nativeDropBusy && <FullscreenLoader message="Procesando videos…" />}
       <ToastContainer />
     </div>
   );

@@ -67,10 +67,85 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
     handleFiles(() => collectDroppedFiles(e.dataTransfer));
   }, [handleFiles]);
 
+  const releaseMetas = useCallback((metas) => {
+    (metas || []).forEach((meta) => {
+      if (meta?.mediaId && backend.media.releaseNativeMedia) {
+        void backend.media.releaseNativeMedia(meta.mediaId).catch(() => {});
+      }
+    });
+  }, []);
+
+  const handleNativeMetas = useCallback((metas) => {
+    if (!metas || metas.length === 0) return;
+    if (metas.length > remainingSlots) {
+      releaseMetas(metas);
+      setError(remainingSlots <= 0
+        ? `La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`
+        : `Se encontraron ${metas.length} videos. Solo puedes añadir ${remainingSlots} video${remainingSlots === 1 ? '' : 's'} más. Selecciona menos archivos o una carpeta más pequeña.`);
+      return;
+    }
+    const result = onFilesAdded(metas);
+    if (result?.rejected > 0) setError(`No se ${result.rejected === 1 ? 'pudo añadir' : 'pudieron añadir'} ${result.rejected} video${result.rejected === 1 ? '' : 's'} porque la biblioteca está llena.`);
+  }, [onFilesAdded, remainingSlots, releaseMetas]);
+
+  const openNativePicker = useCallback(async () => {
+    if (!backend.media.pickNativeMedia || busyRef.current) return false;
+    busyRef.current = true;
+    setError(null);
+    setBusy(true);
+    try {
+      if (remainingSlots <= 0) {
+        setError(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
+        return true;
+      }
+      const metas = await backend.media.pickNativeMedia({ remainingSlots });
+      handleNativeMetas(metas);
+      return true;
+    } catch (err) {
+      setError(err?.message || 'No se pudieron leer los archivos seleccionados.');
+      return true;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [handleNativeMetas, remainingSlots]);
+
+  const openNativeFolder = useCallback(async () => {
+    if (!backend.media.pickNativeFolder || busyRef.current) return false;
+    busyRef.current = true;
+    setError(null);
+    setBusy(true);
+    try {
+      if (remainingSlots <= 0) {
+        setError(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
+        return true;
+      }
+      const metas = await backend.media.pickNativeFolder({ remainingSlots });
+      if (metas && metas.length > 0) handleNativeMetas(metas);
+      return true;
+    } catch (err) {
+      setError(err?.message || 'No se pudo leer la carpeta seleccionada.');
+      return true;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [handleNativeMetas, remainingSlots]);
+
+  const openFolderPicker = useCallback(() => {
+    if (busyRef.current) return;
+    if (backend.media.pickNativeFolder) void openNativeFolder();
+    else folderInputRef.current?.click();
+  }, [openNativeFolder]);
+
   useImperativeHandle(ref, () => ({
     handleDropEvent: onDrop,
-    openFilePicker: () => { if (!busyRef.current) inputRef.current?.click(); },
-  }), [onDrop]);
+    openFilePicker: () => {
+      if (busyRef.current) return;
+      if (backend.media.pickNativeMedia) void openNativePicker();
+      else inputRef.current?.click();
+    },
+  }), [onDrop, openNativePicker]);
 
   const onChange = (e) => {
     const files = Array.from(e.target.files || []);
@@ -98,7 +173,7 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
         <div className="grid grid-cols-[1fr_auto] gap-1.5">
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => { if (backend.media.pickNativeMedia) void openNativePicker(); else inputRef.current?.click(); }}
             disabled={busy || remainingSlots <= 0}
             className="group inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-dashed border-glass-border hover:border-accent/50 hover:bg-accent/5 text-xs text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
           >
@@ -109,7 +184,7 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
           </button>
           <button
             type="button"
-            onClick={() => folderInputRef.current?.click()}
+            onClick={openFolderPicker}
             disabled={busy || remainingSlots <= 0}
             title="Seleccionar carpeta con videos"
             aria-label="Seleccionar carpeta"
@@ -120,7 +195,7 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
             </svg>
           </button>
         </div>
-        <input ref={inputRef} type="file" accept="video/*" multiple onChange={onChange} className="hidden" />
+        <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
         <input ref={folderInputRef} type="file" webkitdirectory="" multiple onChange={onFolderChange} className="hidden" />
         {error && (
           <p role="alert" className="mt-1.5 text-[11px] text-flare-soft px-1 leading-snug">{error}</p>
@@ -137,11 +212,17 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
         tabIndex={busy ? -1 : 0}
         aria-label="Seleccionar videos o arrastrar una carpeta"
         aria-disabled={busy}
-        onClick={() => { if (!busyRef.current) inputRef.current?.click(); }}
+        onClick={() => {
+          if (busyRef.current) return;
+          if (backend.media.pickNativeMedia) void openNativePicker();
+          else inputRef.current?.click();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            if (!busyRef.current) inputRef.current?.click();
+            if (busyRef.current) return;
+            if (backend.media.pickNativeMedia) void openNativePicker();
+            else inputRef.current?.click();
           }
         }}
         onDrop={onDrop}
@@ -179,13 +260,13 @@ const VideoUploader = forwardRef(function VideoUploader({ onFilesAdded, compact,
           </div>
         </div>
       </div>
-      <input ref={inputRef} type="file" accept="video/*" multiple onChange={onChange} className="hidden" />
+      <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
       <input ref={folderInputRef} type="file" webkitdirectory="" multiple onChange={onFolderChange} className="hidden" />
       <div className="mt-3 text-center">
         <button
           type="button"
           disabled={busy || remainingSlots <= 0}
-          onClick={() => folderInputRef.current?.click()}
+          onClick={openFolderPicker}
           className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
         >
           Seleccionar carpeta

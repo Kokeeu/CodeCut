@@ -124,11 +124,11 @@ export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile
                 {f._pending ? (
                   <button
                     type="button"
-                    onClick={() => onRequestRelink?.()}
-                    title="Volver a cargar archivo pendiente"
+                    onClick={() => onRequestRelink?.(f)}
+                    title="Re-vincular archivo pendiente; puede tener otro nombre"
                     className="h-7 px-2 rounded-md bg-flare/15 border border-flare/35 text-flare-soft text-[10px] font-semibold hover:bg-flare/25 transition-colors focus-ring"
                   >
-                    Cargar
+                    Re-vincular
                   </button>
                 ) : (
                   <button

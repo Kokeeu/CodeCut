@@ -1,5 +1,10 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const clientDir = resolve(fileURLToPath(new URL('.', import.meta.url)));
+const assetsDir = resolve(clientDir, '../assets');
 
 export default defineConfig({
   plugins: [react()],
@@ -15,6 +20,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: {
+      allow: [clientDir, assetsDir],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:4000',

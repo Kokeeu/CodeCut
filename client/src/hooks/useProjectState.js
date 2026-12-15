@@ -36,6 +36,7 @@ import {
   getMediaFileByName,
   putMediaFile,
 } from '../lib/mediaStore.js';
+import { backend } from '../lib/backend/index.ts';
 
 const TEXT_STYLE_KEYS = [
   'x', 'y', 'size', 'font', 'fontWeight', 'color', 'align', 'animation', 'outAnimation',
@@ -79,12 +80,18 @@ const DEFAULT_TEXT_STYLE_KEYS = Object.keys(DEFAULT_TEXT_STYLE);
 
 function revokeMediaUrls(file) {
   if (!file) return;
-  if (file.url) {
+  if (file.url && file.url.startsWith('blob:')) {
     invalidateFrameCache(file.url);
     URL.revokeObjectURL(file.url);
   }
-  if (file.filmstrip) {
+  if (file.filmstrip && file.filmstrip.startsWith('blob:')) {
     URL.revokeObjectURL(file.filmstrip);
+  }
+}
+
+function releaseNative(file) {
+  if (file?.mediaId && backend.media.releaseNativeMedia) {
+    void backend.media.releaseNativeMedia(file.mediaId).catch(() => {});
   }
 }
 
@@ -111,7 +118,10 @@ export default function useProjectState() {
   filesRef.current = files;
 
   useEffect(() => () => {
-    filesRef.current.forEach(revokeMediaUrls);
+    filesRef.current.forEach((file) => {
+      releaseNative(file);
+      revokeMediaUrls(file);
+    });
   }, []);
   const [doc, setDoc, undo] = useUndoableState(createEmptyDocument());
   const { clips, transitions, meta } = doc;
@@ -163,7 +173,7 @@ export default function useProjectState() {
     return Math.max(0, activeClip.sourceEnd - activeClip.sourceStart);
   }, [activeClip]);
 
-  const pendingFiles = useMemo(() => files.filter((f) => f._pending || !f.file), [files]);
+  const pendingFiles = useMemo(() => files.filter((f) => f._pending || (!f.file && !f.mediaId)), [files]);
 
   const activeTemplate = useMemo(() => {
     const templateId = meta.templateId
@@ -186,27 +196,32 @@ export default function useProjectState() {
   const handleFilesAdded = useCallback((metas) => {
     const currentFiles = filesRef.current;
     const pendingNames = new Set(currentFiles.filter((f) => f._pending).map((f) => f.name));
-    const replacements = metas.filter((m) => pendingNames.has(m.file?.name));
-    const additions = metas.filter((m) => !pendingNames.has(m.file?.name));
+    const replacements = metas.filter((m) => pendingNames.has(m.file?.name || m.name));
+    const additions = metas.filter((m) => !pendingNames.has(m.file?.name || m.name));
     const availableSlots = Math.max(0, MAX_MEDIA_FILES - currentFiles.length);
     const acceptedMetas = [...replacements, ...additions.slice(0, availableSlots)];
     const rejectedMetas = additions.slice(availableSlots);
     rejectedMetas.forEach((m) => {
-      if (m.url) URL.revokeObjectURL(m.url);
+      if (m.mediaId) releaseNative(m);
+      else if (m.url && m.url.startsWith('blob:')) URL.revokeObjectURL(m.url);
     });
 
     const newFiles = acceptedMetas.map((m) => {
-      const previous = currentFiles.find((f) => f.name === m.file?.name);
+      const previous = currentFiles.find((f) => f.name === (m.file?.name || m.name));
       return {
         id: nextId('file'),
-        file: m.file,
+        file: m.file || null,
         url: m.url,
-        name: m.file.name,
+        name: m.file?.name || m.name,
         duration: m.duration || 0,
         thumbnail: m.thumbnail || null,
         waveform: m.waveform || previous?.waveform || null,
         filmstrip: m.filmstrip ? base64ToBlobUrl(m.filmstrip) : null,
         filmstripBase64: m.filmstrip || null,
+        ...(m.mediaId ? { mediaId: m.mediaId } : {}),
+        ...(m.sourcePath ? { sourcePath: m.sourcePath } : {}),
+        ...(m.sourceUri ? { sourceUri: m.sourceUri } : {}),
+        ...(m.mediaFingerprint ? { mediaFingerprint: m.mediaFingerprint } : {}),
       };
     });
     if (newFiles.length === 0) return { added: 0, rejected: rejectedMetas.length };
@@ -220,7 +235,7 @@ export default function useProjectState() {
     const updatedPending = pending.map((pf) => {
       const match = newFiles.find((nf) => nf.name === pf.name);
       if (match) {
-        if (pf.url) URL.revokeObjectURL(pf.url);
+        if (pf.url && pf.url.startsWith('blob:')) URL.revokeObjectURL(pf.url);
         if (match.file) putMediaFile(pf.id, match.file);
         return { ...match, id: pf.id, _pending: false };
       }
@@ -251,6 +266,23 @@ export default function useProjectState() {
           if (!waveform) continue;
           setFiles((current) => {
             const next = current.map((file) => (file.id === target.id ? { ...file, waveform } : file));
+            filesRef.current = next;
+            return next;
+          });
+        }
+      })();
+    }
+
+    const thumbnailTargets = nextFiles.filter((file) => file.mediaId && file.url && !file.thumbnail);
+    if (thumbnailTargets.length > 0) {
+      void (async () => {
+        for (const target of thumbnailTargets) {
+          const probed = await probeMediaUrl(target.url);
+          if (!probed.thumbnail && !probed.duration) continue;
+          setFiles((current) => {
+            const next = current.map((file) => (file.id === target.id
+              ? { ...file, thumbnail: file.thumbnail || probed.thumbnail, duration: file.duration || probed.duration }
+              : file));
             filesRef.current = next;
             return next;
           });
@@ -830,6 +862,7 @@ export default function useProjectState() {
     const file = filesRef.current.find((candidate) => candidate.id === fileId);
     if (!file) return false;
     if (clips.some((clip) => clip.fileId === fileId || clip.pip?.fileId === fileId)) return false;
+    releaseNative(file);
     revokeMediaUrls(file);
     const next = filesRef.current.filter((candidate) => candidate.id !== fileId);
     filesRef.current = next;
@@ -839,7 +872,7 @@ export default function useProjectState() {
   }, [clips]);
 
   const handleReset = useCallback(() => {
-    files.forEach(revokeMediaUrls);
+    files.forEach((file) => { releaseNative(file); revokeMediaUrls(file); });
     setFiles([]);
     undo.reset(createEmptyDocument());
     setActiveClip(null, 0);
@@ -852,6 +885,13 @@ export default function useProjectState() {
     files.forEach((f) => { fileNames[f.id] = f.name; });
     return {
       version: PROJECT_VERSION,
+      files: files.map((f) => ({
+        id: f.id,
+        name: f.name,
+        ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
+        ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+        ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
+      })),
       meta,
       clips: clips.map((c) => ({
         fileName: fileNames[c.fileId] || '',
@@ -954,10 +994,100 @@ export default function useProjectState() {
     setSelectedTextId(null);
   }, [undo, setActiveClip]);
 
+  const resolveNativeFiles = useCallback(async (entries) => {
+    if (!backend.project?.checkMissingMedia || !backend.media?.registerNativePaths) return null;
+    const withPath = (entries || []).filter((entry) => entry.sourcePath);
+    if (withPath.length === 0) return new Map();
+    let missing = [];
+    try {
+      missing = await backend.project.checkMissingMedia(withPath.map((entry) => ({
+        name: entry.name,
+        sourcePath: entry.sourcePath,
+        sourceUri: entry.sourceUri,
+      })));
+    } catch {
+      missing = [];
+    }
+    const missingKeys = new Set((missing || []).map((entry) => `${entry.name}\0${entry.sourcePath || ''}`));
+    const available = withPath.filter((entry) => !missingKeys.has(`${entry.name}\0${entry.sourcePath || ''}`));
+    if (available.length === 0) return new Map();
+    let metas = [];
+    try {
+      metas = await backend.media.registerNativePaths(available.map((entry) => entry.sourcePath));
+    } catch {
+      return new Map();
+    }
+    const byPath = new Map();
+    (metas || []).forEach((meta) => {
+      if (meta.sourcePath) byPath.set(meta.sourcePath, meta);
+      if (meta.name) byPath.set(`name:${meta.name}`, meta);
+    });
+    const resolved = new Map();
+    for (const entry of available) {
+      const meta = byPath.get(entry.sourcePath) || byPath.get(`name:${entry.name}`);
+      if (!meta?.url || !meta.mediaId) continue;
+      let duration = meta.duration || entry.duration || 0;
+      let thumbnail = meta.thumbnail || null;
+      if (!duration || !thumbnail) {
+        const probed = await probeMediaUrl(meta.url);
+        duration = duration || probed.duration || 0;
+        thumbnail = thumbnail || probed.thumbnail || null;
+      }
+      resolved.set(entry.id, { ...meta, duration, thumbnail });
+    }
+    return resolved;
+  }, []);
+
+  const handleRelinkFile = useCallback(async (fileId) => {
+    const file = filesRef.current.find((candidate) => candidate.id === fileId);
+    if (!file || !backend.project?.relinkMediaFile) return false;
+    try {
+      const relinked = await backend.project.relinkMediaFile(file.name);
+      if (!relinked?.mediaId || !relinked.url) return false;
+      const [nativeProbe, waveform, fingerprint, browserProbe] = await Promise.all([
+        backend.media.probeNativeMedia
+          ? backend.media.probeNativeMedia(relinked.mediaId).catch(() => null)
+          : Promise.resolve(null),
+        backend.media.extractNativeWaveform
+          ? backend.media.extractNativeWaveform(relinked.mediaId, 200).catch(() => null)
+          : Promise.resolve(null),
+        backend.media.getNativeFingerprint
+          ? backend.media.getNativeFingerprint(relinked.mediaId).catch(() => null)
+          : Promise.resolve(null),
+        probeMediaUrl(relinked.url),
+      ]);
+      releaseNative(file);
+      revokeMediaUrls(file);
+      const nextFile = {
+        ...file,
+        name: relinked.name || file.name,
+        file: null,
+        url: relinked.url,
+        mediaId: relinked.mediaId,
+        sourcePath: relinked.sourcePath,
+        duration: nativeProbe?.duration || browserProbe.duration || file.duration || 0,
+        thumbnail: browserProbe.thumbnail || file.thumbnail || null,
+        waveform: backend.media.extractNativeWaveform ? (waveform || null) : (file.waveform || null),
+      };
+      if (fingerprint) nextFile.mediaFingerprint = fingerprint;
+      else delete nextFile.mediaFingerprint;
+      delete nextFile._pending;
+      const next = filesRef.current.map((candidate) => (candidate.id === fileId ? nextFile : candidate));
+      filesRef.current = next;
+      setFiles(next);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const handleLoadProject = useCallback(async (data) => {
     if (!data || !data.clips) return;
 
-    files.forEach(revokeMediaUrls);
+    filesRef.current.forEach((file) => {
+      releaseNative(file);
+      revokeMediaUrls(file);
+    });
 
     const fileIdMap = {};
     const newFiles = [];
@@ -970,8 +1100,43 @@ export default function useProjectState() {
       }
     }
 
-    for (const name of referencedNames) {
-      const id = fileIdMap[name];
+    const savedByName = new Map((data.files || []).map((entry) => [entry.name, entry]));
+    const nativeEntries = referencedNames.map((name) => {
+      const saved = savedByName.get(name) || {};
+      return {
+        id: fileIdMap[name],
+        name,
+        sourcePath: saved.sourcePath,
+        sourceUri: saved.sourceUri,
+        mediaFingerprint: saved.mediaFingerprint,
+        duration: saved.duration || 0,
+      };
+    });
+    const nativeById = await resolveNativeFiles(nativeEntries);
+
+    for (const entry of nativeEntries) {
+      const { id, name } = entry;
+      const native = nativeById?.get(id);
+      if (native) {
+        newFiles.push({
+          id,
+          name,
+          file: null,
+          url: native.url,
+          duration: native.duration || 0,
+          thumbnail: native.thumbnail || null,
+          waveform: native.waveform || null,
+          filmstrip: null,
+          filmstripBase64: null,
+          mediaId: native.mediaId,
+          ...(native.sourcePath || entry.sourcePath ? { sourcePath: native.sourcePath || entry.sourcePath } : {}),
+          ...(entry.sourceUri ? { sourceUri: entry.sourceUri } : {}),
+          ...(native.mediaFingerprint || entry.mediaFingerprint
+            ? { mediaFingerprint: native.mediaFingerprint || entry.mediaFingerprint }
+            : {}),
+        });
+        continue;
+      }
       const stored = await getMediaFileByName(name);
       const hydrated = hydrateMediaRecord(stored, id);
       if (hydrated) {
@@ -982,6 +1147,9 @@ export default function useProjectState() {
           name,
           duration: probed.duration,
           thumbnail: probed.thumbnail,
+          ...(entry.sourcePath ? { sourcePath: entry.sourcePath } : {}),
+          ...(entry.sourceUri ? { sourceUri: entry.sourceUri } : {}),
+          ...(entry.mediaFingerprint ? { mediaFingerprint: entry.mediaFingerprint } : {}),
         });
       } else {
         newFiles.push({
@@ -993,10 +1161,14 @@ export default function useProjectState() {
           thumbnail: null,
           waveform: null,
           _pending: true,
+          ...(entry.sourcePath ? { sourcePath: entry.sourcePath } : {}),
+          ...(entry.sourceUri ? { sourceUri: entry.sourceUri } : {}),
+          ...(entry.mediaFingerprint ? { mediaFingerprint: entry.mediaFingerprint } : {}),
         });
       }
     }
 
+    filesRef.current = newFiles;
     setFiles(newFiles);
     applyLoadedProject({
       ...data,
@@ -1005,14 +1177,39 @@ export default function useProjectState() {
         fileName: c.fileName,
       })),
     }, newFiles);
-  }, [files, applyLoadedProject]);
+  }, [applyLoadedProject, resolveNativeFiles]);
 
   const handleRestore = useCallback(async (data) => {
     if (!data) return;
-    files.forEach(revokeMediaUrls);
+    filesRef.current.forEach((file) => {
+      releaseNative(file);
+      revokeMediaUrls(file);
+    });
 
+    const nativeById = await resolveNativeFiles(data.files || []);
     const newFiles = [];
     for (const f of data.files || []) {
+      const native = nativeById?.get(f.id);
+      if (native) {
+        newFiles.push({
+          id: f.id,
+          name: f.name,
+          file: null,
+          url: native.url,
+          duration: native.duration || f.duration || 0,
+          thumbnail: native.thumbnail || null,
+          waveform: f.waveform || native.waveform || null,
+          filmstrip: f.filmstripBase64 ? base64ToBlobUrl(f.filmstripBase64) : null,
+          filmstripBase64: f.filmstripBase64 || null,
+          mediaId: native.mediaId,
+          ...(native.sourcePath || f.sourcePath ? { sourcePath: native.sourcePath || f.sourcePath } : {}),
+          ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+          ...(native.mediaFingerprint || f.mediaFingerprint
+            ? { mediaFingerprint: native.mediaFingerprint || f.mediaFingerprint }
+            : {}),
+        });
+        continue;
+      }
       const stored = (await getMediaFile(f.id)) || (await getMediaFileByName(f.name));
       const hydrated = hydrateMediaRecord(stored, f.id);
       if (hydrated) {
@@ -1027,6 +1224,9 @@ export default function useProjectState() {
           waveform: f.waveform || null,
           filmstrip: f.filmstripBase64 ? base64ToBlobUrl(f.filmstripBase64) : null,
           filmstripBase64: f.filmstripBase64 || null,
+          ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
+          ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+          ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
         });
       } else {
         newFiles.push({
@@ -1040,10 +1240,14 @@ export default function useProjectState() {
           url: null,
           thumbnail: null,
           _pending: true,
+          ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
+          ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+          ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
         });
       }
     }
 
+    filesRef.current = newFiles;
     setFiles(newFiles);
     const restoredClips = data.clips || [];
     const restoredTransitions = normalizeTransitions(data.transitions, restoredClips.length);
@@ -1054,7 +1258,7 @@ export default function useProjectState() {
     } }));
     setActiveClip((data.clips || []).length > 0 ? data.clips[0].id : null, 0);
     setSelectedTextId(null);
-  }, [files, undo, setActiveClip]);
+  }, [undo, setActiveClip, resolveNativeFiles]);
 
   return {
     files,
@@ -1117,5 +1321,6 @@ export default function useProjectState() {
     handleSaveProject,
     handleLoadProject,
     handleRestore,
+    handleRelinkFile,
   };
 }

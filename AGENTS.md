@@ -60,7 +60,7 @@ Invariantes:
 - Siempre hay al menos un clip para poder borrar.
 - Borrar, duplicar, reordenar o dividir mantiene una transición entre cada par de clips vecinos. Reordenar clips que no eran vecinos reinicia esa transición.
 - El reducer no crea ids ni archivos. Quien despacha la acción prepara el clip.
-- `PROJECT_VERSION` en `projectDefaults.js` es la versión del documento (`0.17`: Badges 2.0 procedurales en Canvas 2D con `badgeStyle`, `badgeSubtitle`, `badgeSubtitlePosition`, tipografía/temas 2.0, colores de barra/marco, grupos de textos copiados y orden de numeración). La versión de producto del README (`v0.14`, importación YouTube) es independiente. No las subas juntas salvo que cambie el esquema guardado.
+- `PROJECT_VERSION` en `projectDefaults.js` es la versión del documento (`0.18`: lo de `0.17` — Badges 2.0 procedurales en Canvas 2D con `badgeStyle`, `badgeSubtitle`, `badgeSubtitlePosition`, tipografía/temas 2.0, colores de barra/marco, grupos de textos copiados y orden de numeración — más `files[]` aditiva con `sourcePath`/`sourceUri`/`mediaFingerprint` opcionales para revincular medios nativos). La versión de producto del README (`v0.14`, importación YouTube) es independiente. No las subas juntas salvo que cambie el esquema guardado.
 - Un `.json` de proyecto no incluye los binarios. La restauración usa IndexedDB (`codecut-media`) para archivos de hasta 200 MB. Por encima de eso hay preview y export, sin waveform.
 - Autoguardado: `localStorage` `codecut-autosave`. Layout: `codecut-workspace-layout-v1`.
 
@@ -91,6 +91,16 @@ server/
   lib/jobs.js                 jobs en memoria y en disco
   lib/queue.js                cola, máximo 2 concurrentes
 ```
+
+## Workspace Rust (Fases 1–3)
+
+- `crates/codecut-core/` — núcleo puro: modelos serde/specta, validación, construcción del grafo FFmpeg, jobs, cola y servicio de export sobre traits. Sin dependencias de Tauri ni HTTP.
+- `crates/codecut-engine-cli/` — motor desktop: spawn sin shell de `ffmpeg`/`ffprobe`/`yt-dlp`, GPU, probe, runner con stall de 5 min, waveform en streaming y YouTube con runtime JS sin Node. Solo depende de `codecut-core`.
+- `crates/codecut-media-server/` — micro-servidor `127.0.0.1:0` con token de sesión, `mediaId` opaco, `Range`/`206`/`416` y CORS restringido al WebView. Solo depende de `codecut-core`.
+- `crates/AGENTS.md` — reglas del árbol Rust: DAG de dependencias, higiene Clippy (`unwrap`/`expect`/`panic` denegados) e invariante `UserMediaPath`/`ManagedTempDir`.
+- `scripts/fetch-binaries.mjs` — descarga sidecars a `src-tauri/binaries/` solo con SHA-256 fijado en `scripts/binaries.manifest.json`; sin manifiesto falla y no escribe nada.
+- `src-tauri/` — shell Tauri v2: comandos finos en `src-tauri/src/commands/` que delegan en `codecut-core`/`codecut-engine-cli`, eventos `export-progress`/`youtube-progress`, diálogos nativos y recursos TTF. Agente: `src-tauri/AGENTS.md`.
+- El cliente y el servidor actuales siguen siendo el sistema en producción hasta la Fase 4. En Tauri, `client/src/lib/backend/index.ts` elige `tauriAdapter.ts` y los medios entran por diálogo nativo o drag-and-drop con `mediaId` y `sourcePath`.
 
 La especificación visual está en `DESIGN.md`. El shell separa regiones (`EditorShell`, `ToolRail`, `CanvasWorkspace`, `TimelineDock`, `PropertiesPanel`, `ResizeHandle`) de la edición. El inspector muestra texto si hay un texto seleccionado y clip en caso contrario.
 

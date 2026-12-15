@@ -11,6 +11,7 @@ import { TEXT_PRESETS } from '../lib/textPresets.js';
 import { FONT_CSS } from '../lib/fonts.ts';
 import { parseTimedLyrics } from '../lib/lyricsParser.js';
 import { getPlaybackClock } from '../lib/playbackClock.js';
+import { backend } from '../lib/backend/index.ts';
 import useToast from '../hooks/useToast.js';
 
 const TABS = [
@@ -94,7 +95,7 @@ export default memo(function LeftSidebar({
   hasClips, clips, transitions, meta, onMetaChange, onAddText, onAddTextsBatch, onUpdateText, onAutoStackTexts, onOpenQuickTexts,
   onPlayStateChange, activeClip, onToggleCollapse, embedded,
   selectedTextId, onSelectText, onReorderText, previewPoster,
-  onDeleteFile, fileUsage,
+  onDeleteFile, fileUsage, onRelinkFile,
   activeTab = 'media', onTabChange, showTabs = true,
 }) {
   const uploaderRef = useRef(null);
@@ -297,7 +298,13 @@ export default memo(function LeftSidebar({
               onAddClip={onAddClip}
               onPreviewFile={onPreviewFile}
               onDeleteFile={onDeleteFile}
-              onRequestRelink={() => uploaderRef.current?.openFilePicker()}
+              onRequestRelink={(file) => {
+                if (backend.project?.relinkMediaFile && onRelinkFile) {
+                  void onRelinkFile(file);
+                } else {
+                  uploaderRef.current?.openFilePicker();
+                }
+              }}
               fileUsage={fileUsage}
             />
           </div>

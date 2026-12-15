@@ -3,6 +3,7 @@ import type {
   ExportProgressUpdate,
   GpuEncoderInfo,
   HealthInfo,
+  TauriExportPayload,
   Unsubscribe,
   YoutubeHealth,
   YoutubeJob,
@@ -24,7 +25,11 @@ async function readError(response: Response, fallback: string): Promise<string> 
   return parseErrorBody(await response.text(), fallback);
 }
 
-function createExportJob(formData: FormData, signal: AbortSignal | null, onUploadProgress?: (fraction: number) => void): Promise<string> {
+function createExportJob(payload: FormData | TauriExportPayload, signal: AbortSignal | null, onUploadProgress?: (fraction: number) => void): Promise<string> {
+  if (!(payload instanceof FormData)) {
+    return Promise.reject(new Error('En el navegador la exportación necesita los archivos como FormData.'));
+  }
+  const formData = payload;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/trim');
@@ -158,7 +163,7 @@ async function fetchHealth(): Promise<HealthInfo> {
 
 async function fetchYoutubeHealth(): Promise<YoutubeHealth> {
   const response = await fetch('/api/youtube/health');
-  const data = await response.json().catch(() => null) as { available?: boolean; version?: string | null; error?: string | null } | null;
+  const data = await response.json().catch(() => null) as { available?: boolean; version?: string | null; error?: string | null; warning?: string | null } | null;
   // Un 503 con error válido es el estado «yt-dlp no disponible», no un fallo de contacto.
   if (!data || (!response.ok && !(typeof data.error === 'string' && data.error))) {
     throw new Error('No se pudo contactar al servidor.');
@@ -167,6 +172,7 @@ async function fetchYoutubeHealth(): Promise<YoutubeHealth> {
     available: Boolean(data.available),
     version: data.version || null,
     error: data.error || null,
+    warning: data.warning || null,
   };
 }
 

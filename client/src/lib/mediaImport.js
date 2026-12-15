@@ -29,6 +29,7 @@ export function probeMediaUrl(url) {
     video.preload = 'metadata';
     video.muted = true;
     video.playsInline = true;
+    if (!url.startsWith('blob:')) video.crossOrigin = 'anonymous';
     video.src = url;
 
     let done = false;

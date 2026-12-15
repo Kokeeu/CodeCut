@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
+import { backend } from '../lib/backend/index.ts';
 
 function SaveIcon() {
   return (
@@ -36,19 +37,51 @@ export default function ProjectIO({ onSave, onLoad, onReset }) {
     return () => clearTimeout(t);
   }, [error]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const data = onSave();
     if (!data) return;
     const json = JSON.stringify(data, null, 2);
+    const suggestedName = `codecut-project-${Date.now()}.json`;
+    if (backend.project?.saveProjectFile) {
+      try {
+        await backend.project.saveProjectFile(suggestedName, json);
+      } catch (err) {
+        setError(err.message || 'No se pudo guardar el proyecto');
+      }
+      return;
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `codecut-project-${Date.now()}.json`;
+    a.download = suggestedName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const loadFromText = (text) => {
+    const data = JSON.parse(text);
+    if (!data.version || !data.clips) {
+      throw new Error('Archivo de proyecto inválido');
+    }
+    onLoad(data);
+  };
+
+  const handleOpen = async () => {
+    if (!backend.project?.openProjectFile) {
+      fileInputRef.current?.click();
+      return;
+    }
+    setError(null);
+    try {
+      const opened = await backend.project.openProjectFile();
+      if (!opened) return;
+      loadFromText(opened.contents);
+    } catch (err) {
+      setError(err.message || 'No se pudo cargar el proyecto');
+    }
   };
 
   const handleLoad = async (e) => {
@@ -57,11 +90,7 @@ export default function ProjectIO({ onSave, onLoad, onReset }) {
     setError(null);
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
-      if (!data.version || !data.clips) {
-        throw new Error('Archivo de proyecto inválido');
-      }
-      onLoad(data);
+      loadFromText(text);
     } catch (err) {
       setError(err.message || 'No se pudo cargar el proyecto');
     }
@@ -81,7 +110,7 @@ export default function ProjectIO({ onSave, onLoad, onReset }) {
       </button>
       <button
         type="button"
-        onClick={() => fileInputRef.current?.click()}
+        onClick={handleOpen}
         title="Cargar proyecto (.json)"
         aria-label="Cargar proyecto"
         className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"

@@ -1,6 +1,11 @@
+target/
 node_modules/
 dist/
+client/dist/
 temp/
+server/temp/
 server/bin/
+src-tauri/binaries/
+src-tauri/gen/
 .DS_Store
 *.log

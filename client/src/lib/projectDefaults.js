@@ -61,7 +61,7 @@ export const DEFAULT_TEXT_STYLE = {
   karaokeBgColor: null,
   outAnimation: null,
 };
-export const PROJECT_VERSION = '0.17';
+export const PROJECT_VERSION = '0.18';
 
 export const TEMPLATE_CATEGORIES = [
   { id: 'all', label: 'Todas' },

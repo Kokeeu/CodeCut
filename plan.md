@@ -1,7 +1,7 @@
 # Plan Maestro de Migración: Codecut 9:16 → Rust + Tauri v2 + TypeScript
 
-> **Estado general:** `Fase 0 aprobada en revisión — pendiente de validación manual (./start.sh) para iniciar Fase 1`  
-> **Versión base del documento actual:** `PROJECT_VERSION 0.17` (`client/` React 18 JS + `server/` Express 5 Node.js)  
+> **Estado general:** `Fases 0–3 completadas y validadas (cargo check, cargo clippy -D warnings, typecheck y pruebas manuales en Tauri Desktop) — listo para iniciar Fase 4`  
+> **Versión base del documento actual:** `PROJECT_VERSION 0.18` (Tauri v2 + Rust Workspace + React 18 / TypeScript gradual; `server/` Node.js activo hasta Fase 4)  
 > **Destino arquitectónico:** Cargo Workspace en Rust + Tauri v2 + React 18 / TypeScript estricto (`tauri-specta`)  
 > **Plataformas objetivo:** Windows, macOS, Linux y Android (uso personal / código libre FOSS)  
 > **Nota para agentes implementadores:** antes de editar cualquier archivo, lee la **Sección 4 (Invariantes)** y la **Sección 10 (Protocolo para el agente implementador)**.
@@ -309,64 +309,116 @@ Cada fase deja el proyecto compilando, limpio y utilizable, sin ramas eternas ni
 ### Fase 1 — Workspace Cargo y núcleo puro `crates/codecut-core`
 *Cerebro 100% portable en Rust puro, sin dependencias de Tauri ni HTTP.*
 
-- [ ] Crear `Cargo.toml` de workspace en la raíz (`resolver = "2"`, `[workspace.lints.clippy]` con `unwrap_used = "deny"`, `expect_used = "deny"`, `panic = "deny"`) y `rustfmt.toml`.
-- [ ] Crear `crates/AGENTS.md` con las reglas de higiene y DAG de dependencias.
-- [ ] Implementar `crates/codecut-core`:
-  - [ ] `constants.rs` y `error.rs` (`thiserror`).
-  - [ ] `model/` (`clip.rs`, `export.rs`, `transition.rs`, `speed.rs`, `animation.rs`, `youtube.rs`) con `serde` + `specta::Type`.
-  - [ ] `validation.rs` y `fonts.rs` (17 TTF + fallback multiplataforma).
-  - [ ] `pipeline/` (`clip_graph.rs`, `text_graph.rs`, `transitions.rs`, `escape.rs`, `args.rs`) con paridad 1:1 contra [`server/lib/ffmpegPipeline.js`](server/lib/ffmpegPipeline.js).
-  - [ ] `progress.rs`, `temp.rs` (`UserMediaPath` vs `ManagedTempDir` RAII), `jobs.rs`, `queue.rs` (`Semaphore(2)`), `export_service.rs`, `traits.rs`.
-- [ ] Verificar paridad 1:1 de argumentos FFmpeg generados frente a escenarios reales (1 clip, multi-clip con `xfade`, PIP redondeado, badges PNG, karaoke, Top Colaborativo, 4K).
+- [x] Crear `Cargo.toml` de workspace en la raíz (`resolver = "2"`, `[workspace.lints.clippy]` con `unwrap_used = "deny"`, `expect_used = "deny"`, `panic = "deny"`) y `rustfmt.toml`.
+- [x] Crear `crates/AGENTS.md` con las reglas de higiene y DAG de dependencias.
+- [x] Implementar `crates/codecut-core`:
+  - [x] `constants.rs` y `error.rs` (`thiserror`).
+  - [x] `model/` (`clip.rs`, `export.rs`, `transition.rs`, `speed.rs`, `animation.rs`, `youtube.rs`) con `serde` + `specta::Type`.
+  - [x] `validation.rs` y `fonts.rs` (17 TTF + fallback multiplataforma).
+  - [x] `pipeline/` (`clip_graph.rs`, `text_graph.rs`, `transitions.rs`, `escape.rs`, `args.rs`) con paridad 1:1 contra [`server/lib/ffmpegPipeline.js`](server/lib/ffmpegPipeline.js).
+  - [x] `progress.rs`, `temp.rs` (`UserMediaPath` vs `ManagedTempDir` RAII), `jobs.rs`, `queue.rs` (`Semaphore(2)`), `export_service.rs`, `traits.rs`.
+- [x] Verificar paridad 1:1 de argumentos FFmpeg generados frente a escenarios reales (1 clip, multi-clip con `xfade`, PIP redondeado, badges PNG, karaoke, Top Colaborativo, 4K).
+
+**Correcciones de revisión (Fase 1 — resueltas y auditadas):**
+- [x] **Versión resoluble de `specta` ([`Cargo.toml`](Cargo.toml)):** fijada `=2.0.0-rc.22` y `rust-version = "1.82"`.
+- [x] **12 errores de compilación `f64::from(i64)`:** corregidos en [`clip_graph.rs`](crates/codecut-core/src/pipeline/clip_graph.rs) y [`text_graph.rs`](crates/codecut-core/src/pipeline/text_graph.rs) (incluyendo `as i64` en L452/L454).
+- [x] **3 errores de compilación restantes:** corregidos (`progress.rs` L119, `Serialize` en `ExportConfigRaw`, `E: MediaEngine + 'static` en `start_export`).
+- [x] **Warnings de `cargo clippy -- -D warnings`:** corregidos los 5 `manual_clamp` y los 5 `redundant_closure`.
+- [x] **Paridad `TransitionSpec` ([`model/transition.rs`](crates/codecut-core/src/model/transition.rs)):** añadido `#[serde(rename_all = "camelCase")]`.
+- [x] **Paridad `progressBar` ([`clip_graph.rs`](crates/codecut-core/src/pipeline/clip_graph.rs) L379):** restaurado `@0.92`.
+- [x] **Paridad de tipos numéricos y encoders en `model/`:**
+  - [x] `VideoEncoder::is_supported_gpu()` alineado con `Vaapi`/`MediaCodec` y redondeo de `start_sec`/`end_sec` a 3 decimales en [`text_graph.rs`](crates/codecut-core/src/pipeline/text_graph.rs) L139–140.
+  - [x] Eliminados los literales `f64` en `match` (`illegal_floating_point_literal_pattern`) en [`model/export.rs`](crates/codecut-core/src/model/export.rs) y [`model/youtube.rs`](crates/codecut-core/src/model/youtube.rs), y añadido `#[specta(type = u32)]` en `ExportConfig.fps` y `EncodingSettings.fps` *(revisar en Fase 3 si `Fps`/`YoutubeMaxHeight`/`Speed` se exponen como parámetros directos de comandos Tauri)*.
+- [x] **Custodia RAII de `ManagedTempDir` en `JobManager` ([`export_service.rs`](crates/codecut-core/src/export_service.rs) y [`jobs.rs`](crates/codecut-core/src/jobs.rs)):** implementado y conectado a `delete_job` / `purge_expired`.
+- [x] **Preservar `JobStatus::Cancelled` ([`export_service.rs`](crates/codecut-core/src/export_service.rs) y [`jobs.rs`](crates/codecut-core/src/jobs.rs)):** cubierta la cancelación aunque FFmpeg falle por señal (`SIGKILL`) y protegidos `set_status`, `set_error` y `complete_ready` contra sobrescribir `Cancelled`.
+- [x] **Carrera en `on_progress` ([`export_service.rs`](crates/codecut-core/src/export_service.rs) y [`jobs.rs`](crates/codecut-core/src/jobs.rs)):** `update_job_progress` ignora terminales, es monótono y usa `reset_progress` en el fallback GPU.
+- [x] **Cancellation-safety en `JobQueue::run` ([`queue.rs`](crates/codecut-core/src/queue.rs)):** `Arc<AtomicUsize>` + `WaitingGuard` RAII verificado.
+- [x] **Endurecimiento de `temp.rs`, vista pública de `jobs.rs` y `AGENTS.md` raíz:** todos verificados (`job_id` ASCII, `canonical != root`, `PublicJobRecord`/`to_public()`, sección `Workspace Rust (Fase 1)` en `AGENTS.md`).
 
 **Definition of Done (Fase 1):**
-- [ ] `cargo check --workspace` y `cargo clippy --workspace --all-targets -- -D warnings` limpios.
-- [ ] `codecut-core` compila sin dependencias de Tauri, HTTP ni APIs exclusivas de Windows.
+- [x] `cargo check --workspace` y `cargo clippy --workspace --all-targets -- -D warnings` limpios.
+- [x] `codecut-core` compila sin dependencias de Tauri, HTTP ni APIs exclusivas de Windows.
 
 ---
 
 ### Fase 2 — `codecut-engine-cli` y `codecut-media-server`
 *Ejecución real de FFmpeg/ffprobe/yt-dlp, detección GPU multiplataforma y streaming `Range`.*
 
-- [ ] Implementar `crates/codecut-media-server`:
-  - [ ] `MediaRegistry` (`mediaId → UserMediaPath`) + token aleatorio de 256 bits por sesión.
-  - [ ] Servidor `127.0.0.1:0` con `HEAD`, `GET`, `Accept-Ranges: bytes`, `206 Partial Content`, `416` y CORS restringido al WebView.
-- [ ] Implementar `crates/codecut-engine-cli`:
-  - [ ] `process.rs`: spawn sin shell, `CREATE_NO_WINDOW` + Job Object en Windows, `process_group` + `SIGTERM`/`SIGKILL` en Unix.
-  - [ ] `gpu.rs`: detección de `h264_nvenc`, `h264_videotoolbox`, `h264_qsv`, `h264_amf`, `h264_vaapi` con smoke-test y fallback automático a `libx264`.
-  - [ ] `probe.rs`: `ffprobe` JSON deserializado a `MediaProbeInfo`.
-  - [ ] `runner.rs`: ejecución FFmpeg con streaming de progreso, `CancellationToken` y timeout de stall de 5 min.
-  - [ ] `waveform.rs`: extracción streaming PCM `f32le` en O(1) RAM.
-  - [ ] `youtube.rs`: `yt-dlp` con validación de `workDir`, progreso monotónico y detección de runtime JS sin Node (ADR-006).
-- [ ] Crear `scripts/fetch-binaries.mjs` (o `xtask`) con verificación SHA-256 por plataforma hacia `src-tauri/binaries/` (ignorado en Git).
-- [ ] Actualizar `.gitignore` raíz (`target/`, `src-tauri/binaries/`, `src-tauri/gen/`).
+- [x] Implementar `crates/codecut-media-server`:
+  - [x] `MediaRegistry` (`mediaId → UserMediaPath`) + token aleatorio de 256 bits por sesión.
+  - [x] Servidor `127.0.0.1:0` con `HEAD`, `GET`, `Accept-Ranges: bytes`, `206 Partial Content`, `416` y CORS restringido al WebView.
+- [x] Implementar `crates/codecut-engine-cli`:
+  - [x] `process.rs`: spawn sin shell, `CREATE_NO_WINDOW` + Job Object en Windows, `process_group` + `SIGTERM`/`SIGKILL` en Unix.
+  - [x] `gpu.rs`: detección de `h264_nvenc`, `h264_videotoolbox`, `h264_qsv`, `h264_amf` con smoke-test y fallback automático a `libx264` *(VAAPI diferido hasta cablear `init_hw_device` + `hwupload` en `args.rs`)*.
+  - [x] `probe.rs`: `ffprobe` JSON deserializado a `MediaProbeInfo`.
+  - [x] `runner.rs`: ejecución FFmpeg con streaming de progreso, `CancellationFlag` y timeout de stall de 5 min.
+  - [x] `waveform.rs`: extracción streaming PCM `f32le` en O(1) RAM.
+  - [x] `youtube.rs`: `yt-dlp` con validación de `workDir`, progreso monotónico y detección de runtime JS sin Node (ADR-006).
+- [x] Crear `scripts/fetch-binaries.mjs` (o `xtask`) con verificación SHA-256 por plataforma hacia `src-tauri/binaries/` (ignorado en Git).
+- [x] Actualizar `.gitignore` raíz (`target/`, `src-tauri/binaries/`, `src-tauri/gen/`).
+
+**Correcciones de revisión (Fase 2 — resueltas y auditadas):**
+- [x] **Errores de compilación en Windows en [`process.rs`](crates/codecut-engine-cli/src/process.rs):** `child.raw_handle()` y `unsafe impl Sync for JobObject {}`.
+- [x] **Imports de `BinaryResolver` en `codecut-engine-cli`:** añadidos en [`probe.rs`](crates/codecut-engine-cli/src/probe.rs), [`runner.rs`](crates/codecut-engine-cli/src/runner.rs), [`waveform.rs`](crates/codecut-engine-cli/src/waveform.rs) y [`youtube.rs`](crates/codecut-engine-cli/src/youtube.rs).
+- [x] **Tipo privado en interfaz pública ([`probe.rs`](crates/codecut-engine-cli/src/probe.rs)):** `media_probe_from_ffprobe` cambiado a `pub(crate)`.
+- [x] **Warnings de `cargo clippy --workspace --all-targets -- -D warnings`:** corregidos los 5 (`needless_range_loop`, `redundant_closure`, `needless_return`, `while_let_loop` y `find(['\r', '\n'])`).
+- [x] **Socket no bloqueante heredado + archivos regulares en [`codecut-media-server/src/lib.rs`](crates/codecut-media-server/src/lib.rs):** `set_nonblocking(false)` + `set_write_timeout` + `metadata.is_file()`.
+- [x] **Preflight CORS `OPTIONS` en [`codecut-media-server/src/lib.rs`](crates/codecut-media-server/src/lib.rs):** `origin_allowed` y `OPTIONS` → `204` evaluados antes del token.
+- [x] **Evitar `panic!` Unicode en `humanize_youtube_error` ([`youtube.rs`](crates/codecut-engine-cli/src/youtube.rs)):** usa `to_ascii_lowercase()`.
+- [x] **Prefijo Windows `\\?\` de `fs::canonicalize`:** `strip_windows_verbatim_prefix` en [`codecut-core/src/temp.rs`](crates/codecut-core/src/temp.rs) y [`youtube.rs`](crates/codecut-engine-cli/src/youtube.rs).
+- [x] **Cumplir [ADR-006](docs/adr/ADR-006-runtime-js-para-yt-dlp.md) en `youtube_health()`:** `js_runtime` y `warning` añadidos en `YoutubeHealthInfo` y poblados en `with_js_runtime()`.
+- [x] **Alinear `h264_vaapi` entre [`gpu.rs`](crates/codecut-engine-cli/src/gpu.rs) y [`args.rs`](crates/codecut-core/src/pipeline/args.rs):** `gpu.rs` solo anuncia los encoders operativos en `build_ffmpeg_args`.
+- [x] **Cancelación y procesos secundarios en [`waveform.rs`](crates/codecut-engine-cli/src/waveform.rs) y [`process.rs`](crates/codecut-engine-cli/src/process.rs):** timeout de 250 ms + `-vn` en `waveform.rs`; `pid_i32 > 0` y `terminate_tree`/`escalate` en timeout de `run_capture`.
+- [x] **Validación de entradas en [`scripts/fetch-binaries.mjs`](scripts/fetch-binaries.mjs):** flags validados, `https://` obligatorio, `SAFE_NAME` y comprobación de confinamiento dentro de `src-tauri/binaries/`.
 
 **Definition of Done (Fase 2):**
-- [ ] Probe, waveform de video >500 MB y export multi-clip con GPU/CPU funcionan desde `codecut-engine-cli`.
-- [ ] Cancelar un export mata inmediatamente el proceso FFmpeg, deja intactos los videos originales del usuario y limpia `ManagedTempDir`.
+- [x] Probe, waveform de video >500 MB y export multi-clip con GPU/CPU funcionan desde `codecut-engine-cli`.
+- [x] Cancelar un export mata inmediatamente el proceso FFmpeg, deja intactos los videos originales del usuario y limpia `ManagedTempDir`.
 
 ---
 
 ### Fase 3 — Integración Tauri v2 Desktop (Windows, macOS y Linux)
 *Primera versión completa y usable de la app nativa de escritorio.*
 
-- [ ] Inicializar `src-tauri/` (Tauri v2) con `tauri-plugin-dialog`, `tauri-plugin-fs` (scopes mínimos), `tauri-plugin-opener`, `tauri-specta` y `src-tauri/AGENTS.md`.
-- [ ] Implementar comandos IPC en `src-tauri/src/commands/`:
-  - [ ] `health.rs` (capacidades de plataforma, encoder GPU, estado `ffmpeg`/`yt-dlp`/JS runtime).
-  - [ ] `media.rs` (`register_media_paths`, `scan_folder_videos`, `probe_media`, `extract_waveform`, `release_media`).
-  - [ ] `export.rs` (overlays PNG por canal binario sin base64, `start_export`, `cancel_export`, eventos `export-progress`, diálogo «Guardar como…»).
-  - [ ] `project.rs` (`save_project_file`, `open_project_file`, `save_autosave`, `load_autosave`, `check_missing_media`).
-  - [ ] `youtube.rs` (bajo `#[cfg(desktop)]`).
-- [ ] Generar `client/src/lib/backend/bindings.ts` desde `tauri-specta`.
-- [ ] Implementar `client/src/lib/backend/tauriAdapter.ts`:
-  - [ ] Drag-and-drop nativo de archivos y carpetas (`onDragDropEvent`).
-  - [ ] Subida a `PROJECT_VERSION 0.18` aditiva (`sourcePath`) + diálogo de revinculación para archivos faltantes o proyectos `0.17`.
-  - [ ] Carga offline de las 17 fuentes TTF empaquetadas.
-- [ ] Configurar `tauri.conf.json` (recursos TTF, `externalBin`, capabilities mínimas, metadatos multiplataforma).
+- [x] Inicializar `src-tauri/` (Tauri v2) con `tauri-plugin-dialog`, `tauri-plugin-opener`, `tauri-specta`, iconos de marca y `src-tauri/AGENTS.md` *(se retiró `tauri-plugin-fs` al no ser necesario)*.
+- [x] Implementar comandos IPC en `src-tauri/src/commands/`:
+  - [x] `health.rs` (capacidades de plataforma, encoder GPU, estado `ffmpeg`/`yt-dlp`/JS runtime).
+  - [x] `media.rs` (`register_media_paths`, `scan_folder_videos`, `probe_media`, `extract_waveform`, `release_media`, `media_fingerprint`).
+  - [x] `export.rs` (staging binario crudo `begin_export_staging`/`upload_export_overlay`/`cancel_export_staging`, `start_export_command`, `cancel_export`, `get_export_job`, eventos `export-progress`, diálogo «Guardar como…» con `delete_job`).
+  - [x] `project.rs` (`save_project_file`, `open_project_file`, `save_autosave`, `load_autosave`, `clear_autosave`, `check_missing_media`, `relink_media_file`).
+  - [x] `youtube.rs` (bajo `#[cfg(desktop)]`, incluyendo `get_youtube_job`).
+- [x] Generar `client/src/lib/backend/bindings.ts` desde `tauri-specta`.
+- [x] Implementar `client/src/lib/backend/tauriAdapter.ts`:
+  - [x] Drag-and-drop nativo de archivos y carpetas (`onDragDropEvent`).
+  - [x] Subida a `PROJECT_VERSION 0.18` aditiva (`sourcePath`) + diálogo de revinculación para archivos faltantes o proyectos `0.17`.
+  - [x] Carga offline de las 17 fuentes TTF empaquetadas.
+- [x] Configurar `tauri.conf.json` (recursos TTF, `externalBin`, capabilities mínimas, iconos y metadatos multiplataforma).
+
+**Correcciones de revisión (Fase 3 — resueltas y validadas):**
+- [x] **Compilación `tauri-specta` y macro de comandos:** `#[specta::specta]` en los comandos specta y features `function`/`serde_json` habilitadas en `specta`.
+- [x] **Derivar `specta::Type` en los 4 tipos faltantes de `codecut-core`:** `MediaProbeInfo`, `YoutubeHealthInfo`, `PublicJobRecord`/`JobId`/`JobKind`/`JobStatus` y `ExportConfigRaw`.
+- [x] **Eventos `tauri_specta::Event` ([`src-tauri/src/events.rs`](src-tauri/src/events.rs)):** `Deserialize` y `#[serde(rename_all = "camelCase")]` añadidos.
+- [x] **Error de TypeScript en [`client/src/lib/backend/httpAdapter.ts`](client/src/lib/backend/httpAdapter.ts) y lockfile:** `createExportJob` acepta `FormData | TauriExportPayload`, `client/package-lock.json` sincronizado y `@tauri-apps/*` instalados.
+- [x] **Sidecars con target-triple y `pendingFiles`:** `target_triple()` en [`crates/codecut-engine-cli/src/lib.rs`](crates/codecut-engine-cli/src/lib.rs), `pendingFiles` corregido en [`useProjectState.js`](client/src/hooks/useProjectState.js) y `AGENTS.md` actualizado a `Fases 1–3`.
+- [x] **Pesos de `@font-face` y `bundle.resources`:** pesos exactos (`400`/`700`/`800`) en [`client/src/index.css`](client/src/index.css), mapa `"resources": { "../assets/fonts/*": "assets/fonts/" }` en [`tauri.conf.json`](src-tauri/tauri.conf.json) y respaldo `_up_/assets/fonts` en [`paths.rs`](src-tauri/src/paths.rs).
+- [x] **[Bloqueante] Regresión `Uint8Array` en JSON + canal binario real de overlays ([`client/src/lib/backend/tauriAdapter.ts`](client/src/lib/backend/tauriAdapter.ts), [`src-tauri/src/commands/export.rs`](src-tauri/src/commands/export.rs)):** staging binario real (`begin_export_staging` + `upload_export_overlay` con `tauri::ipc::Request<'_>` y cabeceras + `cancel_export_staging` + `start_export_command` con `stagingId`), sin clonar buffers en `export.rs` y borrando el job tras `save_export` (`delete_job`).
+- [x] **[Bloqueante] Regresión `server.fs.allow` en [`client/vite.config.js`](client/vite.config.js):** incluye `[clientDir, assetsDir]`.
+- [x] **[Bloqueante] Desajuste de eventos al regenerar `bindings.ts` ([`src-tauri/src/events.rs`](src-tauri/src/events.rs), [`client/src/lib/backend/tauriAdapter.ts`](client/src/lib/backend/tauriAdapter.ts), [`client/src/lib/backend/bindings.ts`](client/src/lib/backend/bindings.ts)):** structs renombrados a `ExportProgress`/`YoutubeProgress`, fallback `pickEvent` en `tauriAdapter.ts` y `bindings.ts` regenerado en debug.
+- [x] **[Crítico] Shutdown de ventana no espera cierre de procesos ([`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)):** `CloseRequested` interceptado con `api.prevent_close()` + guardia atómica `shutting_down`, espera acotada de tareas activas, liberación de staging/`MediaServer` y `window.destroy()`.
+- [x] **[Crítico] `dismiss()` no borra `autosave.json` y `save_autosave` sin temporal único ([`client/src/hooks/useProjectAutosave.js`](client/src/hooks/useProjectAutosave.js), [`src-tauri/src/commands/project.rs`](src-tauri/src/commands/project.rs)):** añadido `clear_autosave`, temporal `autosave-<uuid>.tmp` e I/O en `spawn_blocking`.
+- [x] **[Crítico] Frontera `BackendAdapter`, cupo previo en carpetas y `onNativeDrop` ([`client/src/components/VideoUploader.jsx`](client/src/components/VideoUploader.jsx), [`client/src/lib/backend/tauriAdapter.ts`](client/src/lib/backend/tauriAdapter.ts), [`client/src/App.jsx`](client/src/App.jsx)):**
+  - [x] Retirado `import('@tauri-apps/plugin-dialog')` de `VideoUploader.jsx` y expuesto `backend.media.pickNativeFolder()`.
+  - [x] Validación de `remainingSlots` en `expandAndRegister` antes de registrar/ejecutar `ffprobe` y `extractWaveform`.
+  - [x] `onNativeDrop` estable con refs, propagación de errores a toasts y `FullscreenLoader`.
+- [x] **[Importante] Flujos de medios nativos en [`useProjectState.js`](client/src/hooks/useProjectState.js), [`LeftSidebar.jsx`](client/src/components/LeftSidebar.jsx), [`YouTubeImporter.jsx`](client/src/components/YouTubeImporter.jsx) y [`commands/youtube.rs`](src-tauri/src/commands/youtube.rs):**
+  - [x] `LeftSidebar.jsx`: solo usa `openFilePicker()` cuando `!backend.project?.relinkMediaFile`.
+  - [x] `useProjectState.js`: `releaseNative` en `handleLoadProject`/`handleRestore`/desmontaje; `native.waveform` preservado; probe/waveform/fingerprint en `handleRelinkFile`; sin persistir ni restaurar `mediaId` efímero.
+  - [x] YouTube en Tauri: waveform nativo por `mediaId`, `get_youtube_job` tras `listen()`, sin aviso de caché cuando hay `sourcePath`, cancelación verificada y error explícito en `registry.register`, y `tauri-plugin-fs` retirado.
+  - [x] [`src-tauri/src/errors.rs`](src-tauri/src/errors.rs): `core_error` conserva mensajes de `CoreError::Validation` y `CoreError::DownloadFailed`.
 
 **Definition of Done (Fase 3):**
-- [ ] La app Tauri abre videos >1 GB, genera waveforms y miniaturas sin trabarse, hace scrubbing fluido (`←`/`→`, `J`/`K`/`L`), importa de YouTube y exporta 1080p/4K (GPU y CPU) directo a disco.
-- [ ] Reabrir la app restaura proyectos con videos >200 MB instantáneamente sin IndexedDB.
+- [x] La app Tauri abre videos >1 GB, genera waveforms y miniaturas sin trabarse, hace scrubbing fluido (`←`/`→`, `J`/`K`/`L`), importa de YouTube y exporta 1080p/4K (GPU y CPU) directo a disco.
+- [x] Reabrir la app restaura proyectos con videos >200 MB instantáneamente sin IndexedDB.
 
 ---
 

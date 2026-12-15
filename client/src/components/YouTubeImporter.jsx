@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   MAX_MEDIA_FILES,
   PERSISTENT_MEDIA_MAX_BYTES,
+  probeMediaUrl,
 } from '../lib/mediaImport.js';
 import {
   mimeForFileName,
@@ -56,7 +57,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   const [rows, setRows] = useState([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
-  const [health, setHealth] = useState({ checking: false, available: null, version: null });
+  const [health, setHealth] = useState({ checking: false, available: null, version: null, error: null, warning: null });
   const rowsRef = useRef([]);
   const sourcesRef = useRef(new Map());
   const abortersRef = useRef(new Map());
@@ -98,12 +99,12 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   };
 
   const checkHealth = async () => {
-    setHealth({ checking: true, available: null, version: null });
+    setHealth({ checking: true, available: null, version: null, error: null, warning: null });
     try {
       const data = await backend.youtube.health();
-      setHealth({ checking: false, available: data.available, version: data.version, error: data.error });
+      setHealth({ checking: false, available: data.available, version: data.version, error: data.error, warning: data.warning || null });
     } catch (_) {
-      setHealth({ checking: false, available: false, version: null, error: 'No se pudo contactar al servidor.' });
+      setHealth({ checking: false, available: false, version: null, error: 'No se pudo contactar al servidor.', warning: null });
     }
   };
 
@@ -112,7 +113,13 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     setUrlsText('');
     setRows([]);
     rowsRef.current = [];
-    metadataRef.current.forEach((meta) => { if (meta?.url) URL.revokeObjectURL(meta.url); });
+    metadataRef.current.forEach((meta) => {
+      if (meta?.mediaId && backend.media.releaseNativeMedia) {
+        void backend.media.releaseNativeMedia(meta.mediaId).catch(() => {});
+      } else if (meta?.url?.startsWith('blob:')) {
+        URL.revokeObjectURL(meta.url);
+      }
+    });
     metadataRef.current.clear();
     finalizingRef.current = false;
     setError(null);
@@ -128,7 +135,62 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
     const controller = new AbortController();
     abortersRef.current.set(jobId, controller);
     try {
-      const { blob, name } = await backend.youtube.fetchFile(jobId, controller.signal);
+      const downloaded = await backend.youtube.fetchFile(jobId, controller.signal);
+      const name = downloaded.name;
+      if (downloaded.mediaId) {
+        if (!downloaded.url) throw new Error('El video descargado no tiene una dirección de reproducción local.');
+        if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
+          if (backend.media.releaseNativeMedia) {
+            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
+          }
+          return;
+        }
+        patchRow(jobId, {
+          status: 'preparing',
+          name,
+          large: !downloaded.sourcePath && (downloaded.size || 0) > PERSISTENT_MEDIA_MAX_BYTES,
+        });
+        const [probed, nativeProbe, waveform, fingerprint] = await Promise.all([
+          probeMediaUrl(downloaded.url),
+          backend.media.probeNativeMedia
+            ? backend.media.probeNativeMedia(downloaded.mediaId).catch(() => null)
+            : Promise.resolve(null),
+          backend.media.extractNativeWaveform
+            ? backend.media.extractNativeWaveform(downloaded.mediaId, 200).catch(() => null)
+            : Promise.resolve(null),
+          backend.media.getNativeFingerprint
+            ? backend.media.getNativeFingerprint(downloaded.mediaId).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (probed.failed) {
+          if (backend.media.releaseNativeMedia) {
+            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
+          }
+          throw new Error('No se pudo leer el video descargado.');
+        }
+        if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
+          if (backend.media.releaseNativeMedia) {
+            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
+          }
+          return;
+        }
+        metadataRef.current.set(jobId, {
+          file: null,
+          url: downloaded.url,
+          duration: nativeProbe?.duration || probed.duration || 0,
+          thumbnail: probed.thumbnail || null,
+          waveform,
+          filmstrip: null,
+          name,
+          mediaId: downloaded.mediaId,
+          ...(downloaded.sourcePath ? { sourcePath: downloaded.sourcePath } : {}),
+          ...(fingerprint ? { mediaFingerprint: fingerprint } : {}),
+        });
+        patchRow(jobId, { status: 'prepared', name, progress: 1 });
+        return;
+      }
+      const blob = downloaded.blob;
+      if (!blob) throw new Error('El video descargado no está disponible.');
       const type = mimeForFileName(name, blob.type);
       const file = new File([blob], name, { type });
       const validationError = backend.media.validateFile(file);
@@ -138,7 +200,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
       const metadata = await backend.media.extractMetadata(file);
       if (!metadata) throw new Error('El navegador no pudo leer el video descargado.');
       if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
-        URL.revokeObjectURL(metadata.url);
+        if (metadata.url?.startsWith('blob:')) URL.revokeObjectURL(metadata.url);
         return;
       }
       metadataRef.current.set(jobId, metadata);
@@ -260,7 +322,13 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
   useEffect(() => () => {
     sourcesRef.current.forEach((unsubscribe) => unsubscribe());
     abortersRef.current.forEach((controller) => controller.abort());
-    metadataRef.current.forEach((meta) => { if (meta?.url) URL.revokeObjectURL(meta.url); });
+    metadataRef.current.forEach((meta) => {
+      if (meta?.mediaId && backend.media.releaseNativeMedia) {
+        void backend.media.releaseNativeMedia(meta.mediaId).catch(() => {});
+      } else if (meta?.url?.startsWith('blob:')) {
+        URL.revokeObjectURL(meta.url);
+      }
+    });
     metadataRef.current.clear();
   }, []);
 
@@ -338,6 +406,7 @@ export default function YouTubeImporter({ onFilesAdded, currentFileCount = 0, co
                   </div>
                   {health.checking && <p className="text-[11px] text-ink-muted">Comprobando yt-dlp…</p>}
                   {health.available && <p className="text-[11px] text-signal">yt-dlp {health.version || ''} listo.</p>}
+                  {health.available && health.warning && <p role="alert" className="text-[11px] text-yellow-200/90">{health.warning}</p>}
                   {health.available === false && <p role="alert" className="text-[11px] text-flare-soft">{health.error}</p>}
                   {error && <p role="alert" className="text-[11px] text-flare-soft">{error}</p>}
                 </div>

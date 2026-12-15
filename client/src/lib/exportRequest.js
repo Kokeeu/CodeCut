@@ -99,6 +99,43 @@ export function sanitizeExportMeta(meta) {
   };
 }
 
+export function createTauriExportPayload({
+  files,
+  clips,
+  transitions,
+  meta,
+  exportConfig,
+  ratingOverlayBlobs = [],
+  textOverlaysByClip = [],
+}) {
+  const referencedFileIds = new Set();
+  clips.forEach((clip) => {
+    if (clip.fileId) referencedFileIds.add(clip.fileId);
+    if (clip.pip?.enabled && clip.pip.fileId) referencedFileIds.add(clip.pip.fileId);
+  });
+  const exportFiles = files.filter((file) => referencedFileIds.has(file.id));
+  const missingMedia = exportFiles.filter((file) => !file.mediaId);
+  if (missingMedia.length > 0) {
+    const names = missingMedia.map((file) => file.name || file.id).join(', ');
+    throw new Error(`No se puede exportar porque estos archivos no tienen un identificador nativo: ${names}. Vuelve a importarlos en la app de escritorio.`);
+  }
+  const textOverlays = [];
+  textOverlaysByClip.forEach((clipOverlays) => {
+    (clipOverlays || []).forEach((item) => {
+      if (item?.blob) textOverlays.push(item.blob);
+    });
+  });
+  return {
+    mediaIds: exportFiles.map((file) => file.mediaId),
+    clips: buildExportClips(exportFiles, clips, ratingOverlayBlobs, textOverlaysByClip),
+    transitions: buildExportTransitions(clips, transitions),
+    meta: sanitizeExportMeta(meta),
+    exportConfig,
+    ratingOverlays: ratingOverlayBlobs.filter(Boolean),
+    textOverlays,
+  };
+}
+
 export function createExportFormData({
   files,
   clips,

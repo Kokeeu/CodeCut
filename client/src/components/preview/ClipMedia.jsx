@@ -123,6 +123,7 @@ export default function ClipMedia({
           <video
             ref={videoRef}
             src={fileUrl}
+            crossOrigin="anonymous"
             playsInline
             onPlay={onPlay}
             onPause={onPause}
@@ -172,6 +173,7 @@ export default function ClipMedia({
           <video
             ref={pipRef}
             src={pipFile.url}
+            crossOrigin="anonymous"
             playsInline
             muted
             className="pointer-events-none"
