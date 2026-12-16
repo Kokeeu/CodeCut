@@ -19,6 +19,8 @@ pub struct RegisteredMedia {
     pub url: String,
     pub name: String,
     pub source_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -40,7 +42,12 @@ fn is_video_path(path: &Path) -> bool {
     }
 }
 
-fn register_one(state: &AppState, path: &Path) -> Result<RegisteredMedia, String> {
+fn register_one(
+    state: &AppState,
+    path: &Path,
+    display_name: Option<&str>,
+    source_uri: Option<String>,
+) -> Result<RegisteredMedia, String> {
     if !path.is_file() {
         return Err("Uno de los archivos seleccionados no existe.".to_string());
     }
@@ -49,15 +56,20 @@ fn register_one(state: &AppState, path: &Path) -> Result<RegisteredMedia, String
         .register(UserMediaPath::new(path.to_path_buf()))
         .map_err(crate::errors::public_error)?;
     let url = state.media_url(&media_id)?;
-    let name = path
-        .file_name()
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "video".to_string());
+    let name = display_name
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            path.file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "video".to_string())
+        });
     Ok(RegisteredMedia {
         media_id: media_id.0,
         url,
         name,
         source_path: path.to_string_lossy().into_owned(),
+        source_uri,
     })
 }
 
@@ -89,9 +101,44 @@ pub async fn register_media_paths(
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> Result<Vec<RegisteredMedia>, String> {
+    state.ensure_android_runtime().await;
     let mut registered: Vec<RegisteredMedia> = Vec::new();
     for raw in &paths {
-        match register_one(&state, Path::new(raw)) {
+        #[cfg(target_os = "android")]
+        let next_item: Result<RegisteredMedia, String> = async {
+            if codecut_engine_android::content_uri::is_content_uri(raw) {
+                let uri = codecut_engine_android::content_uri::ContentUri::parse(raw)
+                    .map_err(crate::errors::core_error)?;
+                let bridge = state.require_android_bridge()?;
+                let cache_dir = state
+                    .saf_cache()
+                    .map(|cache| cache.root().to_path_buf())
+                    .unwrap_or_else(|| state.temp_root.join("saf-cache"));
+                let max_bytes = codecut_core::constants::MAX_UPLOAD_FILE_MB * 1024 * 1024;
+                let resolved = codecut_engine_android::content_uri::AndroidSafBridge::resolve_content_uri(
+                    bridge.as_ref(),
+                    &uri,
+                    &cache_dir,
+                    max_bytes,
+                )
+                .await
+                .map_err(crate::errors::core_error)?;
+                register_one(
+                    &state,
+                    &resolved.local_path,
+                    Some(&resolved.display_name),
+                    Some(resolved.source_uri.as_str().to_string()),
+                )
+            } else {
+                register_one(&state, Path::new(raw), None, None)
+            }
+        }
+        .await;
+
+        #[cfg(not(target_os = "android"))]
+        let next_item = register_one(&state, Path::new(raw), None, None);
+
+        match next_item {
             Ok(item) => registered.push(item),
             Err(error) => {
                 for item in &registered {
@@ -103,6 +150,19 @@ pub async fn register_media_paths(
             }
         }
     }
+
+    #[cfg(target_os = "android")]
+    if let Some(cache) = state.saf_cache() {
+        let protected = state.media_registry.registered_paths().unwrap_or_default();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = cache.evict_if_over_budget(
+                codecut_engine_android::content_uri::DEFAULT_SAF_CACHE_MAX_BYTES,
+                &protected,
+            );
+        })
+        .await;
+    }
+
     Ok(registered)
 }
 
@@ -166,6 +226,7 @@ pub async fn probe_media(
     state: State<'_, AppState>,
     media_id: String,
 ) -> Result<codecut_core::traits::MediaProbeInfo, String> {
+    state.ensure_android_runtime().await;
     let path = resolve_media_path(&state, &media_id)?;
     state
         .engine
@@ -181,6 +242,7 @@ pub async fn extract_waveform(
     media_id: String,
     num_peaks: Option<u32>,
 ) -> Result<Vec<f32>, String> {
+    state.ensure_android_runtime().await;
     let path = resolve_media_path(&state, &media_id)?;
     let cancel = CancellationFlag::new();
     let on_progress: codecut_core::traits::ProgressCallback =

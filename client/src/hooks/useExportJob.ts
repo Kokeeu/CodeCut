@@ -31,13 +31,22 @@ function isAbortError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'name' in error && (error as { name?: unknown }).name === 'AbortError');
 }
 
-export default function useExportJob(exportConfig: ExportJobConfigLike): ExportJobController {
+export interface ExportJobOptions {
+  onSaved?: (savedPath: string) => void;
+}
+
+export default function useExportJob(
+  exportConfig: ExportJobConfigLike,
+  options?: ExportJobOptions,
+): ExportJobController {
   const [state, dispatch] = useReducer(exportJobReducer, INITIAL_EXPORT_STATE);
   const jobIdRef = useRef<string | null>(null);
   const unsubscribeRef = useRef<Unsubscribe | null>(null);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const operationRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const onSavedRef = useRef(options?.onSaved);
+  onSavedRef.current = options?.onSaved;
 
   const closeSubscription = useCallback(() => {
     unsubscribeRef.current?.();
@@ -67,6 +76,7 @@ export default function useExportJob(exportConfig: ExportJobConfigLike): ExportJ
           dispatch({ type: 'reset' });
           return;
         }
+        onSavedRef.current?.(savedPath);
       } else backend.export.triggerDownload(jobId, filename);
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);

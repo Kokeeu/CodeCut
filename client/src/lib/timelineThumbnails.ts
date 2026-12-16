@@ -1,6 +1,15 @@
-const MAX_CACHE_ENTRIES = 450;
+function isMobileMemoryProfile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return typeof deviceMemory === 'number' && deviceMemory > 0 && deviceMemory <= 4;
+}
+
+const IS_MOBILE_MEMORY = isMobileMemoryProfile();
+const MAX_CACHE_ENTRIES = IS_MOBILE_MEMORY ? 120 : 450;
 const TILE_TARGET_WIDTH = 116;
-const MAX_TILES_PER_CLIP = 24;
+const MAX_TILES_PER_CLIP = IS_MOBILE_MEMORY ? 12 : 24;
+const THUMB_OUT_WIDTH = IS_MOBILE_MEMORY ? 144 : 224;
 const IDLE_RELEASE_MS = 3000;
 
 export interface TimelineTileSlot {
@@ -155,6 +164,8 @@ async function ensureWorkerVideo(fileUrl: string): Promise<HTMLVideoElement> {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
   video.preload = 'auto';
   if (!String(fileUrl).startsWith('blob:')) {
     video.crossOrigin = 'anonymous';
@@ -199,7 +210,7 @@ async function captureFrame(fileUrl: string, timeSec: number): Promise<string | 
   }
   if (!workerCtx) return null;
 
-  const outW = 224;
+  const outW = THUMB_OUT_WIDTH;
   const outH = Math.max(64, Math.round((vh / vw) * outW));
   if (workerCanvas.width !== outW || workerCanvas.height !== outH) {
     workerCanvas.width = outW;

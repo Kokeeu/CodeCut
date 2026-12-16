@@ -7,7 +7,7 @@ use crate::jobs::{JobId, JobKind, JobManager, JobRecord, JobStatus};
 use crate::model::clip::ClipExport;
 use crate::model::export::{EncodingSettings, MetaExport, VideoEncoder};
 use crate::model::transition::TransitionSpec;
-use crate::pipeline::args::{build_ffmpeg_args, worker_threads_for};
+use crate::pipeline::args::{build_ffmpeg_args, mobile_worker_threads_for, worker_threads_for};
 use crate::pipeline::{
     available_parallelism_count, build_clip_input_options, build_filter_graph, collect_pip_inputs,
     ffmpeg_inputs, plan_text_files, resolved_total_duration, total_frames, FilterGraphInput,
@@ -182,7 +182,12 @@ async fn run_attempt<E: MediaEngine>(
     let total_duration = resolved_total_duration(clips, transitions);
     let total_frames = total_frames(total_duration, encoding.fps.value());
     let inputs = ffmpeg_inputs(&pipeline_inputs.input_paths, &input_options.options);
-    let worker_threads = worker_threads_for(available_parallelism_count());
+    let cpu_count = available_parallelism_count();
+    let worker_threads = if engine.prefers_mobile_profile() {
+        mobile_worker_threads_for(cpu_count)
+    } else {
+        worker_threads_for(cpu_count)
+    };
     let args = build_ffmpeg_args(
         &inputs,
         Some(&script_path),
@@ -268,13 +273,13 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                         );
                         let _ = self.temp_dir.remove_file(self.output_name);
                         self.jobs.reset_progress(self.job_id).await;
-                        let fallback = self.encoding.with_encoder(VideoEncoder::Libx264);
+                        let fallback = self.resolve_cpu_encoding();
                         self.run_once(&fallback).await?;
                     }
                 }
             }
             None => {
-                let encoding = self.encoding.with_encoder(VideoEncoder::Libx264);
+                let encoding = self.resolve_cpu_encoding();
                 self.run_once(&encoding).await?;
             }
         }
@@ -288,6 +293,15 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             )
             .await;
         Ok(())
+    }
+
+    fn resolve_cpu_encoding(&self) -> EncodingSettings {
+        let base = self.encoding.with_encoder(VideoEncoder::Libx264);
+        if self.engine.prefers_mobile_profile() {
+            base.with_mobile_preset()
+        } else {
+            base
+        }
     }
 
     async fn run_once(&self, encoding: &EncodingSettings) -> Result<(), CoreError> {

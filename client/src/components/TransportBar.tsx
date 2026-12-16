@@ -167,6 +167,35 @@ export default function TransportBar({
       </div>
 
       <div className="flex items-center justify-end gap-1 min-w-0">
+        {onTimelineZoomChange && (
+          <div className="flex md:hidden items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => stepZoom(-0.5)}
+              disabled={timelineZoom <= MIN_ZOOM}
+              title="Alejar línea de tiempo"
+              aria-label="Alejar línea de tiempo"
+              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => stepZoom(0.5)}
+              disabled={timelineZoom >= MAX_ZOOM}
+              title="Acercar línea de tiempo"
+              aria-label="Acercar línea de tiempo"
+              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
+            >
+              +
+            </button>
+            {onFitZoom && (
+              <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
+                <FitZoomIcon />
+              </ToolButton>
+            )}
+          </div>
+        )}
         <div className="hidden md:flex items-center gap-1 w-44 lg:w-52">
           <button
             type="button"

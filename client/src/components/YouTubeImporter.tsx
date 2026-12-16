@@ -106,7 +106,12 @@ function statusColor(status: string): string {
   return 'text-accent';
 }
 
-export default function YouTubeImporter({
+export default function YouTubeImporter(props: YouTubeImporterProps) {
+  if (!backend.capabilities.youtubeEnabled) return null;
+  return <YouTubeImporterContent {...props} />;
+}
+
+function YouTubeImporterContent({
   onFilesAdded,
   currentFileCount = 0,
   compact = false,

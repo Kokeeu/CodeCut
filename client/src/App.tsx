@@ -30,6 +30,7 @@ import { MAX_MEDIA_FILES } from './lib/mediaImport.ts';
 import { backend } from './lib/backend/index.ts';
 import type { Unsubscribe } from './lib/backend/adapter.ts';
 import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary, type ExportConfig } from './lib/exportSettings.ts';
+import { clearStyledBadgePreviewCache } from './lib/textBadgeOverlay.ts';
 import type { ProjectText } from './lib/projectDocument.ts';
 
 const MediaPreviewModal = lazy(() => import('./components/MediaPreviewModal.tsx'));
@@ -91,7 +92,10 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showTopData, setShowTopData] = useState(false);
   const [showQuickTexts, setShowQuickTexts] = useState(false);
-  const [exportConfig, setExportConfig] = useState<ExportConfig>(DEFAULT_EXPORT_CONFIG);
+  const [exportConfig, setExportConfig] = useState<ExportConfig>(() => ({
+    ...DEFAULT_EXPORT_CONFIG,
+    hardwareAcceleration: backend.capabilities.platform === 'android',
+  }));
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const [activeTool, setActiveTool] = useState('media');
@@ -526,7 +530,7 @@ export default function App() {
   }, [handleRelinkFile]);
 
   useEffect(() => {
-    if (!backend.media.onNativeDrop) return undefined;
+    if (!backend.capabilities.dragDropEnabled || !backend.media.onNativeDrop) return undefined;
     let unsubscribe: Unsubscribe | null = null;
     let cancelled = false;
     backend.media.onNativeDrop({
@@ -639,6 +643,7 @@ export default function App() {
       message: 'Se eliminarán todos los clips y archivos del proyecto. ¿Quieres continuar?',
       onConfirm: () => {
         handleReset();
+        clearStyledBadgePreviewCache();
         autosaveState.dismiss();
         setConfirmAction(null);
         setIsPlaying(false);
@@ -667,7 +672,7 @@ export default function App() {
         onRedo={undo.redo}
         onToggleLeftPanel={handleToggleMedia}
         onToggleRightPanel={handleToggleProperties}
-        onOpenShortcuts={handleOpenShortcuts}
+        onOpenShortcuts={backend.capabilities.keyboardShortcutsEnabled ? handleOpenShortcuts : undefined}
         leftPanelOpen={isDesktop ? workspaceLayout.leftOpen : mobileLeftOpen}
         rightPanelOpen={isDesktop ? workspaceLayout.rightOpen : mobileRightOpen}
         hasFiles={hasFiles}
@@ -690,12 +695,16 @@ export default function App() {
             <div className="landing-panel rounded-2xl p-2 sm:p-3">
               <VideoUploader onFilesAdded={handleFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact={false} />
             </div>
-            <div className="flex items-center gap-3">
-              <div className="h-px bg-glass-border flex-1" />
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">o importa desde</span>
-              <div className="h-px bg-glass-border flex-1" />
-            </div>
-            <YouTubeImporter onFilesAdded={handleFilesAdded} currentFileCount={files.length} />
+            {backend.capabilities.youtubeEnabled && (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="h-px bg-glass-border flex-1" />
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">o importa desde</span>
+                  <div className="h-px bg-glass-border flex-1" />
+                </div>
+                <YouTubeImporter onFilesAdded={handleFilesAdded} currentFileCount={files.length} />
+              </>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm text-ink-muted">
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
                 <div className="flex items-center justify-between mb-3">
@@ -703,7 +712,11 @@ export default function App() {
                   <span className="w-1.5 h-1.5 rounded-full bg-signal/70" />
                 </div>
                 <div className="font-semibold text-ink text-xs">Importa</div>
-                <p className="text-[11px] leading-relaxed mt-1 text-ink-muted">Sube archivos o trae enlaces de YouTube.</p>
+                <p className="text-[11px] leading-relaxed mt-1 text-ink-muted">
+                  {backend.capabilities.youtubeEnabled
+                    ? 'Sube archivos o trae enlaces de YouTube.'
+                    : 'Elige videos directamente desde tu galería.'}
+                </p>
               </div>
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
                 <div className="flex items-center justify-between mb-3">

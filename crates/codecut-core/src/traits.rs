@@ -133,6 +133,10 @@ pub trait MediaEngine: Send + Sync {
         cancel: &CancellationFlag,
         on_progress: &ProgressCallback,
     ) -> Result<Vec<f32>, CoreError>;
+
+    fn prefers_mobile_profile(&self) -> bool {
+        false
+    }
 }
 
 #[async_trait]

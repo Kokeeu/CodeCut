@@ -754,7 +754,53 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       onTransformChange({ ...cur, scale });
     };
     card.addEventListener('wheel', onWheel, { passive: false });
-    return () => card.removeEventListener('wheel', onWheel);
+
+    let pinchStartDist = 0;
+    let pinchBaseTransform: TransformSpec | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!clip || !onTransformChange || e.touches.length !== 2) {
+        pinchStartDist = 0;
+        pinchBaseTransform = null;
+        return;
+      }
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('[data-inline-editor]') || target?.closest('[data-text-toolbar]')) return;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy);
+      pinchBaseTransform = clip.transform || { x: 0, y: 0, scale: 1 };
+      dragRef.current = null;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!onTransformChange || !pinchBaseTransform || e.touches.length !== 2 || pinchStartDist <= 10) return;
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const nextScale = clamp(pinchBaseTransform.scale * (dist / pinchStartDist), 0.1, 4);
+      onTransformChange({ ...pinchBaseTransform, scale: nextScale });
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+        pinchBaseTransform = null;
+      }
+    };
+
+    card.addEventListener('touchstart', onTouchStart, { passive: true });
+    card.addEventListener('touchmove', onTouchMove, { passive: false });
+    card.addEventListener('touchend', onTouchEnd, { passive: true });
+    card.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      card.removeEventListener('wheel', onWheel);
+      card.removeEventListener('touchstart', onTouchStart);
+      card.removeEventListener('touchmove', onTouchMove);
+      card.removeEventListener('touchend', onTouchEnd);
+      card.removeEventListener('touchcancel', onTouchEnd);
+    };
   }, [clip, onTransformChange]);
 
   useLayoutEffect(() => {

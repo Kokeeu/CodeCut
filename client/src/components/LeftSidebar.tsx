@@ -243,7 +243,9 @@ export default memo(function LeftSidebar({
     }
     setTapSyncState({ lines, marks: [], mode: lyricsMode });
     onPlayStateChange?.(true);
-    toast.info('Pulsa Espacio cada vez que empiece una línea.');
+    toast.info(backend.capabilities.keyboardShortcutsEnabled
+      ? 'Pulsa Espacio cada vez que empiece una línea.'
+      : 'Toca «Marcar línea» cada vez que empiece un verso.');
   };
   const updateCanvasMeta = <K extends keyof ProjectMeta>(key: K, value: ProjectMeta[K]) => {
     if (!onMetaChange) return;
@@ -342,7 +344,9 @@ export default memo(function LeftSidebar({
           >
             <div className="sticky top-0 z-10 flex flex-col gap-1.5 pb-2 border-b border-glass-border/70 bg-editor-panel/95 backdrop-blur-md -mx-2 px-2 pt-0.5">
               <VideoUploader ref={uploaderRef} onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
-              <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
+              {backend.capabilities.youtubeEnabled && (
+                <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
+              )}
             </div>
             <FilePool
               files={files}
@@ -515,7 +519,7 @@ export default memo(function LeftSidebar({
                       <div className="p-2 rounded-lg bg-signal/10 border border-signal/35 flex flex-col gap-2">
                         <div className="flex items-center justify-between text-[10px] font-mono text-signal">
                           <span>Línea {tapSyncState.marks.length + 1} / {tapSyncState.lines.length}</span>
-                          <span>Pulsa Espacio</span>
+                          <span>{backend.capabilities.keyboardShortcutsEnabled ? 'Pulsa Espacio' : 'Toca para marcar'}</span>
                         </div>
                         <div className="text-xs font-semibold text-ink truncate">
                           {tapSyncState.lines[tapSyncState.marks.length]}
@@ -562,10 +566,12 @@ export default memo(function LeftSidebar({
                           type="button"
                           disabled={!lyricsDraft.trim()}
                           onClick={startTapSync}
-                          title="Reproduce el clip y marca el inicio de cada verso pulsando Espacio"
+                          title={backend.capabilities.keyboardShortcutsEnabled
+                            ? 'Reproduce el clip y marca el inicio de cada verso pulsando Espacio'
+                            : 'Reproduce el clip y marca el inicio de cada verso tocando el botón'}
                           className="h-7 rounded-lg border border-signal/35 bg-signal/10 hover:bg-signal/20 text-[10px] font-semibold text-signal disabled:opacity-40 focus-ring"
                         >
-                          Al ritmo (Espacio)
+                          {backend.capabilities.keyboardShortcutsEnabled ? 'Al ritmo (Espacio)' : 'Al ritmo (Tocar)'}
                         </button>
                       </div>
                     )}

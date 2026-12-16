@@ -594,13 +594,13 @@ const ClipBlock = memo(function ClipBlock({
                         onPointerDown={startTextRangeDrag(text, 'start')}
                         onClick={(e) => e.stopPropagation()}
                         title="Arrastra para mover el inicio del texto"
-                        className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm bg-white border border-signal cursor-ew-resize"
+                        className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 max-md:w-4 max-md:h-5 rounded-sm bg-white border border-signal cursor-ew-resize touch-none"
                       />
                       <span
                         onPointerDown={startTextRangeDrag(text, 'end')}
                         onClick={(e) => e.stopPropagation()}
                         title="Arrastra para mover el final del texto"
-                        className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm bg-white border border-signal cursor-ew-resize"
+                        className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 max-md:w-4 max-md:h-5 rounded-sm bg-white border border-signal cursor-ew-resize touch-none"
                       />
                     </>
                   )}
@@ -654,7 +654,7 @@ const ClipBlock = memo(function ClipBlock({
             onPointerDown={startTrimDrag('left')}
             onClick={(e) => e.stopPropagation()}
             title="Arrastra para recortar el inicio del clip"
-            className="absolute top-0 bottom-0 left-0 w-2.5 cursor-ew-resize z-[15] flex items-center justify-center group/handle"
+            className="absolute top-0 bottom-0 left-0 w-2.5 max-md:w-5 cursor-ew-resize touch-none z-[15] flex items-center justify-center group/handle"
           >
             <span
               className={[
@@ -676,7 +676,7 @@ const ClipBlock = memo(function ClipBlock({
             onPointerDown={startTrimDrag('right')}
             onClick={(e) => e.stopPropagation()}
             title="Arrastra para recortar el final del clip"
-            className="absolute top-0 bottom-0 right-0 w-2.5 cursor-ew-resize z-[15] flex items-center justify-center group/handle"
+            className="absolute top-0 bottom-0 right-0 w-2.5 max-md:w-5 cursor-ew-resize touch-none z-[15] flex items-center justify-center group/handle"
           >
             <span
               className={[

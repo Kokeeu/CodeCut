@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.ts';
 import { renderClipTextBadgeOverlays, type OverlayTextLike } from '../lib/textBadgeOverlay.ts';
 import useExportJob from '../hooks/useExportJob.ts';
+import useToast from '../hooks/useToast.ts';
 import { backend } from '../lib/backend/index.ts';
 import type { GpuEncoderInfo } from '../lib/backend/adapter.ts';
 import {
@@ -112,7 +113,15 @@ export default function ExportButton({
 
   const disabled = clips.length === 0 || files.length === 0;
   const config = exportConfig || DEFAULT_EXPORT_CONFIG;
-  const { status, error, progress, start, cancel: cancelExport, fail, clearError } = useExportJob(config);
+  const toast = useToast();
+  const isAndroid = backend.capabilities.platform === 'android';
+  const { status, error, progress, start, cancel: cancelExport, fail, clearError } = useExportJob(config, {
+    onSaved: (savedPath) => {
+      if (isAndroid) {
+        toast.success(`Video guardado en ${savedPath}`);
+      }
+    },
+  });
   const encodingSummary = getExportEncodingSummary(config);
   const progressLabel = formatProgress(progress);
 
@@ -165,9 +174,11 @@ export default function ExportButton({
     const isTauri = backend.capabilities.transport === 'tauri';
     const missingFiles = files.filter((f) => usedFileIds.has(f.id) && (isTauri ? !f.mediaId : !f.file));
     if (missingFiles.length > 0) {
-      fail(new Error(isTauri
-        ? 'Faltan algunos archivos de video. Vuelve a importarlos con el diálogo nativo o arrastrándolos a la ventana.'
-        : 'Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
+      fail(new Error(isAndroid
+        ? 'Faltan algunos archivos de video. Vuelve a seleccionarlos desde tu galería.'
+        : isTauri
+          ? 'Faltan algunos archivos de video. Vuelve a importarlos con el diálogo nativo o arrastrándolos a la ventana.'
+          : 'Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
       return;
     }
 
@@ -194,7 +205,7 @@ export default function ExportButton({
     idle: `Exportar ${config.resolution}p ${config.fps}fps`,
     uploading: 'Subiendo…',
     processing: `Procesando… ${progressLabel}`,
-    downloading: 'Preparando descarga…',
+    downloading: backend.capabilities.transport === 'tauri' ? 'Guardando…' : 'Preparando descarga…',
     done: 'Listo ✓',
   };
 

@@ -59,12 +59,23 @@ async function callCommand<T>(names: string | string[], ...args: unknown[]): Pro
   return unwrapSpectaResult(await (fn as (...a: unknown[]) => Promise<T>)(...args));
 }
 
+function isAndroidTauriRuntime(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+}
+
+const IS_ANDROID = isAndroidTauriRuntime();
+
+type NativeRegisteredMediaItem = Awaited<ReturnType<typeof commands.registerMediaPaths>>[number] & {
+  sourceUri?: string | null;
+};
+
 async function fetchHealth(): Promise<HealthInfo> {
   const data = await callCommand<Awaited<ReturnType<typeof commands.getHealth>>>('getHealth');
   return {
     ok: Boolean(data.ok),
     ffmpegAvailable: Boolean(data.ffmpegAvailable),
     gpuEncoder: data.gpuEncoder || null,
+    platform: data.platform,
   };
 }
 
@@ -147,10 +158,12 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
 
   for (const path of paths) {
     let folderVideos: string[] | null = null;
-    try {
-      folderVideos = await callCommand<string[]>('scanFolderVideos', path);
-    } catch {
-      folderVideos = null;
+    if (!IS_ANDROID && !path.startsWith('content://')) {
+      try {
+        folderVideos = await callCommand<string[]>('scanFolderVideos', path);
+      } catch {
+        folderVideos = null;
+      }
     }
     if (folderVideos !== null) {
       sawDirectory = true;
@@ -183,7 +196,7 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
     }
   }
 
-  const registered = await callCommand<Awaited<ReturnType<typeof commands.registerMediaPaths>>>('registerMediaPaths', candidatePaths);
+  const registered = await callCommand<NativeRegisteredMediaItem[]>('registerMediaPaths', candidatePaths);
   const metas: MediaFileMeta[] = [];
   for (const item of registered) {
     const [probe, waveform, fingerprint] = await Promise.all([
@@ -201,6 +214,7 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
       name: item.name,
       mediaId: item.mediaId,
       sourcePath: item.sourcePath,
+      sourceUri: item.sourceUri ?? undefined,
       mediaFingerprint: fingerprint ?? undefined,
     });
   }
@@ -213,7 +227,9 @@ async function createExportJob(
   onUploadProgress?: (fraction: number) => void,
 ): Promise<string> {
   if (!isTauriExportPayload(payload)) {
-    throw new Error('En la app de escritorio importa los videos con el diálogo nativo o arrastrándolos a la ventana para exportar sin subirlos.');
+    throw new Error(IS_ANDROID
+      ? 'Importa los videos desde el selector de la galería para exportarlos sin subir copias.'
+      : 'En la app de escritorio importa los videos con el diálogo nativo o arrastrándolos a la ventana para exportar sin subirlos.');
   }
   if (signal?.aborted) throw createAbortError();
 
@@ -422,8 +438,11 @@ function saveBlob(blob: Blob, filename: string): void {
 export const tauriBackend: BackendAdapter = {
   capabilities: {
     transport: 'tauri',
-    platform: 'desktop',
-    youtubeEnabled: true,
+    platform: IS_ANDROID ? 'android' : 'desktop',
+    youtubeEnabled: !IS_ANDROID,
+    folderImportEnabled: !IS_ANDROID,
+    dragDropEnabled: !IS_ANDROID,
+    keyboardShortcutsEnabled: !IS_ANDROID,
   },
   health: fetchHealth,
   media: {
@@ -440,37 +459,39 @@ export const tauriBackend: BackendAdapter = {
       const paths = Array.isArray(selected) ? selected : [selected];
       return expandAndRegister(paths, quota);
     },
-    pickNativeFolder: async (quota) => {
-      const selected = await openDialog({
-        directory: true,
-        multiple: false,
-      });
-      if (!selected || Array.isArray(selected)) return [];
-      return expandAndRegister([selected], quota);
-    },
-    onNativeDrop: async (handlers: NativeDropHandlers) => {
-      let busy = false;
-      const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
-        if (event.payload.type !== 'drop' || busy) return;
-        const paths = [...event.payload.paths].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
-        if (paths.length === 0) return;
-        busy = true;
-        handlers.onStart?.();
-        const quota = handlers.getQuota?.();
-        void expandAndRegister(paths, quota)
-          .then((metas) => {
-            handlers.onFiles(metas);
-          })
-          .catch((error) => {
-            handlers.onError?.(asError(error));
-          })
-          .finally(() => {
-            busy = false;
-            handlers.onEnd?.();
-          });
-      });
-      return () => unlisten();
-    },
+    ...(IS_ANDROID ? {} : {
+      pickNativeFolder: async (quota: NativeMediaQuota | undefined) => {
+        const selected = await openDialog({
+          directory: true,
+          multiple: false,
+        });
+        if (!selected || Array.isArray(selected)) return [];
+        return expandAndRegister([selected], quota);
+      },
+      onNativeDrop: async (handlers: NativeDropHandlers) => {
+        let busy = false;
+        const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+          if (event.payload.type !== 'drop' || busy) return;
+          const paths = [...event.payload.paths].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+          if (paths.length === 0) return;
+          busy = true;
+          handlers.onStart?.();
+          const quota = handlers.getQuota?.();
+          void expandAndRegister(paths, quota)
+            .then((metas) => {
+              handlers.onFiles(metas);
+            })
+            .catch((error) => {
+              handlers.onError?.(asError(error));
+            })
+            .finally(() => {
+              busy = false;
+              handlers.onEnd?.();
+            });
+        });
+        return () => unlisten();
+      },
+    }),
     probeNativeMedia,
     extractNativeWaveform,
     getNativeFingerprint,
@@ -482,7 +503,9 @@ export const tauriBackend: BackendAdapter = {
     subscribe: subscribeToExport,
     cancel: async (jobId) => { await callCommand('cancelExport', jobId); },
     download: async () => {
-      throw new Error('En la app de escritorio el video se guarda con «Guardar como…», sin descargarlo al navegador.');
+      throw new Error(IS_ANDROID
+        ? 'En Android el video se guarda directamente en Movies/Codecut.'
+        : 'En la app de escritorio el video se guarda con «Guardar como…», sin descargarlo al navegador.');
     },
     triggerDownload: (jobId, filename) => {
       void callCommand<string | null>('saveExport', jobId, filename).catch(() => {});
@@ -492,6 +515,14 @@ export const tauriBackend: BackendAdapter = {
   },
   youtube: {
     health: async (): Promise<YoutubeHealth> => {
+      if (IS_ANDROID) {
+        return {
+          available: false,
+          version: null,
+          error: 'La importación desde YouTube solo está disponible en escritorio.',
+          warning: null,
+        };
+      }
       const data = await callCommand<Awaited<ReturnType<typeof commands.youtubeHealth>>>('youtubeHealth');
       return {
         available: Boolean(data.available),
@@ -501,6 +532,9 @@ export const tauriBackend: BackendAdapter = {
       };
     },
     startImport: async (urls, maxHeight): Promise<{ jobs: YoutubeJob[] }> => {
+      if (IS_ANDROID) {
+        throw new Error('La importación desde YouTube solo está disponible en escritorio.');
+      }
       const jobs = await callCommand<Awaited<ReturnType<typeof commands.startYoutubeImport>>>('startYoutubeImport', urls, maxHeight);
       return {
         jobs: jobs.map((job: { id: string; sourceUrl: string; status: string }) => ({ id: job.id, sourceUrl: job.sourceUrl, status: job.status })),
@@ -525,13 +559,14 @@ export const tauriBackend: BackendAdapter = {
       return missing;
     },
     relinkMediaFile: async (fileName) => {
-      const registered = await callCommand<Awaited<ReturnType<typeof commands.relinkMediaFile>>>('relinkMediaFile', fileName);
+      const registered = await callCommand<NativeRegisteredMediaItem | null>('relinkMediaFile', fileName);
       if (!registered) return null;
       return {
         mediaId: registered.mediaId,
         url: registered.url,
         name: registered.name,
         sourcePath: registered.sourcePath,
+        sourceUri: registered.sourceUri ?? undefined,
       };
     },
   },

@@ -25,8 +25,9 @@ use rand::RngCore;
 
 use range::{mime_for_path, resolve_range, RangeResolution};
 
-pub const DEFAULT_ALLOWED_ORIGINS: [&str; 3] = [
+pub const DEFAULT_ALLOWED_ORIGINS: [&str; 4] = [
     "http://tauri.localhost",
+    "https://tauri.localhost",
     "tauri://localhost",
     "http://localhost:5173",
 ];
@@ -134,6 +135,14 @@ impl MediaRegistry {
 
     pub fn is_empty(&self) -> Result<bool, CoreError> {
         Ok(self.len()? == 0)
+    }
+
+    pub fn registered_paths(&self) -> Result<Vec<PathBuf>, CoreError> {
+        let entries = self
+            .entries
+            .read()
+            .map_err(|_| CoreError::internal("Media registry lock poisoned."))?;
+        Ok(entries.values().map(UserMediaPath::as_path_buf).collect())
     }
 }
 

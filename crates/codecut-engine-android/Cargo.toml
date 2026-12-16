@@ -1,0 +1,21 @@
+[package]
+name = "codecut-engine-android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Motor Android FOSS de Codecut: libffmpeg.so/libffprobe.so en nativeLibraryDir, h264_mediacodec y puente SAF"
+
+[dependencies]
+codecut-core = { path = "../codecut-core" }
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "macros"] }
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

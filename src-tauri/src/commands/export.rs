@@ -15,6 +15,7 @@ use codecut_core::temp::{ManagedTempDir, UserMediaPath};
 use codecut_core::validation::{validate_export_request, ExportRequestRaw};
 use serde::{Deserialize, Serialize};
 use tauri::State;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::media::resolve_media_path;
@@ -192,6 +193,7 @@ pub async fn start_export_command(
     state: State<'_, AppState>,
     request: StartExportRequest,
 ) -> Result<StartedExportDto, String> {
+    state.ensure_android_runtime().await;
     if request.media_ids.len() > MAX_VIDEO_FILES {
         return Err(format!(
             "Hay demasiados archivos de video. El máximo es {MAX_VIDEO_FILES}."
@@ -244,12 +246,13 @@ pub async fn start_export_command(
         text_overlays: text_paths,
     };
 
+    let fonts_dir = state.resolved_fonts_dir();
     let started = start_export(
         state.engine.clone(),
         state.export_queue.clone(),
         state.jobs.clone(),
         &state.temp_root,
-        &state.fonts_dir,
+        &fonts_dir,
         detected_gpu,
         validated,
         inputs,
@@ -311,30 +314,52 @@ pub async fn save_export(
         return Err("La exportación todavía no ha terminado.".to_string());
     }
 
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .set_file_name(&suggested_name)
-            .add_filter("Video MP4", &["mp4"])
-            .blocking_save_file()
-    })
-    .await
-    .map_err(crate::errors::public_error)?;
-
-    let Some(file_path) = picked else {
-        return Ok(None);
-    };
-    let destination: PathBuf = file_path
-        .into_path()
+    #[cfg(not(target_os = "android"))]
+    let saved_location = {
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_file_name(&suggested_name)
+                .add_filter("Video MP4", &["mp4"])
+                .blocking_save_file()
+        })
+        .await
         .map_err(crate::errors::public_error)?;
-    let destination_for_copy = destination.clone();
-    let source_for_copy = source.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::copy(&source_for_copy, &destination_for_copy)
-            .map_err(crate::errors::public_error)
-    })
-    .await
-    .map_err(crate::errors::public_error)??;
+
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let destination: PathBuf = file_path
+            .into_path()
+            .map_err(crate::errors::public_error)?;
+        let destination_for_copy = destination.clone();
+        let source_for_copy = source.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            std::fs::copy(&source_for_copy, &destination_for_copy)
+                .map_err(crate::errors::public_error)
+        })
+        .await
+        .map_err(crate::errors::public_error)??;
+        destination.to_string_lossy().into_owned()
+    };
+
+    #[cfg(target_os = "android")]
+    let saved_location = {
+        let _ = &app;
+        let bridge = state.require_android_bridge()?;
+        let safe_name =
+            codecut_engine_android::content_uri::sanitize_export_filename(&suggested_name);
+        let exported =
+            codecut_engine_android::content_uri::AndroidSafBridge::save_video_to_mediastore(
+                bridge.as_ref(),
+                &source,
+                &safe_name,
+                codecut_engine_android::content_uri::MEDIASTORE_RELATIVE_DIR,
+            )
+            .await
+            .map_err(crate::errors::core_error)?;
+        exported.display_path
+    };
 
     let staging = state.release_export_staging(&job_id);
     let job_id_obj = JobId(job_id);
@@ -345,5 +370,5 @@ pub async fn save_export(
         drop(job_temp);
     })
     .await;
-    Ok(Some(destination.to_string_lossy().into_owned()))
+    Ok(Some(saved_location))
 }

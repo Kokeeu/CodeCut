@@ -15,6 +15,10 @@ pub fn worker_threads_for(cpu_count: usize) -> usize {
     (cpu_count / 2).max(2)
 }
 
+pub fn mobile_worker_threads_for(cpu_count: usize) -> usize {
+    worker_threads_for(cpu_count).min(4)
+}
+
 fn to_args(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_string()).collect()
 }

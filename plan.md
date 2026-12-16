@@ -1,7 +1,7 @@
 # Plan Maestro de Migración: Codecut 9:16 → Rust + Tauri v2 + TypeScript
 
-> **Estado general:** `Fases 0–3 completadas y validadas (cargo check, cargo clippy -D warnings, typecheck y pruebas manuales en Tauri Desktop) — listo para iniciar Fase 4`  
-> **Versión base del documento actual:** `PROJECT_VERSION 0.18` (Tauri v2 + Rust Workspace + React 18 / TypeScript gradual; `server/` Node.js activo hasta Fase 4)  
+> **Estado general:** `Fases 0–4 completadas; Fase 5 (Target Android offline) implementada — pendiente de revisión y validación en dispositivo`  
+> **Versión base del documento actual:** `PROJECT_VERSION 0.18` (Tauri v2 + Rust Workspace + React 18 / TypeScript estricto; `server/` Node.js retirado)  
 > **Destino arquitectónico:** Cargo Workspace en Rust + Tauri v2 + React 18 / TypeScript estricto (`tauri-specta`)  
 > **Plataformas objetivo:** Windows, macOS, Linux y Android (uso personal / código libre FOSS)  
 > **Nota para agentes implementadores:** antes de editar cualquier archivo, lee la **Sección 4 (Invariantes)** y la **Sección 10 (Protocolo para el agente implementador)**.
@@ -440,16 +440,16 @@ Cada fase deja el proyecto compilando, limpio y utilizable, sin ramas eternas ni
 ### Fase 5 — Target Android (Uso personal / Código libre)
 *App Android offline con render nativo ARM64 y offload LAN opcional.*
 
-- [ ] Inicializar target Android en Tauri v2 (`tauri android init`) y documentar requisitos SDK/NDK en `docs/BUILD_MULTIPLATFORM.md`.
-- [ ] Implementar `crates/codecut-engine-android`:
-  - [ ] Empaquetar `ffmpeg` y `ffprobe` ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` (ejecutables desde `applicationInfo.nativeLibraryDir`, patrón estándar FOSS en Android API 29+).
-  - [ ] Priorizar `h264_mediacodec` con fallback a `libx264` con preset móvil para cuidar temperatura/batería.
-  - [ ] Puente Kotlin/SAF (`content_uri.rs`) para resolver `content://` de la galería y guardar el MP4 final en `Movies/Codecut/` vía `MediaStore`.
-- [ ] Ajustes móviles en `client/`:
-  - [ ] Límites de caché LRU en `textBadgeOverlay.ts` adecuados a RAM móvil.
-  - [ ] Verificación de `<video playsInline>` y gestos táctiles del timeline.
-  - [ ] Ocultar controles exclusivos de escritorio según `capabilities`.
-- [ ] *(Opcional)* Implementar `crates/codecut-server` (Axum ligero sobre `codecut-core`) para offload de renders 4K desde Android hacia un PC en la misma red Wi-Fi.
+- [~] Inicializar target Android en Tauri v2 (`tauri.android.conf.json`, `#[cfg_attr(mobile, tauri::mobile_entry_point)]`, `scripts/setup-android.mjs` para `tauri android init`) y documentar requisitos SDK/NDK en `docs/BUILD_MULTIPLATFORM.md`.
+- [~] Implementar `crates/codecut-engine-android`:
+  - [~] Empaquetar `ffmpeg` y `ffprobe` ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` (`AndroidBinaryResolver` en `nativeLibraryDir`, `fetch-binaries.mjs --platform android-arm64` y `setup-android.mjs` con `extractNativeLibs="true"` y `useLegacyPackaging = true`).
+  - [~] Priorizar `h264_mediacodec` (`mediacodec.rs` + `hardwareAcceleration` activo por defecto en Android) con fallback a `libx264` con preset móvil (`veryfast`/`faster`, máximo 4 hilos) para cuidar temperatura/batería.
+  - [~] Puente Kotlin/SAF (`content_uri.rs` + `android_bridge.rs` + `CodecutAndroidPlugin.kt`) para resolver `content://` de la galería y guardar el MP4 final en `Movies/Codecut/` vía `MediaStore`.
+- [~] Ajustes móviles en `client/`:
+  - [~] Límites de caché LRU en `textBadgeOverlay.ts` (y `timelineThumbnails.ts`) adecuados a RAM móvil.
+  - [~] Verificación de `<video playsInline>` y gestos táctiles del timeline (`MouseSensor` + `TouchSensor`, pinch-to-zoom, asas táctiles y pinch-to-scale en preview).
+  - [~] Ocultar controles exclusivos de escritorio según `capabilities`.
+- [ ] *(Opcional, post-Fase 5 según ADR-005)* Implementar `crates/codecut-server` (Axum ligero sobre `codecut-core`) para offload de renders 4K desde Android hacia un PC en la misma red Wi-Fi.
 
 **Definition of Done (Fase 5):**
 - [ ] APK ARM64 instalable en dispositivo Android, capaz de importar videos de la galería, editar plantillas/badges y exportar MP4 1080p offline a `Movies/Codecut/`.

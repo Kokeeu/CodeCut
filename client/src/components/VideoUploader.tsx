@@ -200,6 +200,9 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
     if (files.length > 0) handleFiles(() => selectFolderVideos(files));
   };
 
+  const folderImportEnabled = backend.capabilities.folderImportEnabled;
+  const dragDropEnabled = backend.capabilities.dragDropEnabled;
+
   if (compact) {
     return (
       <div
@@ -207,11 +210,11 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
           'relative rounded-xl transition-colors',
           isDragging ? 'ring-1 ring-accent bg-accent/10 p-1' : '',
         ].join(' ')}
-        onDrop={onDrop}
-        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-        onDragLeave={() => setIsDragging(false)}
+        onDrop={dragDropEnabled ? onDrop : undefined}
+        onDragOver={dragDropEnabled ? (e) => { e.preventDefault(); setIsDragging(true); } : undefined}
+        onDragLeave={dragDropEnabled ? () => setIsDragging(false) : undefined}
       >
-        <div className="grid grid-cols-[1fr_auto] gap-1.5">
+        <div className={folderImportEnabled ? 'grid grid-cols-[1fr_auto] gap-1.5' : 'grid grid-cols-1'}>
           <button
             type="button"
             onClick={() => { if (backend.media.pickNativeMedia) void openNativePicker(); else inputRef.current?.click(); }}
@@ -223,21 +226,25 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             </svg>
             {busy ? 'Cargando…' : remainingSlots <= 0 ? 'Biblioteca llena' : 'Añadir videos'}
           </button>
-          <button
-            type="button"
-            onClick={openFolderPicker}
-            disabled={busy || remainingSlots <= 0}
-            title="Seleccionar carpeta con videos"
-            aria-label="Seleccionar carpeta"
-            className="inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-accent/10 text-xs text-ink-muted hover:text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5v-7z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-            </svg>
-          </button>
+          {folderImportEnabled && (
+            <button
+              type="button"
+              onClick={openFolderPicker}
+              disabled={busy || remainingSlots <= 0}
+              title="Seleccionar carpeta con videos"
+              aria-label="Seleccionar carpeta"
+              className="inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-accent/10 text-xs text-ink-muted hover:text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5v-7z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
         </div>
         <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
-        <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
+        {folderImportEnabled && (
+          <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
+        )}
         {error && (
           <p role="alert" className="mt-1.5 text-[11px] text-flare-soft px-1 leading-snug">{error}</p>
         )}
@@ -251,7 +258,7 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
       <div
         role="button"
         tabIndex={busy ? -1 : 0}
-        aria-label="Seleccionar videos o arrastrar una carpeta"
+        aria-label={dragDropEnabled ? 'Seleccionar videos o arrastrar una carpeta' : 'Seleccionar videos de tu galería'}
         aria-disabled={busy}
         onClick={() => {
           if (busyRef.current) return;
@@ -266,9 +273,9 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             else inputRef.current?.click();
           }
         }}
-        onDrop={onDrop}
-        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-        onDragLeave={() => setIsDragging(false)}
+        onDrop={dragDropEnabled ? onDrop : undefined}
+        onDragOver={dragDropEnabled ? (e) => { e.preventDefault(); setIsDragging(true); } : undefined}
+        onDragLeave={dragDropEnabled ? () => setIsDragging(false) : undefined}
         className={[
           'group relative cursor-pointer rounded-2xl border-2 border-dashed p-10 sm:p-12 text-center transition-all duration-200 overflow-hidden focus-ring',
           isDragging
@@ -286,10 +293,16 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             </svg>
           </div>
           <p className="text-base sm:text-lg font-semibold text-neutral-100">
-            {busy ? 'Leyendo videos…' : 'Arrastra tus videos o una carpeta aquí'}
+            {busy
+              ? 'Leyendo videos…'
+              : dragDropEnabled
+                ? 'Arrastra tus videos o una carpeta aquí'
+                : 'Selecciona tus videos'}
           </p>
           <p className="text-sm text-neutral-400 mt-1.5">
-            o haz clic para seleccionar videos · incluye videos de subcarpetas
+            {dragDropEnabled
+              ? 'o haz clic para seleccionar videos · incluye videos de subcarpetas'
+              : 'Toca aquí para elegir videos desde tu galería'}
           </p>
           <div className="flex items-center justify-center gap-1.5 mt-4 text-[10px] text-neutral-500">
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">MP4</span>
@@ -302,17 +315,21 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
         </div>
       </div>
       <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
-      <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
-      <div className="mt-3 text-center">
-        <button
-          type="button"
-          disabled={busy || remainingSlots <= 0}
-          onClick={openFolderPicker}
-          className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
-        >
-          Seleccionar carpeta
-        </button>
-      </div>
+      {folderImportEnabled && (
+        <>
+          <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
+          <div className="mt-3 text-center">
+            <button
+              type="button"
+              disabled={busy || remainingSlots <= 0}
+              onClick={openFolderPicker}
+              className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
+            >
+              Seleccionar carpeta
+            </button>
+          </div>
+        </>
+      )}
       {error && <p role="alert" className="mt-3 text-sm text-flare text-center">{error}</p>}
       {busy && <FullscreenLoader message="Procesando videos…" />}
     </div>

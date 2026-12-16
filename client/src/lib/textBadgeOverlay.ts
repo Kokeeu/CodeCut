@@ -70,8 +70,61 @@ const BASE_EXPORT_WIDTH = 1080;
 const DEFAULT_LINE_HEIGHT = 1.2;
 const NON_OVERLAY_ANIMATIONS = new Set(['typewriter', 'karaoke']);
 const OVERLAY_ONLY_ANIMATIONS = new Set(['pop', 'zoom-out', 'slide-right']);
-const PREVIEW_CACHE_MAX = 120;
-const styledBadgePreviewCache = new Map<string, StyledBadgePreviewEntry>();
+const DESKTOP_PREVIEW_CACHE_MAX = 120;
+const DESKTOP_PREVIEW_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+const MOBILE_PREVIEW_CACHE_MAX = 32;
+const MOBILE_PREVIEW_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+const MOBILE_PREVIEW_MAX_SCALE = 1.5;
+
+export interface PreviewCacheLimits {
+  isMobile: boolean;
+  maxEntries: number;
+  maxBytes: number;
+  maxScale: number;
+}
+
+function detectMobileMemoryProfile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (typeof deviceMemory === 'number' && deviceMemory > 0 && deviceMemory <= 4) return true;
+  return false;
+}
+
+export function getStyledBadgePreviewCacheLimits(): PreviewCacheLimits {
+  const isMobile = detectMobileMemoryProfile();
+  return isMobile
+    ? {
+        isMobile: true,
+        maxEntries: MOBILE_PREVIEW_CACHE_MAX,
+        maxBytes: MOBILE_PREVIEW_CACHE_MAX_BYTES,
+        maxScale: MOBILE_PREVIEW_MAX_SCALE,
+      }
+    : {
+        isMobile: false,
+        maxEntries: DESKTOP_PREVIEW_CACHE_MAX,
+        maxBytes: DESKTOP_PREVIEW_CACHE_MAX_BYTES,
+        maxScale: 4,
+      };
+}
+
+interface CachedPreviewRecord {
+  entry: StyledBadgePreviewEntry;
+  approxBytes: number;
+}
+
+const styledBadgePreviewCache = new Map<string, CachedPreviewRecord>();
+let styledBadgePreviewCacheBytes = 0;
+
+export function clearStyledBadgePreviewCache(): void {
+  styledBadgePreviewCache.clear();
+  styledBadgePreviewCacheBytes = 0;
+}
+
+function releaseCanvasMemory(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
 
 let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
 function getMeasureCtx(): CanvasRenderingContext2D | null {
@@ -194,7 +247,8 @@ export function renderStyledBadgePreview(
   if (!text || !isStyledBadgeText(text, themeOrId)) return null;
   if (typeof document === 'undefined') return null;
 
-  const scale = Math.max(0.5, Math.min(4, Number(options.scale) || 2));
+  const limits = getStyledBadgePreviewCacheLimits();
+  const scale = Math.max(0.5, Math.min(limits.maxScale, Number(options.scale) || 2));
   const fontsTick = Number(options.fontsTick) || 0;
   const key = buildStyledPreviewCacheKey(text, themeOrId, scale, fontsTick);
 
@@ -202,7 +256,7 @@ export function renderStyledBadgePreview(
   if (cached) {
     styledBadgePreviewCache.delete(key);
     styledBadgePreviewCache.set(key, cached);
-    return cached;
+    return cached.entry;
   }
 
   const rendered = drawStyledBadgeToCanvas(text, {
@@ -217,8 +271,10 @@ export function renderStyledBadgePreview(
   try {
     dataUrl = rendered.canvas.toDataURL('image/png');
   } catch {
+    releaseCanvasMemory(rendered.canvas);
     return null;
   }
+  releaseCanvasMemory(rendered.canvas);
 
   const entry: StyledBadgePreviewEntry = {
     dataUrl,
@@ -239,11 +295,22 @@ export function renderStyledBadgePreview(
     anchorY: rendered.anchorY,
   };
 
-  if (styledBadgePreviewCache.size >= PREVIEW_CACHE_MAX) {
+  const approxBytes = dataUrl.length * 2;
+  styledBadgePreviewCache.set(key, { entry, approxBytes });
+  styledBadgePreviewCacheBytes += approxBytes;
+
+  while (
+    styledBadgePreviewCache.size > limits.maxEntries
+    || (styledBadgePreviewCache.size > 1 && styledBadgePreviewCacheBytes > limits.maxBytes)
+  ) {
     const oldestKey = styledBadgePreviewCache.keys().next().value;
-    if (oldestKey !== undefined) styledBadgePreviewCache.delete(oldestKey);
+    if (oldestKey === undefined) break;
+    const evicted = styledBadgePreviewCache.get(oldestKey);
+    styledBadgePreviewCache.delete(oldestKey);
+    if (evicted) {
+      styledBadgePreviewCacheBytes = Math.max(0, styledBadgePreviewCacheBytes - evicted.approxBytes);
+    }
   }
-  styledBadgePreviewCache.set(key, entry);
   return entry;
 }
 
@@ -328,6 +395,7 @@ export async function renderTextBadgeOverlay(
     });
     if (!rendered) return null;
     const blob = await new Promise<Blob | null>((resolve) => rendered.canvas.toBlob(resolve, 'image/png'));
+    releaseCanvasMemory(rendered.canvas);
     if (!blob) return null;
     return {
       blob,
@@ -506,6 +574,7 @@ export async function renderTextBadgeOverlay(
   ctx.restore();
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  releaseCanvasMemory(canvas);
   if (!blob) return null;
 
   return {
@@ -553,16 +622,28 @@ export async function renderClipTextBadgeOverlays(
     }
   }
 
+  const renderOne = (text: OverlayTextLike): Promise<ClipTextOverlayResult | null> | ClipTextOverlayResult | null => {
+    if (text.hidden) return null;
+    if (text.animation?.type === 'karaoke') {
+      const karaokeBaseWidth = measureKaraokeTextWidth(text);
+      return karaokeBaseWidth ? { karaokeBaseWidth } : null;
+    }
+    return renderTextBadgeOverlay(text, scaleFactor, { themeId });
+  };
+
+  if (detectMobileMemoryProfile()) {
+    const results: Array<Array<ClipTextOverlayResult | null>> = [];
+    for (const clip of clips) {
+      const clipResults: Array<ClipTextOverlayResult | null> = [];
+      for (const text of clip?.texts || []) {
+        clipResults.push(await renderOne(text));
+      }
+      results.push(clipResults);
+    }
+    return results;
+  }
+
   return Promise.all(
-    clips.map((clip) => Promise.all(
-      (clip?.texts || []).map((text): Promise<ClipTextOverlayResult | null> | ClipTextOverlayResult | null => {
-        if (text.hidden) return null;
-        if (text.animation?.type === 'karaoke') {
-          const karaokeBaseWidth = measureKaraokeTextWidth(text);
-          return karaokeBaseWidth ? { karaokeBaseWidth } : null;
-        }
-        return renderTextBadgeOverlay(text, scaleFactor, { themeId });
-      })
-    ))
+    clips.map((clip) => Promise.all((clip?.texts || []).map(renderOne)))
   );
 }

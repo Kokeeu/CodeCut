@@ -392,6 +392,21 @@ impl EncodingSettings {
         next.video_encoder = Some(encoder.ffmpeg_name().to_string());
         next
     }
+
+    pub fn with_mobile_preset(&self) -> Self {
+        let mut next = self.clone();
+        next.preset = match self.quality {
+            Quality::Medium | Quality::High => "veryfast".to_string(),
+            Quality::Ultra => {
+                if self.width > 1080 {
+                    "veryfast".to_string()
+                } else {
+                    "faster".to_string()
+                }
+            }
+        };
+        next
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]

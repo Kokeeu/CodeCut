@@ -7,12 +7,16 @@ export interface HealthInfo {
   ok: boolean;
   ffmpegAvailable: boolean;
   gpuEncoder: GpuEncoderInfo | null;
+  platform?: string;
 }
 
 export interface BackendCapabilities {
   transport: 'http' | 'tauri';
   platform: 'web' | 'desktop' | 'android';
   youtubeEnabled: boolean;
+  folderImportEnabled: boolean;
+  dragDropEnabled: boolean;
+  keyboardShortcutsEnabled: boolean;
 }
 
 export interface MediaFileMeta {
@@ -152,6 +156,7 @@ export interface RelinkedMedia {
   url: string;
   name: string;
   sourcePath: string;
+  sourceUri?: string;
 }
 
 export interface ProjectAdapter {

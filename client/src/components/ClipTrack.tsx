@@ -1,7 +1,8 @@
 import { forwardRef, memo, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   DndContext,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -144,8 +145,10 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     dir: 0,
     speed: 0,
   });
+  // En táctil, arrastrar desplaza la pista; mantener pulsado 220 ms reordena el clip.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
   );
 
   const stopDragAutoScroll = useCallback(() => {
@@ -395,7 +398,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         <SortableContext items={sortableItems} strategy={horizontalListSortingStrategy}>
           <div
             ref={containerRef}
-            className="h-full flex items-center overflow-x-auto pb-1.5 pt-1 scrollbar-thin timeline-scroll"
+            className="h-full flex items-center overflow-x-auto pb-1.5 pt-1 scrollbar-thin timeline-scroll touch-pan-x"
             style={{
               backgroundImage: 'linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px)',
               backgroundSize: '24px 24px',

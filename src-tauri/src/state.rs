@@ -7,8 +7,13 @@ use codecut_core::constants::JOB_TTL_SECS;
 use codecut_core::jobs::JobManager;
 use codecut_core::queue::JobQueue;
 use codecut_core::temp::ManagedTempDir;
-use codecut_engine_cli::CliEngine;
 use codecut_media_server::{MediaRegistry, MediaServer};
+
+#[cfg(not(target_os = "android"))]
+pub type PlatformEngine = codecut_engine_cli::CliEngine;
+
+#[cfg(target_os = "android")]
+pub type PlatformEngine = codecut_engine_android::AndroidEngine;
 
 const MAX_PENDING_EXPORT_STAGINGS: usize = 16;
 
@@ -26,7 +31,7 @@ pub struct PendingExportStaging {
 }
 
 pub struct AppState {
-    pub engine: Arc<CliEngine>,
+    pub engine: Arc<PlatformEngine>,
     pub jobs: Arc<JobManager>,
     pub export_queue: Arc<JobQueue>,
     pub youtube_queue: Arc<JobQueue>,
@@ -38,9 +43,101 @@ pub struct AppState {
     pub temp_root: PathBuf,
     pub fonts_dir: PathBuf,
     pub data_dir: PathBuf,
+    #[cfg(target_os = "android")]
+    pub android_bridge: Option<Arc<crate::android_bridge::AndroidBridge>>,
+    #[cfg(target_os = "android")]
+    pub android_runtime: tokio::sync::OnceCell<AndroidRuntimeResolved>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Clone)]
+pub struct AndroidRuntimeResolved {
+    pub fonts_dir: PathBuf,
+    pub saf_cache: Option<Arc<codecut_engine_android::content_uri::ContentUriCache>>,
 }
 
 impl AppState {
+    #[cfg(target_os = "android")]
+    pub fn require_android_bridge(
+        &self,
+    ) -> Result<Arc<crate::android_bridge::AndroidBridge>, String> {
+        self.android_bridge
+            .clone()
+            .ok_or_else(|| "El puente nativo de Android no está disponible.".to_string())
+    }
+
+    pub async fn ensure_android_runtime(&self) {
+        #[cfg(target_os = "android")]
+        {
+            let _ = self
+                .android_runtime
+                .get_or_init(|| async {
+                    let info = match &self.android_bridge {
+                        Some(bridge) => match bridge.prepare_runtime().await {
+                            Ok(info) => Some(info),
+                            Err(error) => {
+                                tracing::warn!(
+                                    error = %error,
+                                    "No se pudo preparar el runtime nativo de Android"
+                                );
+                                None
+                            }
+                        },
+                        None => None,
+                    };
+                    if let Some(ref runtime) = info {
+                        self.engine
+                            .configure_native_lib_dir(runtime.native_lib_dir.clone());
+                    }
+                    let fonts_dir = info
+                        .as_ref()
+                        .map(|runtime| runtime.fonts_dir.clone())
+                        .filter(|dir| dir.join("Inter-Bold.ttf").is_file())
+                        .unwrap_or_else(|| self.fonts_dir.clone());
+                    let saf_root = info
+                        .as_ref()
+                        .map(|runtime| runtime.saf_cache_dir.clone())
+                        .unwrap_or_else(|| self.temp_root.join("saf-cache"));
+                    let saf_cache =
+                        match codecut_engine_android::content_uri::ContentUriCache::new(saf_root) {
+                            Ok(cache) => {
+                                cache.cleanup_stale_temps();
+                                Some(Arc::new(cache))
+                            }
+                            Err(error) => {
+                                tracing::warn!(
+                                    error = %error,
+                                    "No se pudo inicializar la caché SAF de Android"
+                                );
+                                None
+                            }
+                        };
+                    AndroidRuntimeResolved {
+                        fonts_dir,
+                        saf_cache,
+                    }
+                })
+                .await;
+        }
+    }
+
+    pub fn resolved_fonts_dir(&self) -> PathBuf {
+        #[cfg(target_os = "android")]
+        if let Some(resolved) = self.android_runtime.get() {
+            return resolved.fonts_dir.clone();
+        }
+        self.fonts_dir.clone()
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn saf_cache(
+        &self,
+    ) -> Option<Arc<codecut_engine_android::content_uri::ContentUriCache>> {
+        self.android_runtime
+            .get()
+            .and_then(|resolved| resolved.saf_cache.clone())
+    }
+
     pub fn media_url(&self, media_id: &codecut_media_server::MediaId) -> Result<String, String> {
         let guard = self
             .media_server

@@ -4,6 +4,7 @@ members = [
     "crates/codecut-core",
     "crates/codecut-media-server",
     "crates/codecut-engine-cli",
+    "crates/codecut-engine-android",
     "src-tauri",
 ]
 

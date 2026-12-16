@@ -1,6 +1,6 @@
 # Arquitectura — Codecut 9:16
 
-> Estado: Fase 4 completada. El cliente es 100 % TypeScript estricto (`allowJs: false`) y el backend está consolidado en el workspace Rust + Tauri v2 (`server/` Node.js retirado).
+> Estado: Fases 0–4 completadas; Fase 5 (Target Android offline) implementada (pendiente de revisión y validación en dispositivo). El cliente es 100 % TypeScript estricto (`allowJs: false`) y el backend está consolidado en el workspace Rust + Tauri v2 (`codecut-engine-cli` en escritorio y `codecut-engine-android` en Android).
 
 ## Capas objetivo
 
@@ -35,7 +35,7 @@ Ningún componente ni hook llama a `fetch('/api/...')` ni crea `EventSource` fue
 ## Flujo de medios
 
 - Fase 0 (navegador): `VideoUploader` lee `File`/`FileList`, extrae metadata con `<video>` y persiste hasta 200 MB en IndexedDB (`codecut-media`).
-- Objetivo Tauri: lectura directa desde disco registrada en `codecut-media-server` (token 256 bits, `mediaId` opaco, `Range` 206). `PROJECT_VERSION 0.18` añade `sourcePath`/`sourceUri`/`mediaFingerprint` de forma aditiva; si una ruta falta se ofrece «Re-vincular archivo» sin perder clips ni textos.
+- Objetivo Tauri: lectura directa desde disco registrada en `codecut-media-server` (token 256 bits, `mediaId` opaco, `Range` 206). En Android, `CodecutAndroidPlugin.kt` resuelve `content://` vía SAF en caché confinada (`codecut-saf-cache`) sin tocar los originales de la galería y guarda los MP4 finales en `Movies/Codecut/` vía `MediaStore`. `PROJECT_VERSION 0.18` añade `sourcePath`/`sourceUri`/`mediaFingerprint` de forma aditiva; si una ruta o URI falta se ofrece «Re-vincular archivo» sin perder clips ni textos.
 
 ## Modelo de documento
 

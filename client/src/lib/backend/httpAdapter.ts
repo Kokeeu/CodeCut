@@ -228,6 +228,9 @@ export const httpBackend: BackendAdapter = {
     transport: 'http',
     platform: 'web',
     youtubeEnabled: true,
+    folderImportEnabled: true,
+    dragDropEnabled: true,
+    keyboardShortcutsEnabled: true,
   },
   health: fetchHealth,
   media: {

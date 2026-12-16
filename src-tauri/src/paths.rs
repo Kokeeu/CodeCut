@@ -4,6 +4,9 @@ use tauri::{AppHandle, Manager};
 
 pub fn fonts_dir_candidates(app: &AppHandle) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        candidates.push(data_dir.join("fonts"));
+    }
     if let Ok(resource_dir) = app.path().resource_dir() {
         candidates.push(resource_dir.join("assets").join("fonts"));
         candidates.push(resource_dir.join("_up_").join("assets").join("fonts"));

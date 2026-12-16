@@ -3,6 +3,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[cfg(target_os = "android")]
+pub mod android_bridge;
 pub mod commands;
 pub mod errors;
 pub mod events;
@@ -16,6 +18,9 @@ use std::time::Duration;
 
 use codecut_core::jobs::{JobKind, JobManager};
 use codecut_core::queue::JobQueue;
+#[cfg(target_os = "android")]
+use codecut_engine_android::AndroidEngine;
+#[cfg(not(target_os = "android"))]
 use codecut_engine_cli::CliEngine;
 use codecut_media_server::{MediaRegistry, MediaServer, MediaServerConfig};
 use tauri::Manager;
@@ -108,6 +113,7 @@ fn build_raw_invoke_handler(
     tauri::generate_handler![commands::export::upload_export_overlay]
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
@@ -174,7 +180,7 @@ pub fn run() {
         ])
         .events(collect_events![ExportProgress, YoutubeProgress]);
 
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, desktop))]
     {
         let bindings_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
@@ -197,25 +203,42 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
-            if invoke.message.command() == "upload_export_overlay" {
-                raw_handler(invoke)
-            } else {
-                specta_handler(invoke)
-            }
-        });
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_bridge::init());
+    let builder = builder.invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+        if invoke.message.command() == "upload_export_overlay" {
+            raw_handler(invoke)
+        } else {
+            specta_handler(invoke)
+        }
+    });
 
     let result = builder
         .setup(move |app| {
             specta_builder.mount_events(app.handle());
 
-            let fonts_dir = paths::resolve_fonts_dir(app.handle());
             let temp_root = paths::temp_root(app.handle())?;
             paths::cleanup_orphan_temp_dirs(&temp_root);
             let data_dir = paths::app_data_dir(app.handle())?;
 
+            let fonts_dir = paths::resolve_fonts_dir(app.handle());
+
+            #[cfg(not(target_os = "android"))]
             let engine = Arc::new(CliEngine::discover(paths::sidecar_search_dirs(app.handle())));
+
+            #[cfg(target_os = "android")]
+            let (engine, android_bridge_state) = {
+                let bridge = app
+                    .try_state::<Arc<android_bridge::AndroidBridge>>()
+                    .map(|managed| Arc::clone(managed.inner()));
+                let engine = Arc::new(AndroidEngine::discover(
+                    None,
+                    paths::sidecar_search_dirs(app.handle()),
+                ));
+                (engine, bridge)
+            };
+
             let jobs = Arc::new(JobManager::new());
             let media_registry = Arc::new(MediaRegistry::new());
             let media_server = MediaServer::start(
@@ -241,8 +264,21 @@ pub fn run() {
                 temp_root,
                 fonts_dir,
                 data_dir,
+                #[cfg(target_os = "android")]
+                android_bridge: android_bridge_state,
+                #[cfg(target_os = "android")]
+                android_runtime: tokio::sync::OnceCell::new(),
             };
             app.manage(state);
+            #[cfg(target_os = "android")]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        state.ensure_android_runtime().await;
+                    }
+                });
+            }
             spawn_job_event_forwarder(app.handle().clone(), jobs.clone());
             spawn_purge_loop(app.handle().clone(), jobs);
             Ok(())

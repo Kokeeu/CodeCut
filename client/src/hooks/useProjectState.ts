@@ -1146,13 +1146,13 @@ export default function useProjectState() {
     entries: NativeResolveEntry[] | null | undefined,
   ): Promise<Map<string, ResolvedNativeMedia> | null> => {
     if (!backend.project?.checkMissingMedia || !backend.media?.registerNativePaths) return null;
-    const withPath = (entries || []).filter(
-      (entry): entry is NativeResolveEntry & { sourcePath: string } => Boolean(entry.sourcePath)
+    const withSource = (entries || []).filter(
+      (entry): entry is NativeResolveEntry => Boolean(entry.sourcePath || entry.sourceUri)
     );
-    if (withPath.length === 0) return new Map();
+    if (withSource.length === 0) return new Map();
     let missing: MissingMediaEntry[] = [];
     try {
-      missing = await backend.project.checkMissingMedia(withPath.map((entry) => ({
+      missing = await backend.project.checkMissingMedia(withSource.map((entry) => ({
         name: entry.name,
         sourcePath: entry.sourcePath,
         sourceUri: entry.sourceUri,
@@ -1160,23 +1160,33 @@ export default function useProjectState() {
     } catch {
       missing = [];
     }
-    const missingKeys = new Set((missing || []).map((entry) => `${entry.name}\0${entry.sourcePath || ''}`));
-    const available = withPath.filter((entry) => !missingKeys.has(`${entry.name}\0${entry.sourcePath || ''}`));
+    const missingKey = (name: string, sourcePath?: string | null, sourceUri?: string | null) =>
+      `${name}\0${sourcePath || ''}\0${sourceUri || ''}`;
+    const missingKeys = new Set((missing || []).map((entry) => missingKey(entry.name, entry.sourcePath, entry.sourceUri)));
+    const available = withSource.filter((entry) => !missingKeys.has(missingKey(entry.name, entry.sourcePath, entry.sourceUri)));
     if (available.length === 0) return new Map();
+    const isAndroid = backend.capabilities.platform === 'android';
+    const requestPaths = available
+      .map((entry) => (isAndroid && entry.sourceUri ? entry.sourceUri : (entry.sourcePath || entry.sourceUri || '')))
+      .filter(Boolean);
+    if (requestPaths.length === 0) return new Map();
     let metas: MediaFileMeta[] = [];
     try {
-      metas = await backend.media.registerNativePaths(available.map((entry) => entry.sourcePath));
+      metas = await backend.media.registerNativePaths(requestPaths);
     } catch {
       return new Map();
     }
-    const byPath = new Map<string, MediaFileMeta>();
+    const bySource = new Map<string, MediaFileMeta>();
     (metas || []).forEach((metaItem) => {
-      if (metaItem.sourcePath) byPath.set(metaItem.sourcePath, metaItem);
-      if (metaItem.name) byPath.set(`name:${metaItem.name}`, metaItem);
+      if (metaItem.sourceUri) bySource.set(`uri:${metaItem.sourceUri}`, metaItem);
+      if (metaItem.sourcePath) bySource.set(metaItem.sourcePath, metaItem);
+      if (metaItem.name) bySource.set(`name:${metaItem.name}`, metaItem);
     });
     const resolved = new Map<string, ResolvedNativeMedia>();
     for (const entry of available) {
-      const metaItem = byPath.get(entry.sourcePath) || byPath.get(`name:${entry.name}`);
+      const metaItem = (entry.sourceUri ? bySource.get(`uri:${entry.sourceUri}`) : undefined)
+        || (entry.sourcePath ? bySource.get(entry.sourcePath) : undefined)
+        || bySource.get(`name:${entry.name}`);
       if (!metaItem?.url || !metaItem.mediaId) continue;
       let duration = metaItem.duration || entry.duration || 0;
       let thumbnail = metaItem.thumbnail || null;
@@ -1217,6 +1227,7 @@ export default function useProjectState() {
         url: relinked.url,
         mediaId: relinked.mediaId,
         sourcePath: relinked.sourcePath,
+        ...(relinked.sourceUri ? { sourceUri: relinked.sourceUri } : {}),
         duration: nativeProbe?.duration || browserProbe.duration || file.duration || 0,
         thumbnail: browserProbe.thumbnail || file.thumbnail || null,
         waveform: backend.media.extractNativeWaveform ? (waveform || null) : (file.waveform || null),
@@ -1282,7 +1293,7 @@ export default function useProjectState() {
           filmstripBase64: null,
           mediaId: native.mediaId,
           ...(native.sourcePath || entry.sourcePath ? { sourcePath: native.sourcePath || entry.sourcePath } : {}),
-          ...(entry.sourceUri ? { sourceUri: entry.sourceUri } : {}),
+          ...(native.sourceUri || entry.sourceUri ? { sourceUri: native.sourceUri || entry.sourceUri } : {}),
           ...(native.mediaFingerprint || entry.mediaFingerprint
             ? { mediaFingerprint: native.mediaFingerprint || entry.mediaFingerprint }
             : {}),
@@ -1355,7 +1366,7 @@ export default function useProjectState() {
           filmstripBase64: f.filmstripBase64 || null,
           mediaId: native.mediaId,
           ...(native.sourcePath || f.sourcePath ? { sourcePath: native.sourcePath || f.sourcePath } : {}),
-          ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
+          ...(native.sourceUri || f.sourceUri ? { sourceUri: native.sourceUri || f.sourceUri } : {}),
           ...(native.mediaFingerprint || f.mediaFingerprint
             ? { mediaFingerprint: native.mediaFingerprint || f.mediaFingerprint }
             : {}),

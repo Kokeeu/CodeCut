@@ -16,7 +16,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 codecut-core = { path = "../crates/codecut-core" }
-codecut-engine-cli = { path = "../crates/codecut-engine-cli" }
 codecut-media-server = { path = "../crates/codecut-media-server" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
@@ -31,6 +30,12 @@ async-trait = "0.1"
 uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+codecut-engine-cli = { path = "../crates/codecut-engine-cli" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+codecut-engine-android = { path = "../crates/codecut-engine-android" }
 
 [lints]
 workspace = true

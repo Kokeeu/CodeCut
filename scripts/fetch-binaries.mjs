@@ -8,6 +8,7 @@
 // Uso:
 //   node scripts/fetch-binaries.mjs --platform win32-x64
 //   node scripts/fetch-binaries.mjs --platform darwin-arm64 --only yt-dlp,deno
+//   node scripts/fetch-binaries.mjs --platform android-arm64 --only ffmpeg,ffprobe
 //   CODECUT_BINARIES_MANIFEST=/ruta/manifest.json node scripts/fetch-binaries.mjs
 //
 // Formato del manifiesto (scripts/binaries.manifest.json):
@@ -19,6 +20,13 @@
 //       "ffprobe": { "url": "https://.../ffprobe.exe", "sha256": "<64 hex>" },
 //       "yt-dlp":  { "url": "https://.../yt-dlp.exe",  "sha256": "<64 hex>" },
 //       "deno":    { "url": "https://.../deno.exe",    "sha256": "<64 hex>" }
+//     }
+//   },
+//   "android-arm64": {
+//     "targetTriple": "aarch64-linux-android",
+//     "binaries": {
+//       "ffmpeg":  { "url": "https://.../ffmpeg-arm64",  "sha256": "<64 hex>" },
+//       "ffprobe": { "url": "https://.../ffprobe-arm64", "sha256": "<64 hex>" }
 //     }
 //   }
 // }
@@ -40,6 +48,7 @@ const KNOWN_PLATFORMS = [
   'darwin-arm64',
   'linux-x64',
   'linux-arm64',
+  'android-arm64',
 ];
 
 function hostPlatform() {
@@ -87,7 +96,17 @@ function assertSha256(value, label) {
   }
 }
 
+function outputDirFor(platformKey) {
+  if (platformKey === 'android-arm64') {
+    return path.join(outputDir, 'android', 'arm64-v8a');
+  }
+  return outputDir;
+}
+
 function sidecarFileName(name, targetTriple, platformKey) {
+  if (platformKey === 'android-arm64') {
+    return `lib${name}.so`;
+  }
   const extension = platformKey.startsWith('win32') ? '.exe' : '';
   return `${name}-${targetTriple}${extension}`;
 }
@@ -119,7 +138,8 @@ async function main() {
   }
   assertSafeName(entry.targetTriple, `${platform}/targetTriple`);
   const names = only || Object.keys(entry.binaries);
-  await mkdir(outputDir, { recursive: true });
+  const platformOutputDir = outputDirFor(platform);
+  await mkdir(platformOutputDir, { recursive: true });
 
   for (const name of names) {
     assertSafeName(name, `${platform}/binaries`);
@@ -137,15 +157,15 @@ async function main() {
     }
     const fileName = sidecarFileName(name, entry.targetTriple, platform);
     assertSafeName(fileName, `${platform}/${name}`);
-    const targetPath = path.join(outputDir, fileName);
-    if (!path.resolve(targetPath).startsWith(path.resolve(outputDir) + path.sep)) {
+    const targetPath = path.join(platformOutputDir, fileName);
+    if (!path.resolve(targetPath).startsWith(path.resolve(platformOutputDir) + path.sep)) {
       throw new Error(`${platform}/${name}: la ruta de salida sale de src-tauri/binaries/.`);
     }
     const tempPath = `${targetPath}.tmp`;
     await writeFile(tempPath, bytes);
     if (!platform.startsWith('win32')) await chmod(tempPath, 0o755);
     await rename(tempPath, targetPath);
-    console.log(`ok ${fileName} (${bytes.length} bytes, sha256 verificado)`);
+    console.log(`ok ${path.relative(outputDir, targetPath)} (${bytes.length} bytes, sha256 verificado)`);
   }
 }
 

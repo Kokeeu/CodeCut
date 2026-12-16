@@ -25,6 +25,7 @@ interface RulerPlayheadProps {
 interface PendingMove {
   clientX: number;
   buttons: number;
+  pointerType: string;
 }
 
 interface HoverInfo {
@@ -128,26 +129,27 @@ export default function TimelineRuler({
   }, [totalDuration, trackWidth, scrollLeft, snapPoints]);
 
   const handlePointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     setDragging(true);
+    setHoverInfo(null);
     rulerRef.current?.setPointerCapture(e.pointerId);
     onSeek(getTimeFromX(e.clientX));
   }, [getTimeFromX, onSeek]);
 
   const handlePointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
-    pendingMoveRef.current = { clientX: e.clientX, buttons: e.buttons };
+    pendingMoveRef.current = { clientX: e.clientX, buttons: e.buttons, pointerType: e.pointerType };
     if (moveRafRef.current) return;
     moveRafRef.current = requestAnimationFrame(() => {
       moveRafRef.current = null;
       const pending = pendingMoveRef.current;
       if (!pending) return;
       const el = rulerRef.current;
-      if (el && totalDuration > 0) {
+      if (pending.pointerType === 'mouse' && el && totalDuration > 0) {
         const rect = el.getBoundingClientRect();
         const localX = Math.max(0, Math.min(rect.width, pending.clientX - rect.left));
         setHoverInfo({ x: localX, time: getTimeFromX(pending.clientX) });
       }
-      if (!dragging || pending.buttons === 0) return;
+      if (!dragging || (pending.pointerType === 'mouse' && pending.buttons === 0)) return;
       onSeek(getTimeFromX(pending.clientX));
     });
   }, [dragging, getTimeFromX, onSeek, totalDuration]);
@@ -182,7 +184,7 @@ export default function TimelineRuler({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerLeave}
-      className="relative h-7 bg-glass-panel border-b border-glass-border select-none backdrop-blur-sm overflow-x-hidden cursor-pointer touch-none"
+      className="relative h-7 max-md:h-9 bg-glass-panel border-b border-glass-border select-none backdrop-blur-sm overflow-x-hidden cursor-pointer touch-none"
     >
       <div
         className="absolute top-0 bottom-0 left-0 pointer-events-none"

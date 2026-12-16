@@ -3,7 +3,7 @@
 Editor vertical 9:16 (TikTok, Reels, Shorts) de escritorio sobre Tauri v2, Rust y React + TypeScript estricto:
 
 - `client/` — React 18 + Vite + Tailwind + TypeScript estricto (`allowJs: false`). Agente: `client/AGENTS.md`.
-- `crates/` — workspace Rust (`codecut-core`, `codecut-engine-cli`, `codecut-media-server`). Agente: `crates/AGENTS.md`.
+- `crates/` — workspace Rust (`codecut-core`, `codecut-engine-cli`, `codecut-engine-android`, `codecut-media-server`). Agente: `crates/AGENTS.md`.
 - `src-tauri/` — shell Tauri v2 (comandos IPC finos, eventos `tauri-specta`, diálogos nativos, empaquetado de sidecars y fuentes TTF). Agente: `src-tauri/AGENTS.md`.
 
 El producto visible está en español. Las claves de medios, proyecto, IPC y FFmpeg permanecen en inglés.
@@ -89,14 +89,22 @@ client/src/
 crates/
   codecut-core/               núcleo puro: modelos serde/specta, validación, grafo FFmpeg, jobs, cola, servicio
   codecut-engine-cli/         motor desktop: spawn sin shell de ffmpeg/ffprobe/yt-dlp, GPU, probe, waveform, YouTube
+  codecut-engine-android/     motor Android FOSS: libffmpeg.so/libffprobe.so en nativeLibraryDir, h264_mediacodec, perfil móvil y SAF/MediaStore (`content_uri.rs`)
   codecut-media-server/       micro-servidor 127.0.0.1:0 con token 256 bits, mediaId opaco, Range 206/416 y CORS WebView
 src-tauri/
   src/commands/               comandos IPC finos (media, export, youtube, project)
+  src/android_bridge.rs       puente móvil Tauri hacia `CodecutAndroidPlugin.kt` (solo `target_os = "android"`)
   src/events.rs               eventos tipados export-progress y youtube-progress
   src/state.rs                ensamblaje de AppState, colas, staging binario y MediaServer
   src/paths.rs                fuentes TTF empaquetadas, sidecars y temp_root
+  android/                    plantillas nativas Android (CodecutAndroidPlugin.kt, network_security_config.xml, proguard-rules.pro)
+  tauri.android.conf.json     override Android (`minSdkVersion: 29`, `externalBin: []`)
 scripts/
-  fetch-binaries.mjs          descarga sidecars a src-tauri/binaries/ con SHA-256 fijado en binaries.manifest.json
+  fetch-binaries.mjs          descarga sidecars desktop y binarios `android-arm64` a src-tauri/binaries/ con SHA-256 fijado
+  build-ffmpeg-android.sh     compilación cruzada ARM64 (API 29) de x264, FreeType, HarfBuzz y FFmpeg 7.1.1 hacia `libffmpeg.so`/`libffprobe.so`
+  setup-android.mjs           sincroniza plugin Kotlin, red loopback, ProGuard, Gradle/Manifest, fuentes TTF y jniLibs en `src-tauri/gen/android/`
+.github/workflows/
+  android-apk.yml             workflow manual (`workflow_dispatch`) que compila y publica el APK ARM64 como Artifact
 ```
 
 La especificación visual está en `DESIGN.md`. El shell separa regiones (`EditorShell`, `ToolRail`, `CanvasWorkspace`, `TimelineDock`, `PropertiesPanel`, `ResizeHandle`) de la edición. El inspector muestra texto si hay un texto seleccionado y clip en caso contrario.

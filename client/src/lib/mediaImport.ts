@@ -44,6 +44,8 @@ export function probeMediaUrl(url: string | null | undefined): Promise<MediaUrlP
     video.preload = 'metadata';
     video.muted = true;
     video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
     if (!url.startsWith('blob:')) video.crossOrigin = 'anonymous';
     video.src = url;
 

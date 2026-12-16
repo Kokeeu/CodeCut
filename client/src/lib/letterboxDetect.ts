@@ -189,6 +189,8 @@ export async function detectClipBlackBars(
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
   video.preload = 'auto';
   if (!String(videoUrl).startsWith('blob:')) {
     video.crossOrigin = 'anonymous';
