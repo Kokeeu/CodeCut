@@ -4,7 +4,9 @@ use codecut_core::error::CoreError;
 use codecut_core::jobs::{JobId, JobKind, JobRecord, JobStatus, PublicJobRecord};
 use codecut_core::model::youtube::{normalize_max_height, validate_youtube_urls};
 use codecut_core::temp::{ManagedTempDir, UserMediaPath};
-use codecut_core::traits::{CancellationFlag, DownloaderEngine, ProgressCallback, YoutubeHealthInfo};
+use codecut_core::traits::{
+    CancellationFlag, DownloaderEngine, ProgressCallback, YoutubeHealthInfo,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -35,9 +37,7 @@ pub struct YoutubeOutputDto {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn youtube_health(
-    state: State<'_, AppState>,
-) -> Result<YoutubeHealthInfo, String> {
+pub async fn youtube_health(state: State<'_, AppState>) -> Result<YoutubeHealthInfo, String> {
     state
         .engine
         .health()
@@ -90,19 +90,17 @@ pub async fn start_youtube_import(
                     jobs_inner.update_job_progress(&id_inner, progress).await;
                 });
             });
-            let managed = match ManagedTempDir::create(
-                &temp_root,
-                &format!("yt-{}", uuid::Uuid::new_v4()),
-            ) {
-                Ok(dir) => Arc::new(dir),
-                Err(error) => {
-                    jobs_ref
-                        .set_error(&id_for_task, crate::errors::core_error(error))
-                        .await;
-                    jobs_ref.remove_canceler(&id_for_task).await;
-                    return;
-                }
-            };
+            let managed =
+                match ManagedTempDir::create(&temp_root, &format!("yt-{}", uuid::Uuid::new_v4())) {
+                    Ok(dir) => Arc::new(dir),
+                    Err(error) => {
+                        jobs_ref
+                            .set_error(&id_for_task, crate::errors::core_error(error))
+                            .await;
+                        jobs_ref.remove_canceler(&id_for_task).await;
+                        return;
+                    }
+                };
             let work_dir = managed.path().to_path_buf();
             let jobs_for_queue = jobs_ref.clone();
             let id_for_queue = id_for_task.clone();
@@ -135,14 +133,9 @@ pub async fn start_youtube_import(
                     }
                     let dest_dir = youtube_dir.clone();
                     let source = download.output_path.clone();
-                    let file_name = format!(
-                        "{}-{}",
-                        uuid::Uuid::new_v4(),
-                        download.output_name
-                    );
+                    let file_name = format!("{}-{}", uuid::Uuid::new_v4(), download.output_name);
                     let moved = tauri::async_runtime::spawn_blocking(move || {
-                        std::fs::create_dir_all(&dest_dir)
-                            .map_err(crate::errors::public_error)?;
+                        std::fs::create_dir_all(&dest_dir).map_err(crate::errors::public_error)?;
                         let destination = dest_dir.join(&file_name);
                         match std::fs::rename(&source, &destination) {
                             Ok(()) => Ok(destination),
@@ -299,9 +292,7 @@ pub async fn get_youtube_output(
         name: record
             .output_name
             .unwrap_or_else(|| "youtube-video.mp4".to_string()),
-        mime_type: record
-            .mime_type
-            .unwrap_or_else(|| "video/mp4".to_string()),
+        mime_type: record.mime_type.unwrap_or_else(|| "video/mp4".to_string()),
         size: record.size.unwrap_or(0),
         media_id: record.media_id.clone(),
         url,

@@ -93,43 +93,43 @@ impl AppState {
                     let fallback_fonts_dir = self.fonts_dir.clone();
                     let runtime_fonts_dir = runtime.fonts_dir.clone();
                     let saf_root = runtime.saf_cache_dir.clone();
-                    let (fonts_dir, saf_cache) = match tauri::async_runtime::spawn_blocking(
-                        move || {
+                    let (fonts_dir, saf_cache) =
+                        match tauri::async_runtime::spawn_blocking(move || {
                             let resolved_fonts =
                                 if runtime_fonts_dir.join("Inter-Bold.ttf").is_file() {
                                     runtime_fonts_dir
                                 } else {
                                     fallback_fonts_dir
                                 };
-                            let saf_cache = match codecut_engine_android::content_uri::ContentUriCache::new(
-                                saf_root,
-                            ) {
-                                Ok(cache) => {
-                                    cache.cleanup_stale_temps();
-                                    Some(Arc::new(cache))
-                                }
-                                Err(error) => {
-                                    tracing::warn!(
-                                        error = %error,
-                                        "No se pudo inicializar la caché SAF de Android"
-                                    );
-                                    None
-                                }
-                            };
+                            let saf_cache =
+                                match codecut_engine_android::content_uri::ContentUriCache::new(
+                                    saf_root,
+                                ) {
+                                    Ok(cache) => {
+                                        cache.cleanup_stale_temps();
+                                        Some(Arc::new(cache))
+                                    }
+                                    Err(error) => {
+                                        tracing::warn!(
+                                            error = %error,
+                                            "No se pudo inicializar la caché SAF de Android"
+                                        );
+                                        None
+                                    }
+                                };
                             (resolved_fonts, saf_cache)
-                        },
-                    )
-                    .await
-                    {
-                        Ok(result) => result,
-                        Err(error) => {
-                            tracing::warn!(
-                                error = %error,
-                                "No se pudo finalizar la inicialización del runtime de Android"
-                            );
-                            return Err(());
-                        }
-                    };
+                        })
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(error) => {
+                                tracing::warn!(
+                                    error = %error,
+                                    "No se pudo finalizar la inicialización del runtime de Android"
+                                );
+                                return Err(());
+                            }
+                        };
                     Ok::<AndroidRuntimeResolved, ()>(AndroidRuntimeResolved {
                         fonts_dir,
                         saf_cache,
@@ -148,9 +148,7 @@ impl AppState {
     }
 
     #[cfg(target_os = "android")]
-    pub fn saf_cache(
-        &self,
-    ) -> Option<Arc<codecut_engine_android::content_uri::ContentUriCache>> {
+    pub fn saf_cache(&self) -> Option<Arc<codecut_engine_android::content_uri::ContentUriCache>> {
         self.android_runtime
             .get()
             .and_then(|resolved| resolved.saf_cache.clone())
@@ -212,13 +210,19 @@ impl AppState {
         let Some(entry) = guard.get(staging_id) else {
             return Err("La sesión temporal de exportación ya no está disponible.".to_string());
         };
-        let previous = entry.overlay_sizes.get(&(kind, index)).copied().unwrap_or(0);
+        let previous = entry
+            .overlay_sizes
+            .get(&(kind, index))
+            .copied()
+            .unwrap_or(0);
         let projected = entry
             .total_bytes
             .saturating_sub(previous)
             .saturating_add(incoming_bytes);
         if projected > MAX_PENDING_STAGING_TOTAL_BYTES {
-            return Err("Los overlays de exportación superan el límite total permitido.".to_string());
+            return Err(
+                "Los overlays de exportación superan el límite total permitido.".to_string(),
+            );
         }
         Ok(Arc::clone(&entry.temp_dir))
     }
@@ -238,13 +242,19 @@ impl AppState {
         let Some(entry) = guard.get_mut(staging_id) else {
             return Err("La sesión temporal de exportación ya no está disponible.".to_string());
         };
-        let previous = entry.overlay_sizes.get(&(kind, index)).copied().unwrap_or(0);
+        let previous = entry
+            .overlay_sizes
+            .get(&(kind, index))
+            .copied()
+            .unwrap_or(0);
         let projected = entry
             .total_bytes
             .saturating_sub(previous)
             .saturating_add(written_bytes);
         if projected > MAX_PENDING_STAGING_TOTAL_BYTES {
-            return Err("Los overlays de exportación superan el límite total permitido.".to_string());
+            return Err(
+                "Los overlays de exportación superan el límite total permitido.".to_string(),
+            );
         }
         entry.total_bytes = projected;
         entry.overlay_sizes.insert((kind, index), written_bytes);
@@ -281,9 +291,7 @@ impl AppState {
                 guard.insert(job_id.to_string(), temp_dir);
             }
             Err(poisoned) => {
-                poisoned
-                    .into_inner()
-                    .insert(job_id.to_string(), temp_dir);
+                poisoned.into_inner().insert(job_id.to_string(), temp_dir);
             }
         }
     }
@@ -302,7 +310,12 @@ impl AppState {
                 dirs.extend(guard.drain().map(|(_, entry)| entry.temp_dir));
             }
             Err(poisoned) => {
-                dirs.extend(poisoned.into_inner().drain().map(|(_, entry)| entry.temp_dir));
+                dirs.extend(
+                    poisoned
+                        .into_inner()
+                        .drain()
+                        .map(|(_, entry)| entry.temp_dir),
+                );
             }
         }
         match self.export_staging.lock() {

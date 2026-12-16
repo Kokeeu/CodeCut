@@ -126,9 +126,7 @@ pub async fn pick_native_media(
         };
         let mut paths = Vec::with_capacity(files.len());
         for file_path in files {
-            let path = file_path
-                .into_path()
-                .map_err(crate::errors::public_error)?;
+            let path = file_path.into_path().map_err(crate::errors::public_error)?;
             paths.push(path.to_string_lossy().into_owned());
         }
         Ok(paths)
@@ -155,14 +153,15 @@ pub async fn register_media_paths(
                     .map(|cache| cache.root().to_path_buf())
                     .unwrap_or_else(|| state.temp_root.join("saf-cache"));
                 let max_bytes = codecut_core::constants::MAX_UPLOAD_FILE_MB * 1024 * 1024;
-                let resolved = codecut_engine_android::content_uri::AndroidSafBridge::resolve_content_uri(
-                    bridge.as_ref(),
-                    &uri,
-                    &cache_dir,
-                    max_bytes,
-                )
-                .await
-                .map_err(crate::errors::core_error)?;
+                let resolved =
+                    codecut_engine_android::content_uri::AndroidSafBridge::resolve_content_uri(
+                        bridge.as_ref(),
+                        &uri,
+                        &cache_dir,
+                        max_bytes,
+                    )
+                    .await
+                    .map_err(crate::errors::core_error)?;
                 register_one(
                     &state,
                     &resolved.local_path,
@@ -285,8 +284,7 @@ pub async fn extract_waveform(
     state.ensure_android_runtime().await;
     let path = resolve_media_path(&state, &media_id)?;
     let cancel = CancellationFlag::new();
-    let on_progress: codecut_core::traits::ProgressCallback =
-        std::sync::Arc::new(|_| {});
+    let on_progress: codecut_core::traits::ProgressCallback = std::sync::Arc::new(|_| {});
     let peaks = num_peaks.unwrap_or(200).max(1) as usize;
     state
         .engine
@@ -295,12 +293,63 @@ pub async fn extract_waveform(
         .map_err(crate::errors::core_error)
 }
 
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn release_media(
+pub async fn extract_thumbnail(
     state: State<'_, AppState>,
     media_id: String,
-) -> Result<bool, String> {
+    time_sec: f64,
+    width: Option<u32>,
+) -> Result<Option<String>, String> {
+    state.ensure_android_runtime().await;
+    let path = resolve_media_path(&state, &media_id)?;
+    let cancel = CancellationFlag::new();
+    let target_width = width.unwrap_or(224).clamp(64, 640);
+    let safe_time = if time_sec.is_finite() {
+        time_sec.max(0.0)
+    } else {
+        0.0
+    };
+    let Some(jpeg_bytes) = state
+        .engine
+        .extract_thumbnail(&path, safe_time, target_width, &cancel)
+        .await
+        .map_err(crate::errors::core_error)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(format!(
+        "data:image/jpeg;base64,{}",
+        encode_base64(&jpeg_bytes)
+    )))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn release_media(state: State<'_, AppState>, media_id: String) -> Result<bool, String> {
     state
         .media_registry
         .release(&MediaId(media_id))

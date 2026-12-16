@@ -1,6 +1,6 @@
 # Arquitectura — Codecut 9:16
 
-> Estado: Fases 0–4 completadas; Fase 5 (Target Android offline) implementada (pendiente de revisión y validación en dispositivo). El cliente es 100 % TypeScript estricto (`allowJs: false`) y el backend está consolidado en el workspace Rust + Tauri v2 (`codecut-engine-cli` en escritorio y `codecut-engine-android` en Android).
+> Estado: Fases 0–6 completadas (migración Rust + Tauri v2 + TypeScript estricto + Android offline + CI/CD + optimizaciones de pipeline cerradas; `codecut-server` LAN opcional según ADR-005). El cliente es 100 % TypeScript estricto (`allowJs: false`) y el backend está consolidado en el workspace Rust + Tauri v2 (`codecut-engine-cli` en escritorio y `codecut-engine-android` en Android).
 
 ## Capas objetivo
 

@@ -129,12 +129,11 @@ impl<R: Runtime> AndroidBridge<R> {
 
     pub async fn prepare_runtime(&self) -> Result<AndroidRuntimeInfo, String> {
         self.handle
-            .run_mobile_plugin_async::<AndroidRuntimeInfo>(
-                "prepareRuntime",
-                serde_json::json!({}),
-            )
+            .run_mobile_plugin_async::<AndroidRuntimeInfo>("prepareRuntime", serde_json::json!({}))
             .await
-            .map_err(|error| format!("No se pudo inicializar el entorno nativo de Android: {error}"))
+            .map_err(|error| {
+                format!("No se pudo inicializar el entorno nativo de Android: {error}")
+            })
     }
 
     pub async fn save_text_document(
@@ -261,10 +260,7 @@ impl<R: Runtime + 'static> AndroidSafBridge for AndroidBridge<R> {
     async fn can_read_content_uri(&self, uri: &ContentUri) -> Result<bool, CoreError> {
         let response: CanReadUriResponse = self
             .handle
-            .run_mobile_plugin_async(
-                "canReadContentUri",
-                CanReadUriArgs { uri: uri.as_str() },
-            )
+            .run_mobile_plugin_async("canReadContentUri", CanReadUriArgs { uri: uri.as_str() })
             .await
             .map_err(|error| CoreError::internal(format!("SAF check failed: {error}")))?;
         Ok(response.readable)

@@ -254,10 +254,7 @@ impl JobManager {
 
     fn emit(&self, id: JobId, record: Option<JobRecord>) {
         let public = record.as_ref().map(JobRecord::to_public);
-        let _ = self.events.send(JobEvent {
-            id,
-            record: public,
-        });
+        let _ = self.events.send(JobEvent { id, record: public });
     }
 
     pub async fn set_job(&self, record: JobRecord) {

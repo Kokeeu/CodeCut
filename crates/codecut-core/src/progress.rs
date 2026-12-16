@@ -28,9 +28,7 @@ fn parse_time_token(line: &str) -> Option<f64> {
                 && !frac_part.is_empty()
                 && frac_part.chars().all(|c| c.is_ascii_digit())
         }
-        None => {
-            !parts[2].is_empty() && parts[2].chars().all(|c| c.is_ascii_digit())
-        }
+        None => !parts[2].is_empty() && parts[2].chars().all(|c| c.is_ascii_digit()),
     };
     let head_ok = parts[..2]
         .iter()
@@ -53,11 +51,7 @@ fn parse_frame_token(line: &str) -> Option<f64> {
     rest[..token_end].parse::<f64>().ok()
 }
 
-pub fn parse_ffmpeg_progress(
-    line: &str,
-    total_duration: f64,
-    total_frames: i64,
-) -> Option<f64> {
+pub fn parse_ffmpeg_progress(line: &str, total_duration: f64, total_frames: i64) -> Option<f64> {
     let time_match = parse_time_token(line);
     let frame_match = parse_frame_token(line);
     if time_match.is_none() && frame_match.is_none() {
@@ -99,12 +93,7 @@ impl ProgressTracker {
         self.last
     }
 
-    pub fn feed_line(
-        &mut self,
-        line: &str,
-        total_duration: f64,
-        total_frames: i64,
-    ) -> Option<f64> {
+    pub fn feed_line(&mut self, line: &str, total_duration: f64, total_frames: i64) -> Option<f64> {
         let progress = parse_ffmpeg_progress(line, total_duration, total_frames)?;
         Some(self.observe(progress))
     }

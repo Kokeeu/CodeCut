@@ -33,7 +33,8 @@ pub fn public_error(error: impl Display) -> String {
     if lowered.contains("cancelled") || lowered.contains("cancelada") {
         return "La operación se canceló.".to_string();
     }
-    if (lowered.contains("queue") && lowered.contains("full")) || detail.contains("cola está llena") {
+    if (lowered.contains("queue") && lowered.contains("full")) || detail.contains("cola está llena")
+    {
         return "La cola está llena. Espera a que termine algún trabajo e inténtalo de nuevo."
             .to_string();
     }

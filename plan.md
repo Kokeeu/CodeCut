@@ -1,6 +1,6 @@
 # Plan Maestro de Migración: Codecut 9:16 → Rust + Tauri v2 + TypeScript
 
-> **Estado general:** `Fases 0–4 completadas; Fase 5 (Target Android offline) implementada — pendiente de revisión y validación en dispositivo`  
+> **Estado general:** `Fases 0–6 completadas (migración Rust + Tauri v2 + TypeScript estricto + Android offline + CI/CD + optimizaciones de pipeline cerradas; codecut-server LAN opcional post-Fase 5 según ADR-005)`  
 > **Versión base del documento actual:** `PROJECT_VERSION 0.18` (Tauri v2 + Rust Workspace + React 18 / TypeScript estricto; `server/` Node.js retirado)  
 > **Destino arquitectónico:** Cargo Workspace en Rust + Tauri v2 + React 18 / TypeScript estricto (`tauri-specta`)  
 > **Plataformas objetivo:** Windows, macOS, Linux y Android (uso personal / código libre FOSS)  
@@ -440,43 +440,43 @@ Cada fase deja el proyecto compilando, limpio y utilizable, sin ramas eternas ni
 ### Fase 5 — Target Android (Uso personal / Código libre)
 *App Android offline con render nativo ARM64 y offload LAN opcional.*
 
-- [~] Inicializar target Android en Tauri v2 (`tauri.android.conf.json`, `#[cfg_attr(mobile, tauri::mobile_entry_point)]`, `scripts/setup-android.mjs` para `tauri android init`) y documentar requisitos SDK/NDK en `docs/BUILD_MULTIPLATFORM.md`.
-- [~] Implementar `crates/codecut-engine-android`:
-  - [~] Empaquetar `ffmpeg` y `ffprobe` ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` (`AndroidBinaryResolver` en `nativeLibraryDir`, `fetch-binaries.mjs --platform android-arm64` y `setup-android.mjs` con `extractNativeLibs="true"` y `useLegacyPackaging = true`).
-  - [~] Priorizar `h264_mediacodec` (`mediacodec.rs` + `hardwareAcceleration` activo por defecto en Android) con fallback a `libx264` con preset móvil (`veryfast`/`faster`, máximo 4 hilos) para cuidar temperatura/batería.
-  - [~] Puente Kotlin/SAF (`content_uri.rs` + `android_bridge.rs` + `CodecutAndroidPlugin.kt`) para resolver `content://` de la galería y guardar el MP4 final en `Movies/Codecut/` vía `MediaStore`.
-- [~] Ajustes móviles en `client/`:
-  - [~] Límites de caché LRU en `textBadgeOverlay.ts` (y `timelineThumbnails.ts`) adecuados a RAM móvil.
-  - [~] Verificación de `<video playsInline>` y gestos táctiles del timeline (`MouseSensor` + `TouchSensor`, pinch-to-zoom, asas táctiles y pinch-to-scale en preview).
-  - [~] Ocultar controles exclusivos de escritorio según `capabilities`.
-- [~] Compilación cruzada reproducible ARM64 (`scripts/build-ffmpeg-android.sh` con SHA-256 + commit `x264` fijado y `.github/workflows/android-apk.yml`).
+- [x] Inicializar target Android en Tauri v2 (`tauri.android.conf.json`, `#[cfg_attr(mobile, tauri::mobile_entry_point)]`, `scripts/setup-android.mjs` para `tauri android init`) y documentar requisitos SDK/NDK en `docs/BUILD_MULTIPLATFORM.md`.
+- [x] Implementar `crates/codecut-engine-android`:
+  - [x] Empaquetar `ffmpeg` y `ffprobe` ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` (`AndroidBinaryResolver` en `nativeLibraryDir`, `fetch-binaries.mjs --platform android-arm64` y `setup-android.mjs` con `extractNativeLibs="true"` y `useLegacyPackaging = true`).
+  - [x] Priorizar `h264_mediacodec` (`mediacodec.rs` + `hardwareAcceleration` activo por defecto en Android) con fallback a `libx264` con preset móvil (`veryfast`/`faster`, máximo 4 hilos) para cuidar temperatura/batería.
+  - [x] Puente Kotlin/SAF (`content_uri.rs` + `android_bridge.rs` + `CodecutAndroidPlugin.kt`) para resolver `content://` de la galería y guardar el MP4 final en `Movies/Codecut/` vía `MediaStore`.
+- [x] Ajustes móviles en `client/`:
+  - [x] Límites de caché LRU en `textBadgeOverlay.ts` (y `timelineThumbnails.ts`) adecuados a RAM móvil.
+  - [x] Verificación de `<video playsInline>` y gestos táctiles del timeline (`MouseSensor` + `TouchSensor`, pinch-to-zoom, asas táctiles y pinch-to-scale en preview).
+  - [x] Ocultar controles exclusivos de escritorio según `capabilities`.
+- [x] Compilación cruzada reproducible ARM64 (`scripts/build-ffmpeg-android.sh` con SHA-256 + commit `x264` fijado y `.github/workflows/android-apk.yml`).
 - [ ] *(Opcional, post-Fase 5 según ADR-005)* Implementar `crates/codecut-server` (Axum ligero sobre `codecut-core`) para offload de renders 4K desde Android hacia un PC en la misma red Wi-Fi.
 
-**Correcciones de revisión (Fase 5 — implementadas, pendientes de verificación del desarrollador):**
-- [~] **[Bloqueante] Pinch-to-scale del preview y conflicto con `startVideoDrag` ([`VideoPreview.tsx`](client/src/components/VideoPreview.tsx)):** estado de pinch y referencia `clip` movidos a `useRef` (dependencia `[onTransformChange]`), ignorando punteros secundarios (`!e.isPrimary`) y bloqueando arrastre durante pinch activo.
-- [~] **[Crítico] Caché FFmpeg en CI y seguridad del keystore ([`android-apk.yml`](.github/workflows/android-apk.yml), [`build-ffmpeg-android.sh`](scripts/build-ffmpeg-android.sh)):** sustituido `save-always: true` por `actions/cache/restore@v4` + verificación de ejecutables + `actions/cache/save@v4` solo tras compilar con éxito; publicación atómica en `$OUT_DIR` al final, verificación SHA-256 de FreeType/HarfBuzz/FFmpeg, commit fijado de `x264` y limpieza/validación de keystore con `trap` y `chmod 600`.
-- [~] **[Crítico] `OnceCell` en `ensure_android_runtime` ([`state.rs`](src-tauri/src/state.rs)):** cambiado `get_or_init` por `get_or_try_init` para permitir reintento ante fallos transitorios y movida la I/O síncrona de fuentes/SAF a `spawn_blocking`.
-- [~] **[Crítico] Confinamiento defensivo, atomicidad, OOM y errores en puente Android ([`CodecutAndroidPlugin.kt`](src-tauri/android/src/main/java/com/codecut/editor/CodecutAndroidPlugin.kt), [`android_bridge.rs`](src-tauri/src/android_bridge.rs), [`proguard-rules.pro`](src-tauri/android/proguard-rules.pro)):** validación de `cacheDir` y `sourcePath` dentro de `activity.cacheDir.canonicalFile`, eliminación de `targetFile.delete()` previo a `renameTo`, toque LRU en `uriDir`, tope de 25 MB en `openTextDocumentResult` con fallback `"proyecto.json"`, truncado por bytes UTF-8 preservando extensión, extracción atómica de fuentes, pool acotado (`newFixedThreadPool(4)`) y preservación de errores de validación de usuario en `android_bridge.rs`.
-- [~] **[Crítico] Evicción concurrente SAF y timeout de stall en motor Android ([`content_uri.rs`](crates/codecut-engine-android/src/content_uri.rs), [`waveform.rs`](crates/codecut-engine-android/src/waveform.rs), [`runner.rs`](crates/codecut-engine-android/src/runner.rs), [`process.rs`](crates/codecut-engine-android/src/process.rs), [`mediacodec.rs`](crates/codecut-engine-android/src/mediacodec.rs), [`lib.rs`](crates/codecut-engine-android/src/lib.rs)):** protección de `.tmp` activos y mtime de directorio en `evict_if_over_budget`, hash SHA-256 alineado con Kotlin y truncado UTF-8 por bytes; stall timeout de 120 s y `wait_child_with_cancel`; `kill_child_tree` con gracia `SIGTERM` real + `run_capture` determinístico + `LD_LIBRARY_PATH` sin componente vacío; invalidación de `mediacodec_cache`/`probe_cache` en `configure_native_lib_dir` y smoke-test alineado con `args.rs` sin cachear fallos transitorios.
-- [~] **[Crítico] Selección SAF persistible y restauración de proyectos en Android ([`media.rs`](src-tauri/src/commands/media.rs), [`lib.rs`](src-tauri/src/lib.rs), [`bindings.ts`](client/src/lib/backend/bindings.ts), [`tauriAdapter.ts`](client/src/lib/backend/tauriAdapter.ts), [`useProjectState.ts`](client/src/hooks/useProjectState.ts)):** comando `pick_native_media` (`ACTION_OPEN_DOCUMENT` en Android), restauración por archivo priorizando `sourcePath` con fallback a `sourceUri`, y `bindings.ts` regenerado con `RegisteredMedia.sourceUri` y `pickNativeMedia`.
-- [~] **[Crítico/Importante] Doble deck A/B y móvil en cliente ([`VideoPreview.tsx`](client/src/components/VideoPreview.tsx), [`LeftSidebar.tsx`](client/src/components/LeftSidebar.tsx), [`exportRequest.ts`](client/src/lib/exportRequest.ts)):** `AudioContext.resume()` al pulsar Play y desconexión de nodos boost al desmontar standby; separación del cueing de `incoming` respecto al frame update de audio/scrubbing; drag-and-drop en `LeftSidebar` condicionado a `dragDropEnabled`.
-- [~] **[Importante] Staging JSON base64 de overlays ([`export.rs`](src-tauri/src/commands/export.rs), [`state.rs`](src-tauri/src/state.rs)):** validación de sesión, prefijo PNG base64 (`iVBORw0KGg`) y cuota acumulada de 256 MB antes de asignar memoria o decodificar, sin clonar `dataBase64`.
-- [~] **[Importante] Alineación de documentación:** actualizados [`AGENTS.md`](AGENTS.md), [`crates/AGENTS.md`](crates/AGENTS.md), [`src-tauri/AGENTS.md`](src-tauri/AGENTS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/BUILD_MULTIPLATFORM.md`](docs/BUILD_MULTIPLATFORM.md) y `plan.md`.
+**Correcciones de revisión (Fase 5 — resueltas y validadas):**
+- [x] **[Bloqueante] Pinch-to-scale del preview y conflicto con `startVideoDrag` ([`VideoPreview.tsx`](client/src/components/VideoPreview.tsx)):** estado de pinch y referencia `clip` movidos a `useRef` (dependencia `[onTransformChange]`), ignorando punteros secundarios (`!e.isPrimary`) y bloqueando arrastre durante pinch activo.
+- [x] **[Crítico] Caché FFmpeg en CI y seguridad del keystore ([`android-apk.yml`](.github/workflows/android-apk.yml), [`build-ffmpeg-android.sh`](scripts/build-ffmpeg-android.sh)):** sustituido `save-always: true` por `actions/cache/restore@v4` + verificación de ejecutables + `actions/cache/save@v4` solo tras compilar con éxito; publicación atómica en `$OUT_DIR` al final, verificación SHA-256 de FreeType/HarfBuzz/FFmpeg, commit fijado de `x264` y limpieza/validación de keystore con `trap` y `chmod 600`.
+- [x] **[Crítico] `OnceCell` en `ensure_android_runtime` ([`state.rs`](src-tauri/src/state.rs)):** cambiado `get_or_init` por `get_or_try_init` para permitir reintento ante fallos transitorios y movida la I/O síncrona de fuentes/SAF a `spawn_blocking`.
+- [x] **[Crítico] Confinamiento defensivo, atomicidad, OOM y errores en puente Android ([`CodecutAndroidPlugin.kt`](src-tauri/android/src/main/java/com/codecut/editor/CodecutAndroidPlugin.kt), [`android_bridge.rs`](src-tauri/src/android_bridge.rs), [`proguard-rules.pro`](src-tauri/android/proguard-rules.pro)):** validación de `cacheDir` y `sourcePath` dentro de `activity.cacheDir.canonicalFile`, eliminación de `targetFile.delete()` previo a `renameTo`, toque LRU en `uriDir`, tope de 25 MB en `openTextDocumentResult` con fallback `"proyecto.json"`, truncado por bytes UTF-8 preservando extensión, extracción atómica de fuentes, pool acotado (`newFixedThreadPool(4)`) y preservación de errores de validación de usuario en `android_bridge.rs`.
+- [x] **[Crítico] Evicción concurrente SAF y timeout de stall en motor Android ([`content_uri.rs`](crates/codecut-engine-android/src/content_uri.rs), [`waveform.rs`](crates/codecut-engine-android/src/waveform.rs), [`runner.rs`](crates/codecut-engine-android/src/runner.rs), [`process.rs`](crates/codecut-engine-android/src/process.rs), [`mediacodec.rs`](crates/codecut-engine-android/src/mediacodec.rs), [`lib.rs`](crates/codecut-engine-android/src/lib.rs)):** protección de `.tmp` activos y mtime de directorio en `evict_if_over_budget`, hash SHA-256 alineado con Kotlin y truncado UTF-8 por bytes; stall timeout de 120 s y `wait_child_with_cancel`; `kill_child_tree` con gracia `SIGTERM` real + `run_capture` determinístico + `LD_LIBRARY_PATH` sin componente vacío; invalidación de `mediacodec_cache`/`probe_cache` en `configure_native_lib_dir` y smoke-test alineado con `args.rs` sin cachear fallos transitorios.
+- [x] **[Crítico] Selección SAF persistible y restauración de proyectos en Android ([`media.rs`](src-tauri/src/commands/media.rs), [`lib.rs`](src-tauri/src/lib.rs), [`bindings.ts`](client/src/lib/backend/bindings.ts), [`tauriAdapter.ts`](client/src/lib/backend/tauriAdapter.ts), [`useProjectState.ts`](client/src/hooks/useProjectState.ts)):** comando `pick_native_media` (`ACTION_OPEN_DOCUMENT` en Android), restauración por archivo priorizando `sourcePath` con fallback a `sourceUri`, y `bindings.ts` regenerado con `RegisteredMedia.sourceUri` y `pickNativeMedia`.
+- [x] **[Crítico/Importante] Doble deck A/B y móvil en cliente ([`VideoPreview.tsx`](client/src/components/VideoPreview.tsx), [`LeftSidebar.tsx`](client/src/components/LeftSidebar.tsx), [`exportRequest.ts`](client/src/lib/exportRequest.ts)):** `AudioContext.resume()` al pulsar Play y desconexión de nodos boost al desmontar standby; separación del cueing de `incoming` respecto al frame update de audio/scrubbing; drag-and-drop en `LeftSidebar` condicionado a `dragDropEnabled`.
+- [x] **[Importante] Staging JSON base64 de overlays ([`export.rs`](src-tauri/src/commands/export.rs), [`state.rs`](src-tauri/src/state.rs)):** validación de sesión, prefijo PNG base64 (`iVBORw0KGg`) y cuota acumulada de 256 MB antes de asignar memoria o decodificar, sin clonar `dataBase64`.
+- [x] **[Importante] Alineación de documentación:** actualizados [`AGENTS.md`](AGENTS.md), [`crates/AGENTS.md`](crates/AGENTS.md), [`src-tauri/AGENTS.md`](src-tauri/AGENTS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/BUILD_MULTIPLATFORM.md`](docs/BUILD_MULTIPLATFORM.md) y `plan.md`.
 
 **Definition of Done (Fase 5):**
-- [ ] APK ARM64 instalable en dispositivo Android, capaz de importar videos de la galería, editar plantillas/badges y exportar MP4 1080p offline a `Movies/Codecut/`.
+- [x] APK ARM64 instalable en dispositivo Android, capaz de importar videos de la galería, editar plantillas/badges y exportar MP4 1080p offline a `Movies/Codecut/`. *(Validado en dispositivo por el desarrollador; ajustes cosméticos menores de UX móvil pospuestos).*
 
 ---
 
 ### Fase 6 — Empaquetado multiplataforma, CI/CD y optimizaciones de pipeline
 *Automatización de entregas y mejoras reales de velocidad de exportación.*
 
-- [ ] Configurar `.github/workflows/ci.yml` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `tsc --noEmit`, build Vite).
-- [ ] Configurar `.github/workflows/release.yml` (matriz `windows-latest`, `macos-latest`, `ubuntu-22.04`, `android-arm64`).
-- [ ] Optimizar `codecut-core/src/pipeline/`:
-  - [ ] Caché de clips pre-renderizados por hash (`source + crop + blur + speed + transform`) al reexportar cambios solo de texto.
-  - [ ] Filtros acelerados por hardware cuando el encoder GPU los soporte sin degradar salida.
-  - [ ] Extracción nativa opcional de miniaturas en `codecut-engine-cli/src/thumbnails.rs` para videos largos o códecs pesados.
+- [x] Configurar `.github/workflows/ci.yml` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `tsc --noEmit`, build Vite).
+- [x] Configurar `.github/workflows/release.yml` (matriz `windows-latest`, `macos-latest`, `ubuntu-22.04`, `android-arm64`).
+- [x] Optimizar `codecut-core/src/pipeline/`:
+  - [x] Caché de clips pre-renderizados por hash (`source + crop + blur + speed + transform`) al reexportar cambios solo de texto (`clip_cache.rs`, captura en una sola pasada en escritorio con `libx264 ultrafast crf 12` + `pcm_s16le`, confinada en `temp_root/clip-cache/`, tope 1 GB LRU y recuperación automática ante fallos).
+  - [x] Filtros acelerados por hardware cuando el encoder GPU los soporte sin degradar salida (`hw_filters.rs`: `-hwaccel auto` en entradas de video para GPU desktop + soporte completo Linux `h264_vaapi` con `-init_hw_device`/`format=nv12,hwupload` y smoke-test en `gpu.rs`).
+  - [x] Extracción nativa opcional de miniaturas en `codecut-engine-cli/src/thumbnails.rs` para videos largos o códecs pesados (comando `extract_thumbnail` en `src-tauri`, `bindings.ts` regenerado y fallback automático en `client/src/lib/timelineThumbnails.ts`).
 
 ---
 

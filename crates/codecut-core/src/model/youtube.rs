@@ -127,8 +127,7 @@ fn path_id(path: &str, prefixes: &[&str]) -> Option<String> {
 }
 
 pub fn extract_video_id(input: &str) -> Result<String, CoreError> {
-    let url = Url::parse(input.trim())
-        .map_err(|_| CoreError::validation("Invalid URL."))?;
+    let url = Url::parse(input.trim()).map_err(|_| CoreError::validation("Invalid URL."))?;
     if url.scheme() != "https"
         || !url.username().is_empty()
         || url.password().is_some()
@@ -160,7 +159,9 @@ pub fn extract_video_id(input: &str) -> Result<String, CoreError> {
     } else if NOCOOKIE_HOSTS.contains(&host.as_str()) {
         id = path_id(path, &["/embed/"]);
     } else {
-        return Err(CoreError::validation("Only YouTube video URLs are allowed."));
+        return Err(CoreError::validation(
+            "Only YouTube video URLs are allowed.",
+        ));
     }
 
     let id = id.unwrap_or_default();
@@ -195,7 +196,11 @@ pub fn validate_youtube_urls(inputs: &[String]) -> Result<Vec<String>, CoreError
                 }
             }
             Err(CoreError::Validation { message }) => {
-                return Err(CoreError::validation(format!("URL {}: {}", index + 1, message)));
+                return Err(CoreError::validation(format!(
+                    "URL {}: {}",
+                    index + 1,
+                    message
+                )));
             }
             Err(error) => return Err(error),
         }

@@ -115,23 +115,19 @@ pub async fn extract_waveform_with_peaks(
                 "FFmpeg stopped responding while extracting waveform.",
             ));
         }
-        let read = match tokio::time::timeout(
-            Duration::from_millis(250),
-            reader.read(&mut chunk),
-        )
-        .await
-        {
-            Ok(Ok(0)) => break,
-            Ok(Ok(read)) => {
-                last_activity_at = Instant::now();
-                read
-            }
-            Ok(Err(error)) => {
-                kill_child_tree(&mut child, &mut guard).await;
-                return Err(CoreError::Io(error));
-            }
-            Err(_) => continue,
-        };
+        let read =
+            match tokio::time::timeout(Duration::from_millis(250), reader.read(&mut chunk)).await {
+                Ok(Ok(0)) => break,
+                Ok(Ok(read)) => {
+                    last_activity_at = Instant::now();
+                    read
+                }
+                Ok(Err(error)) => {
+                    kill_child_tree(&mut child, &mut guard).await;
+                    return Err(CoreError::Io(error));
+                }
+                Err(_) => continue,
+            };
         let mut bytes: Vec<u8> = Vec::with_capacity(leftover.len() + read);
         bytes.extend_from_slice(&leftover);
         bytes.extend_from_slice(&chunk[..read]);

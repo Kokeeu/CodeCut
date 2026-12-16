@@ -104,9 +104,7 @@ struct ProbeFormat {
 }
 
 fn parse_u32(value: Option<&String>) -> u32 {
-    value
-        .and_then(|text| text.parse::<u32>().ok())
-        .unwrap_or(0)
+    value.and_then(|text| text.parse::<u32>().ok()).unwrap_or(0)
 }
 
 fn parse_f64(value: Option<&String>) -> f64 {
@@ -199,9 +197,8 @@ pub async fn probe_media(
             "FFprobe could not read the media file.",
         ));
     }
-    let parsed: FfprobeOutput = serde_json::from_str(&output.stdout).map_err(|_| {
-        CoreError::internal("FFprobe returned invalid metadata.")
-    })?;
+    let parsed: FfprobeOutput = serde_json::from_str(&output.stdout)
+        .map_err(|_| CoreError::internal("FFprobe returned invalid metadata."))?;
     let info = media_probe_from_ffprobe(&parsed);
     cache.insert(key, info.clone());
     Ok(info)

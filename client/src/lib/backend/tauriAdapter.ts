@@ -457,6 +457,19 @@ function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function extractNativeThumbnail(
+  mediaId: string,
+  timeSec: number,
+  width = 224,
+): Promise<string | null> {
+  try {
+    const dataUrl = await callCommand<string | null>('extractThumbnail', mediaId, timeSec, width);
+    return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null;
+  } catch {
+    return null;
+  }
+}
+
 export const tauriBackend: BackendAdapter = {
   capabilities: {
     transport: 'tauri',
@@ -522,6 +535,7 @@ export const tauriBackend: BackendAdapter = {
     }),
     probeNativeMedia,
     extractNativeWaveform,
+    ...(IS_ANDROID ? {} : { extractNativeThumbnail }),
     getNativeFingerprint,
     releaseNativeMedia: async (mediaId) => { await callCommand('releaseMedia', mediaId); },
   },

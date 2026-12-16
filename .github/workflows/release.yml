@@ -1,0 +1,454 @@
+name: Release Multiplataforma
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag del borrador de Release (ej. v0.18.0). Vacío = solo generar Artifacts."
+        type: string
+        default: ""
+      include_desktop:
+        description: "Compilar instaladores de escritorio (Windows, macOS y Linux)"
+        type: boolean
+        default: true
+      include_android:
+        description: "Compilar APK Android ARM64 con FFmpeg/FFprobe"
+        type: boolean
+        default: true
+      publish_draft_release:
+        description: "Publicar borrador en GitHub Releases (requiere release_tag en ejecución manual)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-desktop:
+    name: Desktop (${{ matrix.platform }})
+    if: ${{ github.event_name == 'push' || inputs.include_desktop != false }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32-x64
+            target: x86_64-pc-windows-msvc
+            artifact_name: codecut-windows-x64
+          - os: macos-latest
+            platform: darwin-arm64
+            target: aarch64-apple-darwin
+            artifact_name: codecut-macos-arm64
+          - os: ubuntu-22.04
+            platform: linux-x64
+            target: x86_64-unknown-linux-gnu
+            artifact_name: codecut-linux-x64
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+
+      - name: Configurar Rust stable (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Instalar dependencias de sistema Tauri v2 (Ubuntu)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            xdg-utils \
+            build-essential \
+            curl \
+            wget \
+            file
+
+      - name: Instalar Tauri CLI v2
+        shell: bash
+        run: |
+          npm install -g @tauri-apps/cli@2
+          tauri --version
+
+      - name: Instalar dependencias del cliente y verificar TypeScript
+        shell: bash
+        run: |
+          npm --prefix client ci
+          npm --prefix client run typecheck
+
+      - name: Descargar sidecars verificados por SHA-256
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          CODECUT_BINARIES_MANIFEST_JSON: ${{ secrets.CODECUT_BINARIES_MANIFEST_JSON }}
+        run: |
+          set -euo pipefail
+          MANIFEST_PATH=""
+          CLEANUP_MANIFEST=""
+          trap 'if [ -n "${CLEANUP_MANIFEST:-}" ]; then rm -f "$CLEANUP_MANIFEST"; fi' EXIT
+
+          if [ -f "scripts/binaries.manifest.json" ]; then
+            MANIFEST_PATH="scripts/binaries.manifest.json"
+          elif [ -n "${CODECUT_BINARIES_MANIFEST_JSON:-}" ]; then
+            MANIFEST_PATH="$RUNNER_TEMP/binaries.manifest.json"
+            CLEANUP_MANIFEST="$MANIFEST_PATH"
+            (
+              umask 077
+              printf '%s' "$CODECUT_BINARIES_MANIFEST_JSON" > "$MANIFEST_PATH"
+            )
+          else
+            echo "Error: falta scripts/binaries.manifest.json o el Secret CODECUT_BINARIES_MANIFEST_JSON con URLs oficiales y hashes SHA-256 para $PLATFORM." >&2
+            exit 1
+          fi
+
+          CODECUT_BINARIES_MANIFEST="$MANIFEST_PATH" node scripts/fetch-binaries.mjs --platform "$PLATFORM"
+
+          EXT=""
+          if [[ "$PLATFORM" == win32-* ]]; then
+            EXT=".exe"
+          fi
+          for bin in ffmpeg ffprobe yt-dlp deno; do
+            expected="src-tauri/binaries/${bin}-${TARGET}${EXT}"
+            if [ ! -f "$expected" ]; then
+              echo "Error: falta el sidecar verificado $expected tras ejecutar fetch-binaries.mjs." >&2
+              exit 1
+            fi
+          done
+
+      - name: Compilar instaladores Tauri (${{ matrix.platform }})
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: tauri build --target ${{ matrix.target }}
+
+      - name: Recolectar instaladores y generar SHA-256
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/release-assets"
+          mkdir -p "$OUT_DIR"
+
+          FOUND=0
+          for bundle_dir in "target/${TARGET}/release/bundle" "src-tauri/target/${TARGET}/release/bundle"; do
+            if [ ! -d "$bundle_dir" ]; then
+              continue
+            fi
+            while IFS= read -r -d '' file; do
+              cp "$file" "$OUT_DIR/"
+              FOUND=$((FOUND + 1))
+            done < <(find "$bundle_dir" -maxdepth 2 -type f \( \
+              -name '*.msi' -o \
+              -name '*.exe' -o \
+              -name '*.dmg' -o \
+              -name '*.AppImage' -o \
+              -name '*.deb' -o \
+              -name '*.rpm' \
+            \) -print0)
+          done
+
+          if [ "$FOUND" -eq 0 ]; then
+            echo "Error: no se encontraron instaladores generados para $PLATFORM ($TARGET)." >&2
+            exit 1
+          fi
+
+          SUM_TMP="$RUNNER_TEMP/SHA256SUMS-${PLATFORM}.txt"
+          (
+            cd "$OUT_DIR"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum ./* | sed 's| \./| |' > "$SUM_TMP"
+            else
+              shasum -a 256 ./* | sed 's| \./| |' > "$SUM_TMP"
+            fi
+          )
+          mv "$SUM_TMP" "$OUT_DIR/SHA256SUMS-${PLATFORM}.txt"
+          ls -lh "$OUT_DIR"
+
+      - name: Subir Artifact (${{ matrix.artifact_name }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-android:
+    name: Android (android-arm64)
+    if: ${{ github.event_name == 'push' || inputs.include_android != false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+
+      - name: Configurar Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Configurar Rust stable + target aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Caché de Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar Tauri CLI v2
+        run: |
+          npm install -g @tauri-apps/cli@2
+          tauri --version
+
+      - name: Configurar Android SDK y NDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "No se encontró sdkmanager en $SDKMANAGER" >&2
+            exit 1
+          fi
+
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
+            NDK_DIR="$SDK_ROOT/ndk/27.2.12479018"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Restaurar caché de FFmpeg/FFprobe ARM64
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: src-tauri/binaries/android/arm64-v8a
+          key: ffmpeg-android-arm64-7.1.1-api29-v2-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
+
+      - name: Verificar binarios FFmpeg/FFprobe restaurados
+        id: ffmpeg-ready
+        run: |
+          if [ -x src-tauri/binaries/android/arm64-v8a/libffmpeg.so ] && [ -x src-tauri/binaries/android/arm64-v8a/libffprobe.so ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar herramientas para compilar FFmpeg ARM64
+        if: ${{ steps.ffmpeg-ready.outputs.ready != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build cmake pkg-config nasm curl xz-utils file
+
+      - name: Compilar FFmpeg y FFprobe ARM64 (API 29)
+        if: ${{ steps.ffmpeg-ready.outputs.ready != 'true' }}
+        run: bash scripts/build-ffmpeg-android.sh
+
+      - name: Guardar caché de FFmpeg/FFprobe ARM64 compilados
+        if: ${{ steps.ffmpeg-ready.outputs.ready != 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: src-tauri/binaries/android/arm64-v8a
+          key: ffmpeg-android-arm64-7.1.1-api29-v2-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
+
+      - name: Instalar dependencias del cliente y verificar TypeScript
+        run: |
+          npm --prefix client ci
+          npm --prefix client run typecheck
+
+      - name: Inicializar proyecto Android y aplicar puente nativo
+        run: |
+          tauri android init --skip-targets-install --ci
+          node scripts/setup-android.mjs
+
+      - name: Compilar APK release ARM64
+        run: tauri android build --apk --target aarch64
+
+      - name: Firmar (opcional), verificar APK y generar SHA-256
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/release-assets"
+          mkdir -p "$OUT_DIR"
+
+          mapfile -t FOUND_APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+          if [ "${#FOUND_APKS[@]}" -eq 0 ]; then
+            echo "Error: no se generó ningún APK en src-tauri/gen/android/app/build/outputs/apk." >&2
+            exit 1
+          fi
+          SOURCE_APK="${FOUND_APKS[0]}"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+              echo "Error: ANDROID_KEYSTORE_BASE64 está definido pero faltan ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS o ANDROID_KEY_PASSWORD." >&2
+              exit 1
+            fi
+            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            ALIGNED_APK="$RUNNER_TEMP/codecut-aligned.apk"
+            trap 'rm -f "${KEYSTORE_PATH:-}" "${ALIGNED_APK:-}"' EXIT
+            (
+              umask 077
+              echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+            )
+            chmod 600 "$KEYSTORE_PATH"
+            BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+            FINAL_APK="$OUT_DIR/codecut-android-arm64-release-signed.apk"
+
+            "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$SOURCE_APK" "$ALIGNED_APK"
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --out "$FINAL_APK" \
+              "$ALIGNED_APK"
+            "$BUILD_TOOLS_DIR/apksigner" verify "$FINAL_APK"
+            rm -f "$KEYSTORE_PATH" "$ALIGNED_APK"
+          else
+            FINAL_APK="$OUT_DIR/codecut-android-arm64-release-unsigned.apk"
+            cp "$SOURCE_APK" "$FINAL_APK"
+            echo "::notice::APK Android generado sin firma (configura ANDROID_KEYSTORE_* en Secrets para firmar automáticamente)."
+          fi
+
+          APK_LIST_FILE="$RUNNER_TEMP/apk-contents.txt"
+          unzip -l "$FINAL_APK" > "$APK_LIST_FILE"
+          for required in \
+            'lib/arm64-v8a/libcodecut_lib.so' \
+            'assets/fonts/Inter-Bold.ttf' \
+            'lib/arm64-v8a/libffmpeg.so' \
+            'lib/arm64-v8a/libffprobe.so'; do
+            grep -q "$required" "$APK_LIST_FILE" || {
+              echo "Error: falta $required dentro del APK." >&2
+              exit 1
+            }
+          done
+
+          (
+            cd "$OUT_DIR"
+            sha256sum "$(basename "$FINAL_APK")" > SHA256SUMS-android-arm64.txt
+          )
+          ls -lh "$OUT_DIR"
+
+      - name: Subir Artifact (codecut-android-arm64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: codecut-android-arm64
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publicar borrador de GitHub Release
+    needs:
+      - build-desktop
+      - build-android
+    if: >-
+      always() &&
+      !cancelled() &&
+      (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-desktop.result == 'success' || needs.build-android.result == 'success') &&
+      (startsWith(github.ref, 'refs/tags/v') || (inputs.publish_draft_release == true && inputs.release_tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Descargar Artifacts de todas las plataformas
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Consolidar SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS.txt
+          rm -f SHA256SUMS-*.txt
+          ls -lh
+
+      - name: Crear o actualizar borrador de GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG_NAME" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "Error: TAG_NAME inválido ('$TAG_NAME'). Debe empezar por 'v' (ej. v0.18.0)." >&2
+            exit 1
+          fi
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## Codecut 9:16 ${TAG_NAME}
+
+          Instaladores nativos multiplataforma (Tauri v2 + Rust + TypeScript estricto) y APK Android ARM64 (offline con FFmpeg/MediaCodec).
+
+          - Verifica la integridad de las descargas con \`SHA256SUMS.txt\`.
+          - Distribuido bajo licencia **GPL-3.0-only** (compatible con compilaciones GPL de FFmpeg + libx264; los binarios sidecar conservan sus licencias originales).
+          EOF
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --draft \
+              --target "$GITHUB_SHA" \
+              --title "Codecut 9:16 ${TAG_NAME}" \
+              --notes-file "$NOTES_FILE"
+          fi

@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    name: Cliente TypeScript y Vite
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+
+      - name: Instalar dependencias del cliente
+        run: npm --prefix client ci
+
+      - name: Verificar TypeScript estricto
+        run: npm --prefix client run typecheck
+
+      - name: Compilar bundle Vite
+        run: npm --prefix client run build
+
+  rust-fmt:
+    name: Rust fmt
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Rust stable + rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Verificar formato Rust
+        run: cargo fmt --all -- --check
+
+  rust-clippy:
+    name: Rust clippy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - windows-latest
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Rust stable + clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Instalar dependencias de sistema Tauri v2 (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf
+
+      - name: Preparar stubs de build para Tauri
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET_TRIPLE="$(rustc -vV | awk '/^host:/ { print $2 }')"
+          EXT=""
+          if [[ "$TARGET_TRIPLE" == *windows* ]]; then
+            EXT=".exe"
+          fi
+          mkdir -p src-tauri/binaries client/dist
+          if [ ! -f client/dist/index.html ]; then
+            printf '<!doctype html><html><body></body></html>\n' > client/dist/index.html
+          fi
+          for bin in ffmpeg ffprobe yt-dlp deno; do
+            stub="src-tauri/binaries/${bin}-${TARGET_TRIPLE}${EXT}"
+            if [ ! -f "$stub" ]; then
+              : > "$stub"
+              chmod +x "$stub" || true
+            fi
+          done
+
+      - name: Ejecutar cargo clippy en todo el workspace
+        shell: bash
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  rust-android-clippy:
+    name: Rust clippy (Android ARM64 libs)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Rust stable + target aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: clippy
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Ejecutar cargo clippy sobre librerías Android
+        run: cargo clippy -p codecut-core -p codecut-engine-android -p codecut-media-server --lib --target aarch64-linux-android -- -D warnings

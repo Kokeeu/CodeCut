@@ -170,6 +170,21 @@ El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.git
 
 ---
 
-## 4. Licencia y distribución (GPLv3)
+## 4. CI/CD y releases multiplataforma (GitHub Actions)
+
+- **CI continuo ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):** corre en `push` a `main`/`master` y en `pull_request`:
+  - `client`: `npm --prefix client ci`, `npm --prefix client run typecheck` (`strict: true`, `allowJs: false`) y `npm --prefix client run build`.
+  - `rust-fmt`: `cargo fmt --all -- --check`.
+  - `rust-clippy`: `cargo clippy --workspace --all-targets -- -D warnings` en `ubuntu-22.04` y `windows-latest` (generando stubs vacíos de `src-tauri/binaries/*` y `client/dist/` para `tauri_build`).
+  - `rust-android-clippy`: `cargo clippy` de las librerías Android (`codecut-core`, `codecut-engine-android`, `codecut-media-server`) para `aarch64-linux-android`.
+- **Releases multiplataforma ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):** se dispara en tags `v*` o manualmente con `workflow_dispatch`:
+  - Matriz: `windows-latest` (`win32-x64`, `.msi`/`.exe`), `macos-latest` (`darwin-arm64`, `.dmg`), `ubuntu-22.04` (`linux-x64`, `.AppImage`/`.deb`/`.rpm`) y `android-arm64` (APK con FFmpeg 7.1.1 + MediaCodec).
+  - **Sidecars desktop en CI:** define el Secret `CODECUT_BINARIES_MANIFEST_JSON` (con el mismo formato JSON de `scripts/binaries.manifest.json`, incluyendo URLs `https://` oficiales y sus hashes `sha256` por plataforma) o incluye `scripts/binaries.manifest.json`. Sin hashes fijados el job falla a propósito.
+  - **Firma Android en CI:** opcionalmente define `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en Secrets.
+  - **Publicación:** consolida `SHA256SUMS.txt` y crea o actualiza un borrador en GitHub Releases con los avisos GPLv3.
+
+---
+
+## 5. Licencia y distribución (GPLv3)
 
 Según [ADR-005](adr/ADR-005-android-foss-offload-lan.md), Codecut se distribuye bajo **GPL-3.0-only** para compatibilidad con compilaciones GPL de `ffmpeg` + `libx264`. Al publicar instaladores o APKs, incluye el texto de GPLv3, los avisos de copyright de FFmpeg/x264 y el código fuente correspondiente.

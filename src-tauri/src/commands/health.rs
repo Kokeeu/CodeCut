@@ -43,10 +43,14 @@ fn gpu_label(encoder: codecut_core::model::export::VideoEncoder) -> &'static str
 pub async fn get_health(state: State<'_, AppState>) -> Result<HealthResponse, String> {
     state.ensure_android_runtime().await;
     let ffmpeg_available = state.engine.resolver().ffmpeg_path().is_ok();
-    let gpu_encoder = state.engine.detected_gpu().await.map(|encoder| GpuEncoderDto {
-        encoder: encoder.ffmpeg_name().to_string(),
-        label: gpu_label(encoder).to_string(),
-    });
+    let gpu_encoder = state
+        .engine
+        .detected_gpu()
+        .await
+        .map(|encoder| GpuEncoderDto {
+            encoder: encoder.ffmpeg_name().to_string(),
+            label: gpu_label(encoder).to_string(),
+        });
     #[cfg(not(target_os = "android"))]
     let youtube = state
         .engine

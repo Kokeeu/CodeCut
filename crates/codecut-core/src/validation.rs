@@ -38,10 +38,7 @@ fn js_number_display(value: Option<f64>) -> String {
 fn is_valid_index(value: Option<f64>, count: usize) -> bool {
     match value {
         Some(number) => {
-            number.is_finite()
-                && number.fract() == 0.0
-                && number >= 0.0
-                && number < count as f64
+            number.is_finite() && number.fract() == 0.0 && number >= 0.0 && number < count as f64
         }
         None => false,
     }
@@ -304,11 +301,9 @@ pub fn validate_clips_against_probes(
                                 ));
                             }
                         }
-                        Some(Err(message)) => errors.push(format!(
-                            "Clip {}: PIP probe failed - {}",
-                            i + 1,
-                            message
-                        )),
+                        Some(Err(message)) => {
+                            errors.push(format!("Clip {}: PIP probe failed - {}", i + 1, message))
+                        }
                         None => errors.push(format!(
                             "Clip {}: PIP probe failed - Missing probe result",
                             i + 1
@@ -320,11 +315,8 @@ pub fn validate_clips_against_probes(
     }
 
     if errors.is_empty() {
-        Ok(ProbeValidation {
-            info_by_file_index,
-        })
+        Ok(ProbeValidation { info_by_file_index })
     } else {
         Err(errors)
     }
 }
-

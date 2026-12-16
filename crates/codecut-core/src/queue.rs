@@ -68,12 +68,7 @@ impl JobQueue {
             }
             if self
                 .waiting
-                .compare_exchange(
-                    current,
-                    current + 1,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
+                .compare_exchange(current, current + 1, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
             {
                 break;

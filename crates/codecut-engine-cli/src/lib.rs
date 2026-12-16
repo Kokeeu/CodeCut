@@ -10,6 +10,7 @@ pub mod gpu;
 pub mod probe;
 pub mod process;
 pub mod runner;
+pub mod thumbnails;
 pub mod waveform;
 pub mod youtube;
 
@@ -21,12 +22,13 @@ use codecut_core::error::CoreError;
 use codecut_core::model::export::VideoEncoder;
 use codecut_core::temp::UserMediaPath;
 use codecut_core::traits::{
-    BinaryResolver, CancellationFlag, DownloaderEngine, JsRuntimeInfo, JsRuntimeKind,
-    LogCallback, MediaEngine, MediaProbeInfo, ProgressCallback, YoutubeHealthInfo,
+    BinaryResolver, CancellationFlag, DownloaderEngine, JsRuntimeInfo, JsRuntimeKind, LogCallback,
+    MediaEngine, MediaProbeInfo, ProgressCallback, YoutubeHealthInfo,
 };
 
 use gpu::GpuCache;
 use probe::ProbeCache;
+use thumbnails::ThumbnailCache;
 use youtube::YoutubeHealthCache;
 
 pub fn target_triple() -> &'static str {
@@ -99,11 +101,7 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     find_in_dirs(name, &dirs)
 }
 
-fn find_binary(
-    name: &str,
-    env_var: &str,
-    search_dirs: &[PathBuf],
-) -> Option<PathBuf> {
+fn find_binary(name: &str, env_var: &str, search_dirs: &[PathBuf]) -> Option<PathBuf> {
     if let Some(value) = std::env::var_os(env_var) {
         let candidate = PathBuf::from(value);
         if candidate.is_file() {
@@ -198,6 +196,7 @@ pub struct CliEngine {
     resolver: Arc<CliBinaryResolver>,
     probe_cache: ProbeCache,
     gpu_cache: GpuCache,
+    thumbnail_cache: ThumbnailCache,
     youtube_health_cache: YoutubeHealthCache,
 }
 
@@ -207,6 +206,7 @@ impl CliEngine {
             resolver,
             probe_cache: ProbeCache::new(),
             gpu_cache: GpuCache::new(),
+            thumbnail_cache: ThumbnailCache::new(),
             youtube_health_cache: YoutubeHealthCache::new(),
         }
     }
@@ -221,6 +221,28 @@ impl CliEngine {
 
     pub fn probe_cache(&self) -> &ProbeCache {
         &self.probe_cache
+    }
+
+    pub fn thumbnail_cache(&self) -> &ThumbnailCache {
+        &self.thumbnail_cache
+    }
+
+    pub async fn extract_thumbnails(
+        &self,
+        path: &UserMediaPath,
+        times_sec: &[f64],
+        width: u32,
+        cancel: &CancellationFlag,
+    ) -> Result<Vec<(f64, Vec<u8>)>, CoreError> {
+        thumbnails::extract_thumbnails(
+            &self.resolver,
+            &self.thumbnail_cache,
+            path,
+            times_sec,
+            width,
+            cancel,
+        )
+        .await
     }
 
     pub async fn detected_gpu(&self) -> Option<VideoEncoder> {
@@ -307,6 +329,25 @@ impl MediaEngine for CliEngine {
             on_progress,
         )
         .await
+    }
+
+    async fn extract_thumbnail(
+        &self,
+        path: &UserMediaPath,
+        time_sec: f64,
+        width: u32,
+        cancel: &CancellationFlag,
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        let bytes = thumbnails::extract_thumbnail(
+            &self.resolver,
+            &self.thumbnail_cache,
+            path,
+            time_sec,
+            width,
+            cancel,
+        )
+        .await?;
+        Ok(Some(bytes))
     }
 }
 

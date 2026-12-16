@@ -207,7 +207,8 @@ const ClipBlock = memo(function ClipBlock({
             if (base[key] === dataUrl) return prev;
             return { url: fileUrl, map: { ...base, [key]: dataUrl } };
           });
-        }
+        },
+        file?.mediaId,
       ));
     }, 80);
 
@@ -216,7 +217,7 @@ const ClipBlock = memo(function ClipBlock({
       clearTimeout(timer);
       cancels.forEach((cancel) => cancel());
     };
-  }, [fileUrl, slotsSignature]);
+  }, [fileUrl, file?.mediaId, slotsSignature]);
 
   const tileCropScale = useMemo(() => {
     if (!isCropped) return undefined;

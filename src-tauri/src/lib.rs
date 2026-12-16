@@ -116,9 +116,11 @@ fn build_raw_invoke_handler(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            tracing_subscriber::EnvFilter::new("codecut=info,codecut_core=info")
-        }))
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                tracing_subscriber::EnvFilter::new("codecut=info,codecut_core=info")
+            }),
+        )
         .with(tracing_subscriber::fmt::layer())
         .try_init();
 
@@ -132,6 +134,7 @@ pub fn run() {
             commands::media::scan_folder_videos,
             commands::media::probe_media,
             commands::media::extract_waveform,
+            commands::media::extract_thumbnail,
             commands::media::release_media,
             commands::media::media_fingerprint,
             commands::export::begin_export_staging,
@@ -164,6 +167,7 @@ pub fn run() {
             commands::media::scan_folder_videos,
             commands::media::probe_media,
             commands::media::extract_waveform,
+            commands::media::extract_thumbnail,
             commands::media::release_media,
             commands::media::media_fingerprint,
             commands::export::begin_export_staging,
@@ -222,12 +226,20 @@ pub fn run() {
 
             let temp_root = paths::temp_root(app.handle())?;
             paths::cleanup_orphan_temp_dirs(&temp_root);
+            #[cfg(not(target_os = "android"))]
+            if let Ok(clip_cache) =
+                codecut_core::pipeline::clip_cache::ClipBaseCache::new(&temp_root)
+            {
+                clip_cache.cleanup_stale_temps();
+            }
             let data_dir = paths::app_data_dir(app.handle())?;
 
             let fonts_dir = paths::resolve_fonts_dir(app.handle());
 
             #[cfg(not(target_os = "android"))]
-            let engine = Arc::new(CliEngine::discover(paths::sidecar_search_dirs(app.handle())));
+            let engine = Arc::new(CliEngine::discover(paths::sidecar_search_dirs(
+                app.handle(),
+            )));
 
             #[cfg(target_os = "android")]
             let (engine, android_bridge_state) = {
@@ -243,15 +255,13 @@ pub fn run() {
 
             let jobs = Arc::new(JobManager::new());
             let media_registry = Arc::new(MediaRegistry::new());
-            let media_server = MediaServer::start(
-                media_registry.clone(),
-                MediaServerConfig::default(),
-            )
-            .map_err(|error| {
-                tracing::warn!(error = %error, "Media server no disponible");
-                error
-            })
-            .ok();
+            let media_server =
+                MediaServer::start(media_registry.clone(), MediaServerConfig::default())
+                    .map_err(|error| {
+                        tracing::warn!(error = %error, "Media server no disponible");
+                        error
+                    })
+                    .ok();
 
             let state = AppState {
                 engine,

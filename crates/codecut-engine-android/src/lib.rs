@@ -95,7 +95,10 @@ impl AndroidBinaryResolver {
         }
     }
 
-    fn resolve_paths(native_lib_dir: Option<PathBuf>, extra_dirs: Vec<PathBuf>) -> ResolvedBinaries {
+    fn resolve_paths(
+        native_lib_dir: Option<PathBuf>,
+        extra_dirs: Vec<PathBuf>,
+    ) -> ResolvedBinaries {
         let mut search_dirs: Vec<PathBuf> = Vec::new();
         if let Some(dir) = &native_lib_dir {
             search_dirs.push(dir.clone());

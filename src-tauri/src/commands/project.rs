@@ -62,9 +62,7 @@ pub async fn save_project_file(
         let Some(file_path) = picked else {
             return Ok(None);
         };
-        let destination: PathBuf = file_path
-            .into_path()
-            .map_err(crate::errors::public_error)?;
+        let destination: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let destination_for_write = destination.clone();
         tauri::async_runtime::spawn_blocking(move || {
             std::fs::write(&destination_for_write, contents).map_err(crate::errors::public_error)
@@ -87,9 +85,7 @@ pub async fn save_project_file(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn open_project_file(
-    app: tauri::AppHandle,
-) -> Result<Option<ProjectFileDto>, String> {
+pub async fn open_project_file(app: tauri::AppHandle) -> Result<Option<ProjectFileDto>, String> {
     #[cfg(not(target_os = "android"))]
     {
         let picked = tauri::async_runtime::spawn_blocking(move || {
@@ -103,9 +99,7 @@ pub async fn open_project_file(
         let Some(file_path) = picked else {
             return Ok(None);
         };
-        let path: PathBuf = file_path
-            .into_path()
-            .map_err(crate::errors::public_error)?;
+        let path: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let path_for_read = path.clone();
         let contents = tauri::async_runtime::spawn_blocking(move || {
             std::fs::read_to_string(&path_for_read).map_err(crate::errors::public_error)
@@ -133,10 +127,7 @@ pub async fn open_project_file(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_autosave(
-    state: State<'_, AppState>,
-    contents: String,
-) -> Result<(), String> {
+pub async fn save_autosave(state: State<'_, AppState>, contents: String) -> Result<(), String> {
     let data_dir = state.data_dir.clone();
     let target = autosave_path(&state);
     tauri::async_runtime::spawn_blocking(move || {
@@ -158,9 +149,7 @@ pub async fn save_autosave(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn load_autosave(
-    state: State<'_, AppState>,
-) -> Result<Option<String>, String> {
+pub async fn load_autosave(state: State<'_, AppState>) -> Result<Option<String>, String> {
     let target = autosave_path(&state);
     tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&target) {
         Ok(contents) => Ok(Some(contents)),
@@ -282,9 +271,7 @@ pub async fn relink_media_file(
         let Some(file_path) = picked else {
             return Ok(None);
         };
-        let path: PathBuf = file_path
-            .into_path()
-            .map_err(crate::errors::public_error)?;
+        let path: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let registered = crate::commands::media::register_media_paths(
             state,
             vec![path.to_string_lossy().into_owned()],

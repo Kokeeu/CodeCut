@@ -43,14 +43,10 @@ pub fn normalize_crop(raw: Option<&Crop>) -> Crop {
     match raw {
         None => Crop::default(),
         Some(crop) => {
-            let (top, bottom) = clamp_axis(
-                clamp_side(Some(crop.top)),
-                clamp_side(Some(crop.bottom)),
-            );
-            let (left, right) = clamp_axis(
-                clamp_side(Some(crop.left)),
-                clamp_side(Some(crop.right)),
-            );
+            let (top, bottom) =
+                clamp_axis(clamp_side(Some(crop.top)), clamp_side(Some(crop.bottom)));
+            let (left, right) =
+                clamp_axis(clamp_side(Some(crop.left)), clamp_side(Some(crop.right)));
             Crop {
                 top,
                 bottom,
@@ -214,12 +210,10 @@ impl ClipExport {
     }
 
     pub fn source_duration(&self) -> f64 {
-        (self.source_end.unwrap_or(0.0) - self.source_start.unwrap_or(0.0))
-            / self.speed_value()
+        (self.source_end.unwrap_or(0.0) - self.source_start.unwrap_or(0.0)) / self.speed_value()
     }
 
     pub fn texts_slice(&self) -> &[ClipText] {
         self.texts.as_deref().unwrap_or(&[])
     }
 }
-

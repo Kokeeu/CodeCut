@@ -143,9 +143,9 @@ impl ProcessGuard {
     pub fn attach(child: &Child) -> Self {
         #[cfg(windows)]
         {
-            let job = child.raw_handle().and_then(|handle| {
-                windows_job::JobObject::new().filter(|job| job.assign(handle))
-            });
+            let job = child
+                .raw_handle()
+                .and_then(|handle| windows_job::JobObject::new().filter(|job| job.assign(handle)));
             Self { job }
         }
         #[cfg(unix)]

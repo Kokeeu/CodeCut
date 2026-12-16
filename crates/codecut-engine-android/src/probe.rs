@@ -104,9 +104,7 @@ struct ProbeFormat {
 }
 
 fn parse_u32(value: Option<&String>) -> u32 {
-    value
-        .and_then(|text| text.parse::<u32>().ok())
-        .unwrap_or(0)
+    value.and_then(|text| text.parse::<u32>().ok()).unwrap_or(0)
 }
 
 fn parse_f64(value: Option<&String>) -> f64 {

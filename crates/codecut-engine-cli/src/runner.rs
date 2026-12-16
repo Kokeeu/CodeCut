@@ -59,9 +59,9 @@ pub async fn run_ffmpeg_impl(
     let stall = Duration::from_secs(STALL_TIMEOUT_SECS);
 
     let report_line = |line: &str,
-                           tracker: &mut ProgressTracker,
-                           recent: &mut Vec<String>,
-                           last_progress_at: &mut Instant| {
+                       tracker: &mut ProgressTracker,
+                       recent: &mut Vec<String>,
+                       last_progress_at: &mut Instant| {
         if line.is_empty() {
             return;
         }

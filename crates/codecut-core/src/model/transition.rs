@@ -82,11 +82,7 @@ impl TransitionLink {
     };
 }
 
-pub fn resolve_xfade(
-    spec: Option<&TransitionSpec>,
-    dur_a: f64,
-    dur_b: f64,
-) -> TransitionLink {
+pub fn resolve_xfade(spec: Option<&TransitionSpec>, dur_a: f64, dur_b: f64) -> TransitionLink {
     let max_dur = (dur_a.min(dur_b) - 0.02).max(0.0);
     let raw_type = spec.and_then(|s| {
         s.transition_type

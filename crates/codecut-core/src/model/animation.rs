@@ -103,12 +103,7 @@ impl InAnimation {
         }
     }
 
-    pub fn ffmpeg_font_size(
-        self,
-        size: f64,
-        anim_dur: f64,
-        start_expr: &str,
-    ) -> Option<String> {
+    pub fn ffmpeg_font_size(self, size: f64, anim_dur: f64, start_expr: &str) -> Option<String> {
         let s = start_expr;
         let d = anim_dur;
         Some(match self {
@@ -183,7 +178,9 @@ impl AnimationSpec {
     }
 
     pub fn in_animation_opt(&self) -> Option<InAnimation> {
-        self.animation_type.as_deref().and_then(InAnimation::from_raw)
+        self.animation_type
+            .as_deref()
+            .and_then(InAnimation::from_raw)
     }
 
     pub fn out_animation(&self) -> Option<OutAnimation> {

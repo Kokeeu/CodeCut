@@ -2,15 +2,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::fonts::resolve_font_path;
-use crate::model::animation::{
-    get_karaoke_segments, get_typewriter_segments, AnimationSpec,
-};
+use crate::model::animation::{get_karaoke_segments, get_typewriter_segments, AnimationSpec};
 use crate::model::clip::{ClipExport, ClipText};
 use crate::model::{clamp_finite, js_round};
 
-use super::escape::{
-    escape_drawtext_expr, escape_filter_path, escape_filter_path_quoted,
-};
+use super::escape::{escape_drawtext_expr, escape_filter_path, escape_filter_path_quoted};
 use super::resolve_clip_text_window;
 
 pub fn color_to_hex(color: Option<&str>, fallback: &str) -> String {
@@ -123,19 +119,9 @@ fn append_badge_overlay_filter(
     let out_anim_type = out_spec
         .and_then(|spec| spec.animation_type.as_deref())
         .unwrap_or("");
-    let anim_dur = clamp_finite(
-        anim_spec.and_then(|spec| spec.duration),
-        0.05,
-        10.0,
-        0.5,
-    );
+    let anim_dur = clamp_finite(anim_spec.and_then(|spec| spec.duration), 0.05, 10.0, 0.5);
     let anim_dur_str = format!("{anim_dur:.3}");
-    let out_anim_dur = clamp_finite(
-        out_spec.and_then(|spec| spec.duration),
-        0.05,
-        5.0,
-        0.35,
-    );
+    let out_anim_dur = clamp_finite(out_spec.and_then(|spec| spec.duration), 0.05, 5.0, 0.35);
     let start_sec = (js_round(enable_start * 1000.0) / 1000.0).max(0.0);
     let end_sec = (start_sec + 0.02).max(js_round(enable_end * 1000.0) / 1000.0);
     let window_dur = (end_sec - start_sec).max(0.05);
@@ -151,12 +137,8 @@ fn append_badge_overlay_filter(
     let out_label = format!("vt{ci}_{ti}");
     let enable_expr = format!("between(t,{enable_start:.3},{enable_end:.3})");
 
-    let has_out_anim =
-        matches!(out_anim_type, "fade-out" | "slide-down" | "scale-out");
-    let has_scale_in = matches!(
-        anim_type,
-        "scale-in" | "bounce" | "pop" | "zoom-out"
-    );
+    let has_out_anim = matches!(out_anim_type, "fade-out" | "slide-down" | "scale-out");
+    let has_scale_in = matches!(anim_type, "scale-in" | "bounce" | "pop" | "zoom-out");
     let needs_timed_frames = anim_type == "fade-in" || has_scale_in || has_out_anim;
 
     let frame_dur = if has_out_anim {
@@ -169,19 +151,16 @@ fn append_badge_overlay_filter(
     let mut y_expr = base_y_expr;
     if anim_type == "slide-up" {
         let dist = js_round(80.0 * scale_factor) as i64;
-        y_expr = format!(
-            "{y_expr}+{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)"
-        );
+        y_expr =
+            format!("{y_expr}+{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)");
     } else if anim_type == "slide-left" {
         let dist = js_round(120.0 * scale_factor) as i64;
-        x_expr = format!(
-            "{x_expr}+{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)"
-        );
+        x_expr =
+            format!("{x_expr}+{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)");
     } else if anim_type == "slide-right" {
         let dist = js_round(120.0 * scale_factor) as i64;
-        x_expr = format!(
-            "{x_expr}-{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)"
-        );
+        x_expr =
+            format!("{x_expr}-{dist}*pow(1-min(1,max(0,(t-{enable_start:.3})/{anim_dur_str})),3)");
     }
     if out_anim_type == "slide-down" {
         let dist = js_round(80.0 * scale_factor) as i64;
@@ -223,12 +202,8 @@ fn append_badge_overlay_filter(
                     "if(lt(t,{p1}),0.05+(t/{p1})*1.11,if(lt(t,{p2}),1.16-((t-{p1})/{p2_span})*0.2,min(1,0.96+((t-{p2})/{p3_span})*0.04)))"
                 ))
             }
-            "zoom-out" => Some(format!(
-                "(1+0.38*pow(1-min(1,t/{anim_dur_str}),3))"
-            )),
-            "scale-in" => Some(format!(
-                "(0.05+0.95*(1-pow(1-min(1,t/{anim_dur_str}),3)))"
-            )),
+            "zoom-out" => Some(format!("(1+0.38*pow(1-min(1,t/{anim_dur_str}),3))")),
+            "scale-in" => Some(format!("(0.05+0.95*(1-pow(1-min(1,t/{anim_dur_str}),3)))")),
             _ => None,
         };
 
@@ -383,14 +358,10 @@ pub fn append_clip_text_filters(
             .unwrap_or("");
 
         if !anim_type.is_empty() && anim_type != "typewriter" && anim_type != "karaoke" {
-            let anim_dur = clamp_finite(
-                anim_spec.and_then(|spec| spec.duration),
-                0.05,
-                10.0,
-                0.5,
-            );
+            let anim_dur = clamp_finite(anim_spec.and_then(|spec| spec.duration), 0.05, 10.0, 0.5);
             let anim = in_animation_or_default(anim_spec);
-            if let Some(value) = anim.ffmpeg_y(ty as f64, anim_dur, &enable_start_str, scale_factor) {
+            if let Some(value) = anim.ffmpeg_y(ty as f64, anim_dur, &enable_start_str, scale_factor)
+            {
                 y_expr = value;
             }
             if let Some(value) = anim.ffmpeg_x(&x_expr, anim_dur, &enable_start_str, scale_factor) {
@@ -402,10 +373,7 @@ pub fn append_clip_text_filters(
         }
 
         if anim_type == "typewriter" {
-            let anim_dur = js_or_number(
-                anim_spec.and_then(|spec| spec.duration),
-                0.5,
-            );
+            let anim_dur = js_or_number(anim_spec.and_then(|spec| spec.duration), 0.5);
             let segments =
                 get_typewriter_segments(text.content(), enable_start, anim_dur, window.total_dur);
             let segment_count = segments.len();
@@ -429,16 +397,18 @@ pub fn append_clip_text_filters(
                     escape_drawtext_expr(&size_expr),
                     escape_drawtext_expr(&enable_expr),
                 );
-                drawtext_opts =
-                    append_drawtext_style(drawtext_opts, text, scale_factor, bg_padding_scaled, true);
+                drawtext_opts = append_drawtext_style(
+                    drawtext_opts,
+                    text,
+                    scale_factor,
+                    bg_padding_scaled,
+                    true,
+                );
                 filters.push(format!("[{prev_label}]drawtext={drawtext_opts}[{out}]"));
                 prev_label = out;
             }
         } else if anim_type == "karaoke" {
-            let anim_dur = js_or_number(
-                anim_spec.and_then(|spec| spec.duration),
-                0.5,
-            );
+            let anim_dur = js_or_number(anim_spec.and_then(|spec| spec.duration), 0.5);
             let base_key = format!("c{ci}-t{ti}-base");
             let Some(base_fp) = text_file_path(ctx, &base_key) else {
                 continue;
@@ -516,13 +486,8 @@ pub fn append_clip_text_filters(
                     escape_drawtext_expr(&size_expr),
                     escape_drawtext_expr(&hl_enable),
                 );
-                hl_opts = append_drawtext_style(
-                    hl_opts,
-                    text,
-                    scale_factor,
-                    bg_padding_scaled,
-                    false,
-                );
+                hl_opts =
+                    append_drawtext_style(hl_opts, text, scale_factor, bg_padding_scaled, false);
                 filters.push(format!("[{prev_label}]drawtext={hl_opts}[{out}]"));
                 prev_label = out;
             }
@@ -534,11 +499,8 @@ pub fn append_clip_text_filters(
             let out = format!("vt{ci}_{ti}");
             let mut alpha_expr = "1".to_string();
             if !anim_type.is_empty() {
-                let anim_dur = js_or_number(
-                    anim_spec.and_then(|spec| spec.duration),
-                    0.5,
-                )
-                .max(0.05);
+                let anim_dur =
+                    js_or_number(anim_spec.and_then(|spec| spec.duration), 0.5).max(0.05);
                 let anim = in_animation_or_default(anim_spec);
                 if let Some(value) = anim.ffmpeg_enable(anim_dur, &enable_start_str) {
                     alpha_expr = value;
@@ -553,10 +515,7 @@ pub fn append_clip_text_filters(
                 escape_drawtext_expr(&enable_expr),
             );
             if alpha_expr != "1" {
-                drawtext_opts.push_str(&format!(
-                    ":alpha='{}'",
-                    escape_drawtext_expr(&alpha_expr)
-                ));
+                drawtext_opts.push_str(&format!(":alpha='{}'", escape_drawtext_expr(&alpha_expr)));
             }
             drawtext_opts =
                 append_drawtext_style(drawtext_opts, text, scale_factor, bg_padding_scaled, true);
@@ -567,5 +526,3 @@ pub fn append_clip_text_filters(
 
     prev_label
 }
-
-

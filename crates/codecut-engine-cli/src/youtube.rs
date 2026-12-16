@@ -137,9 +137,7 @@ pub fn sanitize_file_name(value: &str) -> String {
     let cleaned: String = value
         .chars()
         .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-                || c.is_control()
-            {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() {
                 '_'
             } else {
                 c
@@ -173,9 +171,7 @@ pub fn humanize_youtube_error(lines: &[String]) -> String {
     {
         return "This video requires authentication or is not public.".to_string();
     }
-    if message.contains("live event")
-        || message.contains("is live")
-        || message.contains("premiere")
+    if message.contains("live event") || message.contains("is live") || message.contains("premiere")
     {
         return "Live and upcoming videos are not supported.".to_string();
     }
@@ -208,7 +204,11 @@ pub fn find_output_file(work_dir: &Path) -> Option<PathBuf> {
         if name.ends_with(".part") || name.ends_with(".ytdl") {
             continue;
         }
-        if entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) {
+        if entry
+            .file_type()
+            .map(|kind| kind.is_file())
+            .unwrap_or(false)
+        {
             files.push(path);
         }
     }
@@ -256,10 +256,7 @@ impl ProgressMapper {
     }
 }
 
-fn with_js_runtime(
-    mut info: YoutubeHealthInfo,
-    resolver: &CliBinaryResolver,
-) -> YoutubeHealthInfo {
+fn with_js_runtime(mut info: YoutubeHealthInfo, resolver: &CliBinaryResolver) -> YoutubeHealthInfo {
     match resolver.js_runtime() {
         Some(runtime) => {
             info.js_runtime = Some(runtime.kind.name().to_string());
@@ -300,44 +297,37 @@ pub async fn youtube_health(
     if let Some(cached) = cache.get(&key) {
         return Ok(with_js_runtime(cached, resolver));
     }
-    let value = match run_capture(
-        &binary,
-        &["--version".to_string()],
-        Duration::from_secs(15),
-    )
-    .await
-    {
-        Ok(output) if output.success => YoutubeHealthInfo {
-            available: true,
-            version: Some(output.stdout.trim().to_string()),
-            error: None,
-            js_runtime: None,
-            warning: None,
-        },
-        Ok(_) => YoutubeHealthInfo {
-            available: false,
-            version: None,
-            error: Some(
-                "yt-dlp could not be executed. Check the bundled binary.".to_string(),
-            ),
-            js_runtime: None,
-            warning: None,
-        },
-        Err(error) => {
-            let timed_out = error.to_string().contains("timed out");
-            YoutubeHealthInfo {
-                available: false,
-                version: None,
-                error: Some(if timed_out {
-                    "yt-dlp did not respond within 15 seconds.".to_string()
-                } else {
-                    "yt-dlp could not be executed. Check the bundled binary.".to_string()
-                }),
+    let value =
+        match run_capture(&binary, &["--version".to_string()], Duration::from_secs(15)).await {
+            Ok(output) if output.success => YoutubeHealthInfo {
+                available: true,
+                version: Some(output.stdout.trim().to_string()),
+                error: None,
                 js_runtime: None,
                 warning: None,
+            },
+            Ok(_) => YoutubeHealthInfo {
+                available: false,
+                version: None,
+                error: Some("yt-dlp could not be executed. Check the bundled binary.".to_string()),
+                js_runtime: None,
+                warning: None,
+            },
+            Err(error) => {
+                let timed_out = error.to_string().contains("timed out");
+                YoutubeHealthInfo {
+                    available: false,
+                    version: None,
+                    error: Some(if timed_out {
+                        "yt-dlp did not respond within 15 seconds.".to_string()
+                    } else {
+                        "yt-dlp could not be executed. Check the bundled binary.".to_string()
+                    }),
+                    js_runtime: None,
+                    warning: None,
+                }
             }
-        }
-    };
+        };
     cache.set(key, value.clone());
     Ok(with_js_runtime(value, resolver))
 }
@@ -355,9 +345,7 @@ pub async fn download_youtube_detailed(
     std::fs::create_dir_all(work_dir)?;
     let canonical_work = std::fs::canonicalize(work_dir)?;
     if !canonical_work.is_dir() {
-        return Err(CoreError::validation(
-            "Download directory is not valid.",
-        ));
+        return Err(CoreError::validation("Download directory is not valid."));
     }
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);

@@ -7,7 +7,14 @@ use crate::jobs::{JobId, JobKind, JobManager, JobRecord, JobStatus};
 use crate::model::clip::ClipExport;
 use crate::model::export::{EncodingSettings, MetaExport, VideoEncoder};
 use crate::model::transition::TransitionSpec;
-use crate::pipeline::args::{build_ffmpeg_args, mobile_worker_threads_for, worker_threads_for};
+use crate::pipeline::args::{
+    build_ffmpeg_args_with_cache, mobile_worker_threads_for, worker_threads_for, CacheOutputSpec,
+};
+use crate::pipeline::clip_cache::{
+    compute_clip_base_hash, ClipBaseCache, DEFAULT_CLIP_CACHE_MAX_BYTES,
+    MAX_NEW_CACHED_CLIPS_PER_EXPORT,
+};
+use crate::pipeline::hw_filters::HardwareFilterPlan;
 use crate::pipeline::{
     available_parallelism_count, build_clip_input_options, build_filter_graph, collect_pip_inputs,
     ffmpeg_inputs, plan_text_files, resolved_total_duration, total_frames, FilterGraphInput,
@@ -135,6 +142,24 @@ pub struct StartedExport {
     pub output_path: PathBuf,
 }
 
+struct AttemptCachePlan {
+    cached_clip_paths: BTreeMap<usize, PathBuf>,
+    capture_targets: Vec<(usize, String, PathBuf)>,
+}
+
+impl AttemptCachePlan {
+    fn empty() -> Self {
+        Self {
+            cached_clip_paths: BTreeMap::new(),
+            capture_targets: Vec::new(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.cached_clip_paths.is_empty() && self.capture_targets.is_empty()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_attempt<E: MediaEngine>(
     engine: &E,
@@ -146,6 +171,7 @@ async fn run_attempt<E: MediaEngine>(
     pipeline_inputs: &PipelineInputs,
     encoding: &EncodingSettings,
     output_path: &Path,
+    cache_plan: &AttemptCachePlan,
     cancel: &CancellationFlag,
     on_progress: &ProgressCallback,
     on_log: &LogCallback,
@@ -153,17 +179,41 @@ async fn run_attempt<E: MediaEngine>(
     let specs = plan_text_files(clips, &pipeline_inputs.text_overlay_input_index_by_key);
     let mut text_files: BTreeMap<String, PathBuf> = BTreeMap::new();
     for spec in &specs {
-        let written = temp_dir.write_file(
-            &format!("text-{}.txt", spec.key),
-            spec.content.as_bytes(),
-        )?;
+        let written =
+            temp_dir.write_file(&format!("text-{}.txt", spec.key), spec.content.as_bytes())?;
         text_files.insert(spec.key.clone(), written);
     }
 
+    let mut effective_input_paths = pipeline_inputs.input_paths.clone();
+    let mut cached_clip_indices: BTreeSet<usize> = BTreeSet::new();
+    for (&clip_idx, cached_path) in &cache_plan.cached_clip_paths {
+        if let Some(slot) = effective_input_paths.get_mut(clip_idx) {
+            *slot = cached_path.clone();
+            cached_clip_indices.insert(clip_idx);
+        }
+    }
+    let cache_capture_indices: BTreeSet<usize> = cache_plan
+        .capture_targets
+        .iter()
+        .map(|(clip_idx, _, _)| *clip_idx)
+        .collect();
+    let cache_outputs: Vec<CacheOutputSpec> = cache_plan
+        .capture_targets
+        .iter()
+        .map(|(clip_idx, _, staged_path)| CacheOutputSpec {
+            video_label: format!("c{clip_idx}cache"),
+            audio_label: format!("a{clip_idx}cache"),
+            output_path: staged_path.clone(),
+        })
+        .collect();
+
+    let hw_plan = HardwareFilterPlan::for_encoder(encoding.encoder());
     let input_options = build_clip_input_options(
         clips,
-        pipeline_inputs.input_paths.len(),
+        effective_input_paths.len(),
         &pipeline_inputs.pip_input_index_by_clip,
+        &cached_clip_indices,
+        hw_plan.input_hwaccel(),
     );
     let filter_graph = build_filter_graph(&FilterGraphInput {
         clips,
@@ -176,25 +226,28 @@ async fn run_attempt<E: MediaEngine>(
         input_seek_offsets: &input_options.seek_offsets,
         text_overlay_input_index_by_key: &pipeline_inputs.text_overlay_input_index_by_key,
         fonts_dir,
+        cached_clip_indices: &cached_clip_indices,
+        cache_capture_indices: &cache_capture_indices,
     });
 
     let script_path = temp_dir.write_file("filter_script.txt", filter_graph.as_bytes())?;
     let total_duration = resolved_total_duration(clips, transitions);
     let total_frames = total_frames(total_duration, encoding.fps.value());
-    let inputs = ffmpeg_inputs(&pipeline_inputs.input_paths, &input_options.options);
+    let inputs = ffmpeg_inputs(&effective_input_paths, &input_options.options);
     let cpu_count = available_parallelism_count();
     let worker_threads = if engine.prefers_mobile_profile() {
         mobile_worker_threads_for(cpu_count)
     } else {
         worker_threads_for(cpu_count)
     };
-    let args = build_ffmpeg_args(
+    let args = build_ffmpeg_args_with_cache(
         &inputs,
         Some(&script_path),
         &filter_graph,
         output_path,
         encoding,
         worker_threads,
+        &cache_outputs,
     );
 
     let result = engine
@@ -218,6 +271,7 @@ async fn run_attempt<E: MediaEngine>(
 struct QueuedExport<'a, E> {
     engine: &'a E,
     jobs: &'a JobManager,
+    temp_root: &'a Path,
     temp_dir: &'a ManagedTempDir,
     fonts_dir: &'a Path,
     clips: &'a [ClipExport],
@@ -235,13 +289,123 @@ struct QueuedExport<'a, E> {
 }
 
 impl<E: MediaEngine> QueuedExport<'_, E> {
+    async fn is_cancelled(&self, error: Option<&CoreError>) -> bool {
+        self.cancel.is_cancelled()
+            || matches!(
+                self.jobs.get_job(self.job_id).await,
+                Some(record) if record.status == JobStatus::Cancelled
+            )
+            || matches!(error, Some(CoreError::Cancelled))
+    }
+
+    fn prepare_cache_plan(
+        &self,
+        clip_cache: Option<&ClipBaseCache>,
+    ) -> (AttemptCachePlan, Vec<Option<String>>) {
+        let Some(cache) = clip_cache else {
+            return (AttemptCachePlan::empty(), vec![None; self.clips.len()]);
+        };
+        let mut hashes: Vec<Option<String>> = Vec::with_capacity(self.clips.len());
+        let mut cached_clip_paths: BTreeMap<usize, PathBuf> = BTreeMap::new();
+        let mut capture_targets: Vec<(usize, String, PathBuf)> = Vec::new();
+        let mut scheduled_keys: BTreeSet<String> = BTreeSet::new();
+        let allow_capture = self.clips.len() <= MAX_NEW_CACHED_CLIPS_PER_EXPORT;
+
+        for (i, clip) in self.clips.iter().enumerate() {
+            let source_path = self.pipeline_inputs.input_paths.get(i);
+            let hash = source_path
+                .and_then(|path| compute_clip_base_hash(clip, path, self.meta, self.encoding));
+            if let Some(ref key) = hash {
+                if let Some(hit_path) = cache.get(key) {
+                    cached_clip_paths.insert(i, hit_path);
+                } else if allow_capture
+                    && capture_targets.len() < MAX_NEW_CACHED_CLIPS_PER_EXPORT
+                    && !scheduled_keys.contains(key)
+                {
+                    let nonce = uuid::Uuid::new_v4().to_string();
+                    if let Ok(staged) = cache.stage_path(key, &nonce) {
+                        scheduled_keys.insert(key.clone());
+                        capture_targets.push((i, key.clone(), staged));
+                    }
+                }
+            }
+            hashes.push(hash);
+        }
+
+        if !cached_clip_paths.is_empty() {
+            tracing::info!(
+                job_id = %self.job_id,
+                hits = cached_clip_paths.len(),
+                total_clips = self.clips.len(),
+                "Reusing pre-rendered base clips from cache"
+            );
+        }
+        (
+            AttemptCachePlan {
+                cached_clip_paths,
+                capture_targets,
+            },
+            hashes,
+        )
+    }
+
+    fn cleanup_staged_cache(clip_cache: Option<&ClipBaseCache>, plan: &AttemptCachePlan) {
+        if let Some(cache) = clip_cache {
+            for (_, _, staged_path) in &plan.capture_targets {
+                cache.remove_staged(staged_path);
+            }
+        }
+    }
+
+    fn invalidate_used_cache(
+        clip_cache: Option<&ClipBaseCache>,
+        plan: &AttemptCachePlan,
+        hashes: &[Option<String>],
+    ) {
+        if let Some(cache) = clip_cache {
+            for &clip_idx in plan.cached_clip_paths.keys() {
+                if let Some(Some(hash)) = hashes.get(clip_idx) {
+                    cache.remove(hash);
+                }
+            }
+        }
+    }
+
+    fn finalize_cache(
+        clip_cache: Option<&ClipBaseCache>,
+        plan: &AttemptCachePlan,
+        hashes: &[Option<String>],
+    ) {
+        let Some(cache) = clip_cache else {
+            return;
+        };
+        let mut protected: BTreeSet<String> = hashes.iter().flatten().cloned().collect();
+        for (_, hash, staged_path) in &plan.capture_targets {
+            if cache.commit(staged_path, hash).is_ok() {
+                protected.insert(hash.clone());
+            } else {
+                cache.remove_staged(staged_path);
+            }
+        }
+        let _ = cache.evict_if_over_budget(DEFAULT_CLIP_CACHE_MAX_BYTES, &protected);
+    }
+
     async fn run(&self) -> Result<(), CoreError> {
         match self.jobs.get_job(self.job_id).await {
             None => return Ok(()),
             Some(record) if record.status == JobStatus::Cancelled => return Ok(()),
             _ => {}
         }
-        self.jobs.set_status(self.job_id, JobStatus::Processing).await;
+        self.jobs
+            .set_status(self.job_id, JobStatus::Processing)
+            .await;
+
+        let clip_cache = if !self.engine.prefers_mobile_profile() {
+            ClipBaseCache::new(self.temp_root).ok()
+        } else {
+            None
+        };
+        let (cache_plan, clip_hashes) = self.prepare_cache_plan(clip_cache.as_ref());
 
         let gpu = if self.encoding.hardware_acceleration {
             self.detected_gpu
@@ -250,20 +414,49 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             None
         };
 
+        let mut committed_plan: Option<&AttemptCachePlan> = None;
+
         match gpu {
             Some(gpu_encoder) => {
                 let encoding = self.encoding.with_encoder(gpu_encoder);
-                match self.run_once(&encoding).await {
-                    Ok(()) => {}
+                match self.run_once(&encoding, &cache_plan).await {
+                    Ok(()) => {
+                        committed_plan = Some(&cache_plan);
+                    }
                     Err(error) => {
-                        let cancelled = self.cancel.is_cancelled()
-                            || matches!(
-                                self.jobs.get_job(self.job_id).await,
-                                Some(record) if record.status == JobStatus::Cancelled
-                            )
-                            || matches!(&error, CoreError::Cancelled);
-                        if cancelled {
+                        Self::cleanup_staged_cache(clip_cache.as_ref(), &cache_plan);
+                        if self.is_cancelled(Some(&error)).await {
                             return Err(error);
+                        }
+                        if !cache_plan.is_empty() {
+                            tracing::warn!(
+                                job_id = %self.job_id,
+                                encoder = gpu_encoder.ffmpeg_name(),
+                                error = %error,
+                                "GPU export with clip cache failed, retrying cleanly"
+                            );
+                            Self::invalidate_used_cache(
+                                clip_cache.as_ref(),
+                                &cache_plan,
+                                &clip_hashes,
+                            );
+                            let _ = self.temp_dir.remove_file(self.output_name);
+                            self.jobs.reset_progress(self.job_id).await;
+                            let empty_plan = AttemptCachePlan::empty();
+                            if self.run_once(&encoding, &empty_plan).await.is_ok() {
+                                self.jobs
+                                    .complete_ready(
+                                        self.job_id,
+                                        self.output_path.to_path_buf(),
+                                        self.output_name.to_string(),
+                                        vec![self.temp_dir.path().to_path_buf()],
+                                    )
+                                    .await;
+                                return Ok(());
+                            }
+                            if self.is_cancelled(None).await {
+                                return Err(CoreError::Cancelled);
+                            }
                         }
                         tracing::warn!(
                             job_id = %self.job_id,
@@ -274,14 +467,47 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                         let _ = self.temp_dir.remove_file(self.output_name);
                         self.jobs.reset_progress(self.job_id).await;
                         let fallback = self.resolve_cpu_encoding();
-                        self.run_once(&fallback).await?;
+                        let empty_plan = AttemptCachePlan::empty();
+                        self.run_once(&fallback, &empty_plan).await?;
                     }
                 }
             }
             None => {
                 let encoding = self.resolve_cpu_encoding();
-                self.run_once(&encoding).await?;
+                match self.run_once(&encoding, &cache_plan).await {
+                    Ok(()) => {
+                        committed_plan = Some(&cache_plan);
+                    }
+                    Err(error) => {
+                        Self::cleanup_staged_cache(clip_cache.as_ref(), &cache_plan);
+                        if self.is_cancelled(Some(&error)).await {
+                            return Err(error);
+                        }
+                        if !cache_plan.is_empty() {
+                            tracing::warn!(
+                                job_id = %self.job_id,
+                                error = %error,
+                                "CPU export with clip cache failed, retrying from source media"
+                            );
+                            Self::invalidate_used_cache(
+                                clip_cache.as_ref(),
+                                &cache_plan,
+                                &clip_hashes,
+                            );
+                            let _ = self.temp_dir.remove_file(self.output_name);
+                            self.jobs.reset_progress(self.job_id).await;
+                            let empty_plan = AttemptCachePlan::empty();
+                            self.run_once(&encoding, &empty_plan).await?;
+                        } else {
+                            return Err(error);
+                        }
+                    }
+                }
             }
+        }
+
+        if let Some(plan) = committed_plan {
+            Self::finalize_cache(clip_cache.as_ref(), plan, &clip_hashes);
         }
 
         self.jobs
@@ -304,7 +530,11 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
         }
     }
 
-    async fn run_once(&self, encoding: &EncodingSettings) -> Result<(), CoreError> {
+    async fn run_once(
+        &self,
+        encoding: &EncodingSettings,
+        cache_plan: &AttemptCachePlan,
+    ) -> Result<(), CoreError> {
         run_attempt(
             self.engine,
             self.temp_dir,
@@ -315,6 +545,7 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             self.pipeline_inputs,
             encoding,
             self.output_path,
+            cache_plan,
             self.cancel,
             self.on_progress,
             self.on_log,
@@ -412,6 +643,7 @@ pub async fn start_export<E: MediaEngine + 'static>(
     jobs.register_canceler(job_id.clone(), cancel.clone()).await;
 
     let base_encoding = EncodingSettings::from_config(&request.export_config);
+    let temp_root_owned = temp_root.to_path_buf();
     let fonts_dir_owned = fonts_dir.to_path_buf();
     let transitions = request.transitions.clone();
     let meta = request.meta.clone();
@@ -446,6 +678,7 @@ pub async fn start_export<E: MediaEngine + 'static>(
         let queued = QueuedExport {
             engine: engine.as_ref(),
             jobs: task_jobs.as_ref(),
+            temp_root: &temp_root_owned,
             temp_dir: task_temp_dir.as_ref(),
             fonts_dir: &fonts_dir_owned,
             clips: &clips,

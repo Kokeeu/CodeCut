@@ -1,10 +1,12 @@
 pub mod args;
+pub mod clip_cache;
 pub mod clip_graph;
 pub mod escape;
+pub mod hw_filters;
 pub mod text_graph;
 pub mod transitions;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::constants::{INPUT_READ_PAD_SEC, MAIN_Y, OUTPUT_W};
@@ -22,6 +24,7 @@ pub struct InputOption {
     pub threads: Option<usize>,
     pub start_sec: Option<f64>,
     pub duration_sec: Option<f64>,
+    pub hwaccel: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -59,6 +62,8 @@ pub fn build_clip_input_options(
     clips: &[ClipExport],
     input_count: usize,
     pip_input_index_by_clip: &[Option<usize>],
+    cached_clip_indices: &BTreeSet<usize>,
+    video_hwaccel: Option<&'static str>,
 ) -> ClipInputOptions {
     let mut options = vec![InputOption::default(); input_count];
     let mut seek_offsets = vec![0.0; clips.len()];
@@ -72,22 +77,35 @@ pub fn build_clip_input_options(
         let raw_start = clip.source_start.unwrap_or(0.0).max(0.0);
         let raw_end = clip.source_end.unwrap_or(raw_start).max(raw_start);
         let raw_duration = raw_end - raw_start;
-        let seek_offset = raw_start;
-        seek_offsets[i] = seek_offset;
-        if i < options.len() {
-            options[i] = InputOption {
-                threads: cap_threads,
-                start_sec: if seek_offset > 0.0 {
-                    Some(seek_offset)
-                } else {
-                    None
-                },
-                duration_sec: if raw_duration > 0.0 {
-                    Some(raw_duration + INPUT_READ_PAD_SEC)
-                } else {
-                    None
-                },
-            };
+        if cached_clip_indices.contains(&i) {
+            seek_offsets[i] = 0.0;
+            if i < options.len() {
+                options[i] = InputOption {
+                    threads: cap_threads,
+                    start_sec: None,
+                    duration_sec: None,
+                    hwaccel: None,
+                };
+            }
+        } else {
+            let seek_offset = raw_start;
+            seek_offsets[i] = seek_offset;
+            if i < options.len() {
+                options[i] = InputOption {
+                    threads: cap_threads,
+                    start_sec: if seek_offset > 0.0 {
+                        Some(seek_offset)
+                    } else {
+                        None
+                    },
+                    duration_sec: if raw_duration > 0.0 {
+                        Some(raw_duration + INPUT_READ_PAD_SEC)
+                    } else {
+                        None
+                    },
+                    hwaccel: video_hwaccel,
+                };
+            }
         }
 
         if let Some(Some(pip_idx)) = pip_input_index_by_clip.get(i) {
@@ -102,6 +120,7 @@ pub fn build_clip_input_options(
                     } else {
                         None
                     },
+                    hwaccel: video_hwaccel,
                 };
             }
         }
@@ -197,12 +216,8 @@ pub fn plan_text_files(
                 _ => 0.5,
             };
             if anim_type == "typewriter" {
-                let segments = get_typewriter_segments(
-                    &content,
-                    window.start_off,
-                    anim_dur,
-                    window.total_dur,
-                );
+                let segments =
+                    get_typewriter_segments(&content, window.start_off, anim_dur, window.total_dur);
                 for (si, segment) in segments.iter().enumerate() {
                     specs.push(TextFileSpec {
                         key: format!("c{ci}-t{ti}-s{si}"),
@@ -214,12 +229,8 @@ pub fn plan_text_files(
                     key: format!("c{ci}-t{ti}-base"),
                     content: content.clone(),
                 });
-                let segments = get_karaoke_segments(
-                    &content,
-                    window.start_off,
-                    anim_dur,
-                    window.total_dur,
-                );
+                let segments =
+                    get_karaoke_segments(&content, window.start_off, anim_dur, window.total_dur);
                 for (si, segment) in segments.iter().enumerate() {
                     specs.push(TextFileSpec {
                         key: format!("c{ci}-t{ti}-k{si}"),
@@ -248,6 +259,8 @@ pub struct FilterGraphInput<'a> {
     pub input_seek_offsets: &'a [f64],
     pub text_overlay_input_index_by_key: &'a BTreeMap<String, usize>,
     pub fonts_dir: &'a Path,
+    pub cached_clip_indices: &'a BTreeSet<usize>,
+    pub cache_capture_indices: &'a BTreeSet<usize>,
 }
 
 pub fn resolved_total_duration(
@@ -280,6 +293,7 @@ pub fn ffmpeg_inputs(paths: &[PathBuf], options: &[InputOption]) -> Vec<args::Ff
                 threads: option.threads,
                 start_sec: option.start_sec,
                 duration_sec: option.duration_sec,
+                hwaccel: option.hwaccel,
             }
         })
         .collect()
@@ -346,15 +360,27 @@ pub fn build_filter_graph(input: &FilterGraphInput<'_>) -> String {
             .get(i)
             .copied()
             .flatten();
-        let composed = clip_graph::append_clip_video_audio(
-            &mut filters,
-            &ctx,
-            clip,
-            i,
-            seek_offset,
-            pip_idx,
-            rating_idx,
-        );
+        let composed = if input.cached_clip_indices.contains(&i) {
+            clip_graph::append_cached_clip_video_audio(
+                &mut filters,
+                &ctx,
+                clip,
+                i,
+                pip_idx,
+                rating_idx,
+            )
+        } else {
+            clip_graph::append_clip_video_audio(
+                &mut filters,
+                &ctx,
+                clip,
+                i,
+                seek_offset,
+                pip_idx,
+                rating_idx,
+                input.cache_capture_indices.contains(&i),
+            )
+        };
         let composed = append_clip_text_filters(&mut filters, &composed, clip, i, &text_ctx);
         filters.push(format!("[{composed}]null[c{i}]"));
     }
@@ -367,9 +393,9 @@ pub fn build_filter_graph(input: &FilterGraphInput<'_>) -> String {
         &clip_durations,
         output_fps,
     );
-    filters.push("[vc]null[vout]".to_string());
+    let hw_plan = hw_filters::HardwareFilterPlan::for_encoder(encoding.encoder());
+    filters.push(hw_plan.output_video_sink_filter().to_string());
     filters.push("[ac]anull[aout]".to_string());
 
     filters.join(";")
 }
-

@@ -55,6 +55,7 @@ export interface MediaAdapter {
   onNativeDrop?(handlers: NativeDropHandlers): Promise<Unsubscribe>;
   probeNativeMedia?(mediaId: string): Promise<{ duration: number } | null>;
   extractNativeWaveform?(mediaId: string, numPeaks?: number): Promise<number[] | null>;
+  extractNativeThumbnail?(mediaId: string, timeSec: number, width?: number): Promise<string | null>;
   getNativeFingerprint?(mediaId: string): Promise<{ size: number; mtimeMs?: number } | null>;
   releaseNativeMedia?(mediaId: string): Promise<void>;
 }

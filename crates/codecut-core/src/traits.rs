@@ -134,6 +134,16 @@ pub trait MediaEngine: Send + Sync {
         on_progress: &ProgressCallback,
     ) -> Result<Vec<f32>, CoreError>;
 
+    async fn extract_thumbnail(
+        &self,
+        _path: &UserMediaPath,
+        _time_sec: f64,
+        _width: u32,
+        _cancel: &CancellationFlag,
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        Ok(None)
+    }
+
     fn prefers_mobile_profile(&self) -> bool {
         false
     }

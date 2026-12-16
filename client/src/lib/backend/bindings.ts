@@ -23,6 +23,9 @@ async probeMedia(mediaId: string) : Promise<MediaProbeInfo> {
 async extractWaveform(mediaId: string, numPeaks: number | null) : Promise<number[]> {
     return await TAURI_INVOKE("extract_waveform", { mediaId, numPeaks });
 },
+async extractThumbnail(mediaId: string, timeSec: number, width: number | null) : Promise<string | null> {
+    return await TAURI_INVOKE("extract_thumbnail", { mediaId, timeSec, width });
+},
 async releaseMedia(mediaId: string) : Promise<boolean> {
     return await TAURI_INVOKE("release_media", { mediaId });
 },

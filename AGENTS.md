@@ -87,8 +87,8 @@ client/src/
   lib/exportRequest.ts        payload de export (Tauri y FormData)
   components/                 shell, lienzo, timeline, inspector
 crates/
-  codecut-core/               núcleo puro: modelos serde/specta, validación, grafo FFmpeg, jobs, cola, servicio
-  codecut-engine-cli/         motor desktop: spawn sin shell de ffmpeg/ffprobe/yt-dlp, GPU, probe, waveform, YouTube
+  codecut-core/               núcleo puro: modelos serde/specta, validación, grafo FFmpeg, caché de clips base por hash, filtros HW, jobs, cola, servicio
+  codecut-engine-cli/         motor desktop: spawn sin shell de ffmpeg/ffprobe/yt-dlp, GPU (incluyendo Linux VA-API), probe, waveform, thumbnails.rs, YouTube
   codecut-engine-android/     motor Android FOSS: libffmpeg.so/libffprobe.so en nativeLibraryDir, h264_mediacodec, perfil móvil y SAF/MediaStore (`content_uri.rs`)
   codecut-media-server/       micro-servidor 127.0.0.1:0 con token 256 bits, mediaId opaco, Range 206/416 y CORS WebView
 src-tauri/
@@ -104,6 +104,8 @@ scripts/
   build-ffmpeg-android.sh     compilación cruzada ARM64 (API 29) de x264, FreeType, HarfBuzz y FFmpeg 7.1.1 hacia `libffmpeg.so`/`libffprobe.so`
   setup-android.mjs           sincroniza plugin Kotlin, red loopback, ProGuard, Gradle/Manifest, fuentes TTF y jniLibs en `src-tauri/gen/android/`
 .github/workflows/
+  ci.yml                      CI automático (typecheck/build Vite, cargo fmt, cargo clippy en Ubuntu/Windows y librerías Android)
+  release.yml                 releases multiplataforma (`windows-latest`, `macos-latest`, `ubuntu-22.04`, `android-arm64`) con `SHA256SUMS.txt`
   android-apk.yml             workflow manual (`workflow_dispatch`) que compila y publica el APK ARM64 como Artifact
 ```
 

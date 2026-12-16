@@ -1,3 +1,5 @@
+import { backend } from './backend/index.ts';
+
 function isMobileMemoryProfile(): boolean {
   if (typeof navigator === 'undefined') return false;
   if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
@@ -11,6 +13,7 @@ const TILE_TARGET_WIDTH = 116;
 const MAX_TILES_PER_CLIP = IS_MOBILE_MEMORY ? 12 : 24;
 const THUMB_OUT_WIDTH = IS_MOBILE_MEMORY ? 144 : 224;
 const IDLE_RELEASE_MS = 3000;
+const NATIVE_FALLBACK_SLOW_MS = 1200;
 
 export interface TimelineTileSlot {
   index: number;
@@ -23,12 +26,14 @@ export type TimelineFrameListener = (timeKey: string, dataUrl: string) => void;
 interface PendingThumbnailJob {
   cacheKey: string;
   fileUrl: string;
+  mediaId?: string | null;
   timeSec: number;
   timeKey: string;
   listeners: Set<TimelineFrameListener>;
 }
 
 const frameCache = new Map<string, string>();
+const nativePreferredUrls = new Set<string>();
 const pendingQueue: PendingThumbnailJob[] = [];
 const inFlightByKey = new Map<string, PendingThumbnailJob>();
 
@@ -55,6 +60,7 @@ function setCachedFrame(key: string, dataUrl: string): void {
 
 export function invalidateFrameCache(fileUrl: string | null | undefined): void {
   if (!fileUrl) return;
+  nativePreferredUrls.delete(fileUrl);
   const prefix = `${fileUrl}|`;
   for (const key of frameCache.keys()) {
     if (key.startsWith(prefix)) frameCache.delete(key);
@@ -234,6 +240,31 @@ function pickNextJobIndex(): number {
   return 0;
 }
 
+async function captureFrameForJob(job: PendingThumbnailJob): Promise<string | null> {
+  const nativeExtractor = job.mediaId ? backend.media.extractNativeThumbnail : undefined;
+  if (nativeExtractor && job.mediaId && nativePreferredUrls.has(job.fileUrl)) {
+    const nativeFrame = await nativeExtractor(job.mediaId, job.timeSec, THUMB_OUT_WIDTH);
+    if (nativeFrame) return nativeFrame;
+  }
+
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const browserFrame = await captureFrame(job.fileUrl, job.timeSec);
+  const elapsedMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+
+  if (browserFrame) {
+    if (nativeExtractor && elapsedMs >= NATIVE_FALLBACK_SLOW_MS) {
+      nativePreferredUrls.add(job.fileUrl);
+    }
+    return browserFrame;
+  }
+
+  if (nativeExtractor && job.mediaId) {
+    nativePreferredUrls.add(job.fileUrl);
+    return nativeExtractor(job.mediaId, job.timeSec, THUMB_OUT_WIDTH);
+  }
+  return null;
+}
+
 async function drainQueue(): Promise<void> {
   if (isProcessing) return;
   isProcessing = true;
@@ -253,7 +284,7 @@ async function drainQueue(): Promise<void> {
       }
 
       const existing = frameCache.get(job.cacheKey);
-      const dataUrl = existing || await captureFrame(job.fileUrl, job.timeSec);
+      const dataUrl = existing || await captureFrameForJob(job);
       inFlightByKey.delete(job.cacheKey);
 
       if (dataUrl) {
@@ -278,6 +309,7 @@ export function requestTimelineFrame(
   timeSec: number,
   timeKey: string,
   onReady: TimelineFrameListener,
+  mediaId?: string | null,
 ): () => void {
   if (!fileUrl) return () => {};
   const cacheKey = makeCacheKey(fileUrl, timeKey);
@@ -292,12 +324,15 @@ export function requestTimelineFrame(
     job = {
       cacheKey,
       fileUrl,
+      mediaId: mediaId || null,
       timeSec,
       timeKey,
       listeners: new Set(),
     };
     inFlightByKey.set(cacheKey, job);
     pendingQueue.push(job);
+  } else if (mediaId && !job.mediaId) {
+    job.mediaId = mediaId;
   }
   job.listeners.add(onReady);
   void drainQueue();

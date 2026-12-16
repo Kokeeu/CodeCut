@@ -171,7 +171,9 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(String::as_str)
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
     }
 }
 
@@ -215,10 +217,7 @@ fn parse_request(stream: &mut TcpStream) -> Result<Option<Request>, io::Error> {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
-            headers.insert(
-                name.trim().to_ascii_lowercase(),
-                value.trim().to_string(),
-            );
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
         }
     }
     Ok(Some(Request {
@@ -275,11 +274,18 @@ fn write_response(
 
 fn cors_headers(config: &MediaServerConfig, request: &Request) -> Option<Vec<(String, String)>> {
     let origin = request.header("origin")?;
-    if !config.allowed_origins.iter().any(|allowed| allowed == origin) {
+    if !config
+        .allowed_origins
+        .iter()
+        .any(|allowed| allowed == origin)
+    {
         return None;
     }
     Some(vec![
-        ("Access-Control-Allow-Origin".to_string(), origin.to_string()),
+        (
+            "Access-Control-Allow-Origin".to_string(),
+            origin.to_string(),
+        ),
         ("Vary".to_string(), "Origin".to_string()),
         (
             "Access-Control-Allow-Methods".to_string(),
@@ -397,10 +403,7 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
 
     let resolution = resolve_range(request.header("range"), full_len);
     if matches!(resolution, RangeResolution::Unsatisfiable) {
-        extra.push((
-            "Content-Range".to_string(),
-            format!("bytes */{full_len}"),
-        ));
+        extra.push(("Content-Range".to_string(), format!("bytes */{full_len}")));
         extra.push(("Accept-Ranges".to_string(), "bytes".to_string()));
         extra.push(("Content-Length".to_string(), "0".to_string()));
         let _ = write_response(&mut stream, 416, &extra, None);
@@ -409,11 +412,9 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
 
     let (status, start, length) = match &resolution {
         RangeResolution::Full => (200u16, 0u64, full_len),
-        RangeResolution::Partial { start, end } => (
-            206u16,
-            *start,
-            end.saturating_sub(*start).saturating_add(1),
-        ),
+        RangeResolution::Partial { start, end } => {
+            (206u16, *start, end.saturating_sub(*start).saturating_add(1))
+        }
         RangeResolution::Unsatisfiable => (416u16, 0u64, 0u64),
     };
     extra.push(("Accept-Ranges".to_string(), "bytes".to_string()));
@@ -434,7 +435,12 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
     if request.method == "HEAD" {
         let _ = write_response(&mut stream, status, &extra, None);
     } else {
-        let _ = write_response(&mut stream, status, &extra, Some((&mut file, start, length)));
+        let _ = write_response(
+            &mut stream,
+            status,
+            &extra,
+            Some((&mut file, start, length)),
+        );
     }
 }
 

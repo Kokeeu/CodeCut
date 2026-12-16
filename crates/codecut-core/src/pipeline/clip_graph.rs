@@ -1,11 +1,9 @@
 use crate::constants::{AUDIO_RATE, BG_BRIGHTNESS, BG_SATURATION, OUTPUT_W};
 use crate::model::clip::{
-    build_ffmpeg_crop_filter, has_crop, normalize_crop, normalize_transform, ClipExport,
-    PipConfig,
+    build_ffmpeg_crop_filter, has_crop, normalize_crop, normalize_transform, ClipExport, PipConfig,
 };
 use crate::model::speed::atempo_chain;
 use crate::model::{clamp_finite, js_round};
-
 
 #[derive(Debug, Clone)]
 pub struct ClipGraphContext {
@@ -86,8 +84,7 @@ fn append_card_branch(
     let output_w = ctx.output_w_dyn;
     let output_h = ctx.output_h_dyn;
     let scale_factor = ctx.scale_factor;
-    let main_w = ((js_round((output_w as f64 * transform.scale) / 2.0) * 2.0) as i64)
-        .max(2);
+    let main_w = ((js_round((output_w as f64 * transform.scale) / 2.0) * 2.0) as i64).max(2);
     let fb = if ctx.show_frame_border {
         (js_round(3.0 * scale_factor) as i64).max(1)
     } else {
@@ -158,6 +155,7 @@ fn append_card_branch(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn append_clip_video_audio(
     filters: &mut Vec<String>,
     ctx: &ClipGraphContext,
@@ -166,11 +164,11 @@ pub fn append_clip_video_audio(
     seek_offset: f64,
     pip_input_index: Option<usize>,
     rating_overlay_input_index: Option<usize>,
+    capture_cache: bool,
 ) -> String {
     let output_w = ctx.output_w_dyn;
     let output_h = ctx.output_h_dyn;
     let output_fps = ctx.output_fps;
-    let scale_factor = ctx.scale_factor;
     let s = (clip.source_start.unwrap_or(0.0) - seek_offset).max(0.0);
     let e = (clip.source_end.unwrap_or(0.0) - seek_offset).max(0.0);
     let speed = clip.speed_value();
@@ -195,8 +193,7 @@ pub fn append_clip_video_audio(
     let audio = clip.audio.unwrap_or_default();
     let mut audio_filter = if clip.has_audio == Some(false) || audio.mute {
         format!(
-            "anullsrc=channel_layout=stereo:sample_rate={AUDIO_RATE},atrim=duration={:.3},asetpts=PTS-STARTPTS",
-            exact_dur
+            "anullsrc=channel_layout=stereo:sample_rate={AUDIO_RATE},atrim=duration={exact_dur:.3},asetpts=PTS-STARTPTS"
         )
     } else {
         let mut chain = format!(
@@ -235,10 +232,18 @@ pub fn append_clip_video_audio(
         ));
         chain
     };
+    let audio_out_label = if capture_cache {
+        format!("a{i}raw")
+    } else {
+        format!("a{i}")
+    };
     audio_filter.push_str(&format!(
-        ",aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts=stereo[a{i}]"
+        ",aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts=stereo[{audio_out_label}]"
     ));
     filters.push(audio_filter);
+    if capture_cache {
+        filters.push(format!("[a{i}raw]asplit=2[a{i}][a{i}cache]"));
+    }
 
     let is_cover = clip.video_layout.as_deref() == Some("cover");
     let intro_duration = if is_cover {
@@ -273,7 +278,7 @@ pub fn append_clip_video_audio(
             crop_active,
             &format!("s{i}cardTrim"),
             &format!("c{i}cardRaw"),
-            (clip_dur - intro_duration).max(0.02),
+            (exact_dur - intro_duration).max(0.02),
         );
         filters.push(format!("[c{i}cardRaw]settb=AVTB,setsar=1[c{i}card]"));
         filters.push(format!(
@@ -288,14 +293,74 @@ pub fn append_clip_video_audio(
             crop_active,
             &format!("s{i}raw"),
             &format!("c{i}base"),
-            clip_dur,
+            exact_dur,
         );
     }
 
+    let video_pre_label = if capture_cache {
+        format!("c{i}pre_raw")
+    } else {
+        format!("c{i}pre")
+    };
     filters.push(format!(
-        "[c{i}base]fps={output_fps},trim=duration={exact_dur:.3},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[c{i}pre]"
+        "[c{i}base]fps={output_fps},trim=duration={exact_dur:.3},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[{video_pre_label}]"
     ));
-    let mut composed_label = format!("c{i}pre");
+    if capture_cache {
+        filters.push(format!("[c{i}pre_raw]split=2[c{i}pre][c{i}cache]"));
+    }
+
+    append_clip_overlays(
+        filters,
+        ctx,
+        clip,
+        i,
+        format!("c{i}pre"),
+        pip_input_index,
+        rating_overlay_input_index,
+    )
+}
+
+pub fn append_cached_clip_video_audio(
+    filters: &mut Vec<String>,
+    ctx: &ClipGraphContext,
+    clip: &ClipExport,
+    i: usize,
+    pip_input_index: Option<usize>,
+    rating_overlay_input_index: Option<usize>,
+) -> String {
+    let exact_dur = clip.source_duration().max(1.0 / f64::from(ctx.output_fps));
+    filters.push(format!(
+        "[{i}:v]trim=duration={exact_dur:.3},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[c{i}pre]"
+    ));
+    filters.push(format!(
+        "[{i}:a]atrim=duration={exact_dur:.3},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts=stereo[a{i}]"
+    ));
+    append_clip_overlays(
+        filters,
+        ctx,
+        clip,
+        i,
+        format!("c{i}pre"),
+        pip_input_index,
+        rating_overlay_input_index,
+    )
+}
+
+fn append_clip_overlays(
+    filters: &mut Vec<String>,
+    ctx: &ClipGraphContext,
+    clip: &ClipExport,
+    i: usize,
+    mut composed_label: String,
+    pip_input_index: Option<usize>,
+    rating_overlay_input_index: Option<usize>,
+) -> String {
+    let output_w = ctx.output_w_dyn;
+    let output_h = ctx.output_h_dyn;
+    let output_fps = ctx.output_fps;
+    let scale_factor = ctx.scale_factor;
+    let speed = clip.speed_value();
+    let clip_dur = clip.source_duration();
 
     if let (Some(pip), Some(pip_idx)) = (&clip.pip, pip_input_index) {
         if pip.enabled {
@@ -305,18 +370,16 @@ pub fn append_clip_video_audio(
                 _ => 1.0,
             };
             let bw = if pip.border {
-                (js_round(clamp_finite(pip.border_width, 1.0, 40.0, 4.0) * scale_factor)
-                    as i64)
+                (js_round(clamp_finite(pip.border_width, 1.0, 40.0, 4.0) * scale_factor) as i64)
                     .max(1)
             } else {
                 0
             };
             let tot_w = rect.width + bw * 2;
             let tot_h = rect.height + bw * 2;
-            let br = (tot_w.min(tot_h) / 2).min(
-                js_round(clamp_finite(pip.border_radius, 0.0, 100.0, 0.0) * scale_factor)
-                    as i64,
-            );
+            let br = (tot_w.min(tot_h) / 2).min(js_round(
+                clamp_finite(pip.border_radius, 0.0, 100.0, 0.0) * scale_factor,
+            ) as i64);
             let pip_setpts = if speed != 1.0 {
                 format!("(PTS-STARTPTS)/{speed}")
             } else {
@@ -406,4 +469,3 @@ pub fn append_clip_video_audio(
 
     composed_label
 }
-

@@ -340,9 +340,8 @@ impl EncodingSettings {
     pub fn from_config(raw: &ExportConfigRaw) -> Self {
         let config = normalize_export_config(raw);
         let (width, height) = config.resolution.dimensions();
-        let raw_max_rate =
-            f64::from(config.resolution.bitrate_ceiling_kbps(config.quality))
-                * config.fps.bitrate_multiplier();
+        let raw_max_rate = f64::from(config.resolution.bitrate_ceiling_kbps(config.quality))
+            * config.fps.bitrate_multiplier();
         let max_rate_kbps = (js_round(raw_max_rate / 100.0) * 100.0) as u32;
         let preset = match config.quality {
             Quality::Medium => "fast",
@@ -438,4 +437,3 @@ impl MetaExport {
         self.blur_enabled != Some(false)
     }
 }
-

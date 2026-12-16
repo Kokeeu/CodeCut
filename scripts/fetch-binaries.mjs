@@ -32,7 +32,7 @@
 // }
 
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,8 @@ function parseArgs(argv) {
       for (const name of names) assertSafeName(name, '--only');
       args.only = names;
       i += 1;
+    } else {
+      throw new Error(`Argumento desconocido: "${argv[i]}". Usa --platform <plataforma> [--only <lista>].`);
     }
   }
   return args;
@@ -162,9 +164,14 @@ async function main() {
       throw new Error(`${platform}/${name}: la ruta de salida sale de src-tauri/binaries/.`);
     }
     const tempPath = `${targetPath}.tmp`;
-    await writeFile(tempPath, bytes);
-    if (!platform.startsWith('win32')) await chmod(tempPath, 0o755);
-    await rename(tempPath, targetPath);
+    try {
+      await writeFile(tempPath, bytes);
+      if (!platform.startsWith('win32')) await chmod(tempPath, 0o755);
+      await rename(tempPath, targetPath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
     console.log(`ok ${path.relative(outputDir, targetPath)} (${bytes.length} bytes, sha256 verificado)`);
   }
 }

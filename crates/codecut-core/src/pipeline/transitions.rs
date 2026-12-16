@@ -33,10 +33,7 @@ pub fn append_transition_graph(
     let mut group_labels: Vec<(String, String)> = Vec::with_capacity(groups.len());
     for (g, indices) in groups.iter().enumerate() {
         if indices.len() == 1 {
-            group_labels.push((
-                format!("c{}", indices[0]),
-                format!("a{}", indices[0]),
-            ));
+            group_labels.push((format!("c{}", indices[0]), format!("a{}", indices[0])));
         } else {
             let v = format!("g{g}v");
             let a = format!("g{g}a");

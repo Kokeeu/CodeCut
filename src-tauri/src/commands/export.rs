@@ -82,9 +82,7 @@ fn collect_contiguous_overlays(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn begin_export_staging(
-    state: State<'_, AppState>,
-) -> Result<ExportStagingDto, String> {
+pub async fn begin_export_staging(state: State<'_, AppState>) -> Result<ExportStagingDto, String> {
     let staging_id = uuid::Uuid::new_v4().to_string();
     let temp_root = state.temp_root.clone();
     let dir_id = staging_id.clone();
@@ -160,9 +158,7 @@ fn validate_base64_png_length(
     } else {
         0
     };
-    let decoded_len = (bytes.len() / 4)
-        .saturating_mul(3)
-        .saturating_sub(padding);
+    let decoded_len = (bytes.len() / 4).saturating_mul(3).saturating_sub(padding);
     if decoded_len as u64 > max_bytes {
         return Err(format!(
             "El overlay {kind_label} {} supera el tamaño máximo permitido.",
@@ -184,12 +180,7 @@ fn decode_base64_overlay(
     for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
         let is_last = chunk_idx + 1 == total_chunks;
         let (b0, b1, b2, b3) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-        let invalid = || {
-            format!(
-                "El overlay {kind_label} {} no es un PNG válido.",
-                index + 1
-            )
-        };
+        let invalid = || format!("El overlay {kind_label} {} no es un PNG válido.", index + 1);
         let v0 = decode_base64_byte(b0).ok_or_else(invalid)?;
         let v1 = decode_base64_byte(b1).ok_or_else(invalid)?;
         output.push((v0 << 2) | (v1 >> 4));
@@ -213,7 +204,9 @@ fn decode_base64_overlay(
     Ok(output)
 }
 
-fn resolve_overlay_meta(kind_raw: &str) -> Result<(OverlayKind, &'static str, usize, &'static str), String> {
+fn resolve_overlay_meta(
+    kind_raw: &str,
+) -> Result<(OverlayKind, &'static str, usize, &'static str), String> {
     match kind_raw {
         "rating" => Ok((
             OverlayKind::Rating,
@@ -367,13 +360,11 @@ pub async fn start_export_command(
     }
 
     let staged = match request.staging_id.as_deref() {
-        Some(id) if !id.is_empty() => Some(
-            state
-                .take_pending_export_staging(id)
-                .ok_or_else(|| {
-                    "La sesión temporal de exportación ya no está disponible.".to_string()
-                })?,
-        ),
+        Some(id) if !id.is_empty() => {
+            Some(state.take_pending_export_staging(id).ok_or_else(|| {
+                "La sesión temporal de exportación ya no está disponible.".to_string()
+            })?)
+        }
         _ => None,
     };
 
@@ -437,10 +428,7 @@ pub async fn start_export_command(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn cancel_export(
-    state: State<'_, AppState>,
-    job_id: String,
-) -> Result<bool, String> {
+pub async fn cancel_export(state: State<'_, AppState>, job_id: String) -> Result<bool, String> {
     // El staging solo se libera cuando el job ya es terminal (purga, guardado o cierre),
     // nunca aquí: FFmpeg puede seguir leyendo los overlays tras pedir la cancelación.
     Ok(state.jobs.cancel_job(&JobId(job_id)).await)
@@ -495,9 +483,7 @@ pub async fn save_export(
         let Some(file_path) = picked else {
             return Ok(None);
         };
-        let destination: PathBuf = file_path
-            .into_path()
-            .map_err(crate::errors::public_error)?;
+        let destination: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let destination_for_copy = destination.clone();
         let source_for_copy = source.clone();
         tauri::async_runtime::spawn_blocking(move || {
