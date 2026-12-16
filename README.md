@@ -106,4 +106,4 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 
 ## Versión
 
-v0.18 — Aplicación de escritorio nativa en Tauri v2 + workspace Rust, cliente 100 % TypeScript estricto, badges 2.0 procedurales, temas/plantillas personalizadas, revinculación nativa de medios e importación YouTube hasta 4K.
+v0.19 — Pista de audio independiente con normalización `loudnorm`, capas de imagen y stickers, color por clip y fondos `blur`/`solid`/`gradient`/`cover`, guardado híbrido (biblioteca local y archivos `.codecut`), retirada del modo navegador y límites ampliados (50 videos, 120 clips), sobre la base nativa Tauri v2 + Rust de v0.18.
