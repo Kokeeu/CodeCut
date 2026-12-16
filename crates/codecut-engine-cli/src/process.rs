@@ -231,7 +231,6 @@ pub async fn run_capture(
         Err(_) => {
             guard.terminate_tree();
             guard.escalate();
-            drop(guard);
             Err(CoreError::internal("External process timed out."))
         }
     }
