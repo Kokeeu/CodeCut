@@ -186,7 +186,7 @@ pub async fn extract_thumbnail(
 
     let started = Instant::now();
     let mut bytes: Vec<u8> = Vec::with_capacity(16 * 1024);
-    let mut chunk = [0u8; 16 * 1024];
+    let mut chunk = vec![0u8; 16 * 1024];
 
     loop {
         if cancel.is_cancelled() {

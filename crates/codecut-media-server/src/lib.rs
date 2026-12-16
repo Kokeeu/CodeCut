@@ -258,7 +258,7 @@ fn write_response(
     if let Some((file, start, length)) = body {
         file.seek(SeekFrom::Start(start))?;
         let mut remaining = length;
-        let mut buffer = [0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 64 * 1024];
         while remaining > 0 {
             let to_read = remaining.min(buffer.len() as u64) as usize;
             let read = file.read(&mut buffer[..to_read])?;

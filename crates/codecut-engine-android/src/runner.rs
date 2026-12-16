@@ -56,7 +56,7 @@ pub async fn run_ffmpeg_impl(
     let mut tracker = ProgressTracker::new();
     let mut recent: Vec<String> = Vec::new();
     let mut buffer = String::new();
-    let mut chunk = [0u8; 8192];
+    let mut chunk = vec![0u8; 8192];
     let mut last_progress_at = Instant::now();
     let stall = Duration::from_secs(STALL_TIMEOUT_SECS);
 

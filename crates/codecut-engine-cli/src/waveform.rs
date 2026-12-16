@@ -96,7 +96,8 @@ pub async fn extract_waveform_with_peaks(
     let mut in_bucket: u64 = 0;
     let mut processed: u64 = 0;
     let mut leftover: Vec<u8> = Vec::with_capacity(3);
-    let mut chunk = [0u8; 64 * 1024];
+    // Buffer en heap para no inflar el Future async en el stack de 1 MB de Windows.
+    let mut chunk = vec![0u8; 64 * 1024];
     let mut last_reported: f64 = 0.0;
 
     loop {
