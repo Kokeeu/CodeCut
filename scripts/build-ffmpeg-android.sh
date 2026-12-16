@@ -247,8 +247,8 @@ for required_flag in \
   "CONFIG_H264_MEDIACODEC_ENCODER 1" \
   "CONFIG_XFADE_FILTER 1" \
   "CONFIG_GBLUR_FILTER 1"; do
-  if ! grep -q "$required_flag" ffbuild/config.h; then
-    echo "[build-ffmpeg-android] Error: falta capacidad requerida en ffbuild/config.h: $required_flag" >&2
+  if ! grep -q "$required_flag" config_components.h config.h; then
+    echo "[build-ffmpeg-android] Error: falta capacidad requerida en FFmpeg: $required_flag" >&2
     exit 1
   fi
 done
