@@ -19,6 +19,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -63,7 +64,12 @@ class PickVideoArgs {
 
 @TauriPlugin
 class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
-    private val ioExecutor = Executors.newCachedThreadPool()
+    private val ioExecutor = Executors.newFixedThreadPool(4)
+
+    companion object {
+        private const val MAX_PROJECT_TEXT_BYTES = 25L * 1024L * 1024L
+        private const val MAX_FILENAME_BYTES = 180
+    }
 
     @Command
     fun prepareRuntime(invoke: Invoke) {
@@ -122,11 +128,26 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     return@execute
                 }
 
-                val cacheRoot = File(args.cacheDir).canonicalFile.apply { mkdirs() }
-                val uriDir = File(cacheRoot, sha256Prefix(args.uri)).apply { mkdirs() }
+                val appCacheRoot = activity.cacheDir.canonicalFile
+                val cacheRoot = File(args.cacheDir).canonicalFile
+                if (cacheRoot.path != appCacheRoot.path &&
+                    !cacheRoot.path.startsWith(appCacheRoot.path + File.separator)
+                ) {
+                    invoke.reject("Ruta de caché SAF fuera de los límites permitidos.")
+                    return@execute
+                }
+                cacheRoot.mkdirs()
+
+                val uriDir = File(cacheRoot, sha256Prefix(args.uri)).canonicalFile
+                if (!uriDir.path.startsWith(cacheRoot.path + File.separator)) {
+                    invoke.reject("Ruta de caché SAF fuera de los límites permitidos.")
+                    return@execute
+                }
+                uriDir.mkdirs()
+
                 val safeName = sanitizeFilename(meta.displayName)
                 val targetFile = File(uriDir, safeName).canonicalFile
-                if (!targetFile.path.startsWith(cacheRoot.path + File.separator)) {
+                if (!targetFile.path.startsWith(uriDir.path + File.separator)) {
                     invoke.reject("Ruta de caché SAF fuera de los límites permitidos.")
                     return@execute
                 }
@@ -137,7 +158,9 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     (meta.mtimeMs == null || kotlin.math.abs(targetFile.lastModified() - meta.mtimeMs) < 2000L)
 
                 var finalSize = if (canReuse) targetFile.length() else 0L
-                if (!canReuse) {
+                if (canReuse) {
+                    uriDir.setLastModified(System.currentTimeMillis())
+                } else {
                     val tempFile = File(uriDir, "$safeName.${System.nanoTime()}.tmp")
                     try {
                         val input = activity.contentResolver.openInputStream(uri)
@@ -166,13 +189,11 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                         if (meta.mtimeMs != null && meta.mtimeMs > 0L) {
                             tempFile.setLastModified(meta.mtimeMs)
                         }
-                        if (targetFile.exists()) {
-                            targetFile.delete()
-                        }
                         if (!tempFile.renameTo(targetFile)) {
                             tempFile.copyTo(targetFile, overwrite = true)
                             tempFile.delete()
                         }
+                        uriDir.setLastModified(System.currentTimeMillis())
                         finalSize = written
                     } catch (copyEx: Exception) {
                         tempFile.delete()
@@ -231,8 +252,12 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
 
         ioExecutor.execute {
             try {
-                val sourceFile = File(args.sourcePath)
-                if (!sourceFile.isFile || !sourceFile.canRead()) {
+                val appCacheRoot = activity.cacheDir.canonicalFile
+                val sourceFile = File(args.sourcePath).canonicalFile
+                if (!sourceFile.path.startsWith(appCacheRoot.path + File.separator) ||
+                    !sourceFile.isFile ||
+                    !sourceFile.canRead()
+                ) {
                     invoke.reject("El video exportado ya no está disponible.")
                     return@execute
                 }
@@ -276,7 +301,7 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     }
                     resolver.update(insertedUri, finalizeValues, null, null)
                 } catch (writeEx: Exception) {
-                    resolver.delete(insertedUri, null, null)
+                    runCatching { resolver.delete(insertedUri, null, null) }
                     throw writeEx
                 }
 
@@ -330,7 +355,11 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         }
         ioExecutor.execute {
             try {
-                val output = activity.contentResolver.openOutputStream(uri, "wt")
+                val output = try {
+                    activity.contentResolver.openOutputStream(uri, "wt")
+                } catch (_: Exception) {
+                    null
+                }
                     ?: activity.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
                 output.use { stream ->
@@ -354,7 +383,10 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(args.mimeType, "text/plain"))
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf(args.mimeType, "text/plain", "application/octet-stream")
+                )
             }
             startActivityForResult(invoke, intent, "openTextDocumentResult")
         } catch (ex: Exception) {
@@ -379,10 +411,30 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         }
         ioExecutor.execute {
             try {
-                val meta = queryUriMetadata(uri)
+                val meta = queryUriMetadata(uri, "proyecto.json")
+                if (meta.size > 0L && meta.size > MAX_PROJECT_TEXT_BYTES) {
+                    invoke.reject("El archivo de proyecto supera el tamaño máximo permitido.")
+                    return@execute
+                }
                 val input = activity.contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("No se pudo leer el archivo de proyecto.")
-                val text = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val text = input.use { stream ->
+                    val outBytes = ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_PROJECT_TEXT_BYTES) {
+                            throw IllegalArgumentException(
+                                "El archivo de proyecto supera el tamaño máximo permitido."
+                            )
+                        }
+                        outBytes.write(buffer, 0, read)
+                    }
+                    outBytes.toString(Charsets.UTF_8.name())
+                }
                 val out = JSObject()
                 out.put("cancelled", false)
                 out.put("name", meta.displayName)
@@ -445,8 +497,8 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         val mtimeMs: Long?
     )
 
-    private fun queryUriMetadata(uri: Uri): UriMetadata {
-        var displayName = "video.mp4"
+    private fun queryUriMetadata(uri: Uri, defaultName: String = "video.mp4"): UriMetadata {
+        var displayName = defaultName
         var size = -1L
         var mtimeMs: Long? = null
         val projection = arrayOf(
@@ -513,12 +565,24 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
             val ttfEntries = entries.filter { it.endsWith(".ttf", ignoreCase = true) }
             if (ttfEntries.isEmpty()) continue
             for (name in ttfEntries) {
-                val outFile = File(targetDir, sanitizeFilename(name))
+                val safeName = sanitizeFilename(name)
+                val outFile = File(targetDir, safeName)
                 if (outFile.isFile && outFile.length() > 0L) continue
-                assetManager.open("$prefix/$name").use { input ->
-                    FileOutputStream(outFile).use { output ->
-                        input.copyTo(output)
+                val tempFile = File(targetDir, "$safeName.${System.nanoTime()}.tmp")
+                try {
+                    assetManager.open("$prefix/$name").use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            input.copyTo(output)
+                            output.flush()
+                        }
                     }
+                    if (!tempFile.renameTo(outFile)) {
+                        tempFile.copyTo(outFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                } catch (ex: Exception) {
+                    tempFile.delete()
+                    throw ex
                 }
             }
             return
@@ -530,23 +594,67 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         return digest.take(16).joinToString("") { "%02x".format(it) }
     }
 
+    private fun truncateUtf8Bytes(text: String, maxBytes: Int): String {
+        if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
+        val builder = StringBuilder()
+        var used = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val piece = text.substring(i, i + charCount)
+            val pieceBytes = piece.toByteArray(Charsets.UTF_8).size
+            if (used + pieceBytes > maxBytes) break
+            builder.append(piece)
+            used += pieceBytes
+            i += charCount
+        }
+        return builder.toString()
+    }
+
+    private fun splitSafeExtension(name: String): Pair<String, String> {
+        val dot = name.lastIndexOf('.')
+        if (dot <= 0 || dot >= name.length - 1) return name to ""
+        val ext = name.substring(dot + 1)
+        val isSafeExt = ext.length in 1..8 && ext.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+        return if (isSafeExt) {
+            name.substring(0, dot) to name.substring(dot)
+        } else {
+            name to ""
+        }
+    }
+
     private fun sanitizeFilename(raw: String): String {
         val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
         val cleaned = base.replace(Regex("[\\x00-\\x1F/:*?\"<>|\\\\]"), "_").trim('.', ' ')
         if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") return "video.mp4"
-        return cleaned.take(120)
+        val (stem, ext) = splitSafeExtension(cleaned)
+        val stemBudget = (MAX_FILENAME_BYTES - ext.toByteArray(Charsets.UTF_8).size).coerceAtLeast(16)
+        val truncatedStem = truncateUtf8Bytes(stem, stemBudget).trim('.', ' ')
+        return if (truncatedStem.isEmpty()) {
+            if (ext.isEmpty()) "video.mp4" else "video$ext"
+        } else {
+            "$truncatedStem$ext"
+        }
     }
 
     private fun ensureMp4Extension(name: String): String {
-        return if (name.endsWith(".mp4", ignoreCase = true)) name else "$name.mp4"
+        if (name.endsWith(".mp4", ignoreCase = true)) return name
+        val stem = truncateUtf8Bytes(name, MAX_FILENAME_BYTES - 4).trim('.', ' ')
+        return if (stem.isEmpty()) "video.mp4" else "$stem.mp4"
     }
 
     private fun sanitizeRelativeMoviesDir(raw: String): String {
         val normalized = raw.trim().replace('\\', '/').trim('/')
-        return if (normalized.startsWith("${Environment.DIRECTORY_MOVIES}/") && !normalized.contains("..")) {
-            normalized
-        } else {
-            "${Environment.DIRECTORY_MOVIES}/Codecut"
-        }
+        val segments = normalized.split('/')
+        val validSegments = segments.size >= 2 &&
+            segments[0] == Environment.DIRECTORY_MOVIES &&
+            segments.all { seg ->
+                seg.isNotEmpty() &&
+                    seg != "." &&
+                    seg != ".." &&
+                    seg.none { it.code < 0x20 || it == '\u007F' }
+            }
+        return if (validSegments) normalized else "${Environment.DIRECTORY_MOVIES}/Codecut"
     }
 }

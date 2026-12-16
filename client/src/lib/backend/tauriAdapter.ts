@@ -65,9 +65,7 @@ function isAndroidTauriRuntime(): boolean {
 
 const IS_ANDROID = isAndroidTauriRuntime();
 
-type NativeRegisteredMediaItem = Awaited<ReturnType<typeof commands.registerMediaPaths>>[number] & {
-  sourceUri?: string | null;
-};
+type NativeRegisteredMediaItem = Awaited<ReturnType<typeof commands.registerMediaPaths>>[number];
 
 async function fetchHealth(): Promise<HealthInfo> {
   const data = await callCommand<Awaited<ReturnType<typeof commands.getHealth>>>('getHealth');
@@ -474,6 +472,12 @@ export const tauriBackend: BackendAdapter = {
     extractMetadata: (file) => extractMediaMetadata(file),
     registerNativePaths: (paths, quota) => expandAndRegister(paths, quota),
     pickNativeMedia: async (quota) => {
+      if (IS_ANDROID) {
+        // En Android usar ACTION_OPEN_DOCUMENT (CodecutAndroidPlugin.pickVideo) para obtener permisos SAF persistibles.
+        const uris = await callCommand<string[]>('pickNativeMedia');
+        if (!Array.isArray(uris) || uris.length === 0) return [];
+        return expandAndRegister(uris, quota);
+      }
       const selected = await openDialog({
         multiple: true,
         directory: false,

@@ -5,7 +5,7 @@ Eres el agente del workspace Rust de Codecut. Tu árbol es `crates/`. La guía d
 ## DAG de dependencias (obligatorio)
 
 - `codecut-core` no depende de `tauri`, `axum`, `codecut-engine-*` ni de `codecut-media-server`. Solo `serde`/`serde_json`, `specta` (tipos), `thiserror`, `tokio` (sync/time), `uuid`, `url` y `tracing`.
-- `codecut-engine-*` depende solo de `codecut-core`. `src-tauri` y `codecut-server` ensamblan core + motor.
+- `codecut-engine-*` depende solo de `codecut-core`. `src-tauri` y `codecut-server` (opcional, post-Fase 5) ensamblan core + motor.
 - Ningún comando de `src-tauri/src/commands/` construye filtros FFmpeg ni ejecuta procesos: delega en `codecut-core` y en el motor.
 
 ## Higiene

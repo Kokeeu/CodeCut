@@ -123,14 +123,8 @@ pub async fn cancel_export_staging(
     Ok(false)
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct JsonOverlayUpload {
-    staging_id: String,
-    kind: String,
-    index: usize,
-    data_base64: String,
-}
+// Primeros 60 bits de PNG_SIGNATURE (\x89PNG\r\n\x1a\n) en base64 RFC 4648.
+const PNG_BASE64_PREFIX: &str = "iVBORw0KGg";
 
 fn decode_base64_byte(byte: u8) -> Option<u8> {
     match byte {
@@ -143,14 +137,17 @@ fn decode_base64_byte(byte: u8) -> Option<u8> {
     }
 }
 
-fn decode_base64_overlay(
+fn validate_base64_png_length(
     encoded: &str,
     max_bytes: u64,
     kind_label: &str,
     index: usize,
-) -> Result<Vec<u8>, String> {
+) -> Result<usize, String> {
     let bytes = encoded.as_bytes();
-    if bytes.is_empty() || bytes.len() % 4 != 0 {
+    if bytes.len() < PNG_BASE64_PREFIX.len()
+        || bytes.len() % 4 != 0
+        || !encoded.starts_with(PNG_BASE64_PREFIX)
+    {
         return Err(format!(
             "El overlay {kind_label} {} no es un PNG válido.",
             index + 1
@@ -172,6 +169,16 @@ fn decode_base64_overlay(
             index + 1
         ));
     }
+    Ok(decoded_len)
+}
+
+fn decode_base64_overlay(
+    encoded: &str,
+    decoded_len: usize,
+    kind_label: &str,
+    index: usize,
+) -> Result<Vec<u8>, String> {
+    let bytes = encoded.as_bytes();
     let mut output = Vec::with_capacity(decoded_len);
     let total_chunks = bytes.len() / 4;
     for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
@@ -233,88 +240,116 @@ pub fn upload_export_overlay(
     request: tauri::ipc::Request<'_>,
 ) -> Result<(), String> {
     let max_bytes = MAX_OVERLAY_FILE_MB * 1024 * 1024;
-    let (staging_id, kind, kind_label, max_count, file_prefix, index, bytes): (
-        String,
+    let (staging_id, kind, file_prefix, index, temp_dir, bytes): (
+        &str,
         OverlayKind,
         &'static str,
         usize,
-        &'static str,
-        usize,
+        Arc<ManagedTempDir>,
         Cow<'_, [u8]>,
     ) = match request.body() {
         tauri::ipc::InvokeBody::Raw(raw_bytes) => {
-            let staging_id = header_str(&request, "x-staging-id")?.to_string();
+            let staging_id = header_str(&request, "x-staging-id")?;
             let kind_raw = header_str(&request, "x-overlay-kind")?;
             let index_raw = header_str(&request, "x-overlay-index")?;
             let (kind, kind_label, max_count, file_prefix) = resolve_overlay_meta(kind_raw)?;
             let index: usize = index_raw
                 .parse()
                 .map_err(|_| "Índice de overlay no válido.".to_string())?;
-            (
-                staging_id,
-                kind,
-                kind_label,
-                max_count,
-                file_prefix,
-                index,
-                Cow::Borrowed(raw_bytes.as_slice()),
-            )
-        }
-        tauri::ipc::InvokeBody::Json(value) => {
-            let payload = JsonOverlayUpload::deserialize(value)
-                .map_err(|_| "El overlay debe enviarse como datos binarios PNG.".to_string())?;
-            let staging_id = payload.staging_id.trim().to_string();
-            if staging_id.is_empty() {
-                return Err("Falta la sesión temporal de exportación.".to_string());
-            }
-            let (kind, kind_label, max_count, file_prefix) = resolve_overlay_meta(payload.kind.trim())?;
-            if payload.index >= max_count {
+            if index >= max_count {
                 return Err(format!(
                     "Hay demasiados overlays {kind_label}. El máximo es {max_count}."
                 ));
             }
-            let decoded =
-                decode_base64_overlay(payload.data_base64.trim(), max_bytes, kind_label, payload.index)?;
+            if raw_bytes.len() as u64 > max_bytes {
+                return Err(format!(
+                    "El overlay {kind_label} {} supera el tamaño máximo permitido.",
+                    index + 1
+                ));
+            }
+            if !raw_bytes.starts_with(&PNG_SIGNATURE) {
+                return Err(format!(
+                    "El overlay {kind_label} {} no es un PNG válido.",
+                    index + 1
+                ));
+            }
+            let temp_dir = state.check_pending_export_staging_quota(
+                staging_id,
+                kind,
+                index,
+                raw_bytes.len() as u64,
+            )?;
             (
                 staging_id,
                 kind,
-                kind_label,
-                max_count,
                 file_prefix,
-                payload.index,
+                index,
+                temp_dir,
+                Cow::Borrowed(raw_bytes.as_slice()),
+            )
+        }
+        tauri::ipc::InvokeBody::Json(value) => {
+            let object = value
+                .as_object()
+                .ok_or_else(|| "El overlay debe enviarse como datos binarios PNG.".to_string())?;
+            let staging_id = object
+                .get("stagingId")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| "Falta la sesión temporal de exportación.".to_string())?;
+            let kind_raw = object
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .ok_or_else(|| "Tipo de overlay no válido.".to_string())?;
+            let (kind, kind_label, max_count, file_prefix) = resolve_overlay_meta(kind_raw)?;
+            let index_u64 = object
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| "Índice de overlay no válido.".to_string())?;
+            let index = usize::try_from(index_u64)
+                .map_err(|_| "Índice de overlay no válido.".to_string())?;
+            if index >= max_count {
+                return Err(format!(
+                    "Hay demasiados overlays {kind_label}. El máximo es {max_count}."
+                ));
+            }
+            let encoded = object
+                .get("dataBase64")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .ok_or_else(|| "El overlay debe enviarse como datos binarios PNG.".to_string())?;
+            let decoded_len = validate_base64_png_length(encoded, max_bytes, kind_label, index)?;
+            let temp_dir = state.check_pending_export_staging_quota(
+                staging_id,
+                kind,
+                index,
+                decoded_len as u64,
+            )?;
+            let decoded = decode_base64_overlay(encoded, decoded_len, kind_label, index)?;
+            if !decoded.starts_with(&PNG_SIGNATURE) {
+                return Err(format!(
+                    "El overlay {kind_label} {} no es un PNG válido.",
+                    index + 1
+                ));
+            }
+            (
+                staging_id,
+                kind,
+                file_prefix,
+                index,
+                temp_dir,
                 Cow::Owned(decoded),
             )
         }
     };
 
-    if index >= max_count {
-        return Err(format!(
-            "Hay demasiados overlays {kind_label}. El máximo es {max_count}."
-        ));
-    }
-
-    if bytes.len() as u64 > max_bytes {
-        return Err(format!(
-            "El overlay {kind_label} {} supera el tamaño máximo permitido.",
-            index + 1
-        ));
-    }
-    if !bytes.starts_with(&PNG_SIGNATURE) {
-        return Err(format!(
-            "El overlay {kind_label} {} no es un PNG válido.",
-            index + 1
-        ));
-    }
-
-    let temp_dir = state
-        .get_pending_export_staging_dir(&staging_id)
-        .ok_or_else(|| "La sesión temporal de exportación ya no está disponible.".to_string())?;
+    let written_bytes = bytes.len() as u64;
     let written = temp_dir
         .write_file(&format!("{file_prefix}-{index}.png"), bytes.as_ref())
         .map_err(crate::errors::core_error)?;
-    if !state.record_pending_export_overlay(&staging_id, kind, index, written) {
-        return Err("La sesión temporal de exportación ya no está disponible.".to_string());
-    }
+    state.record_pending_export_overlay(staging_id, kind, index, written, written_bytes)?;
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 # Codecut 9:16 — Guía de agentes
 
-Editor vertical 9:16 (TikTok, Reels, Shorts) de escritorio sobre Tauri v2, Rust y React + TypeScript estricto:
+Editor vertical 9:16 (TikTok, Reels, Shorts) de escritorio y Android (FOSS) sobre Tauri v2, Rust y React + TypeScript estricto:
 
 - `client/` — React 18 + Vite + Tailwind + TypeScript estricto (`allowJs: false`). Agente: `client/AGENTS.md`.
 - `crates/` — workspace Rust (`codecut-core`, `codecut-engine-cli`, `codecut-engine-android`, `codecut-media-server`). Agente: `crates/AGENTS.md`.
@@ -122,17 +122,17 @@ Capas de cada clip (compuestas antes del `xfade` para que las transiciones afect
 Export (cola de hasta 2 jobs concurrentes, staging binario por job en `ManagedTempDir`):
 
 1. `begin_export_staging` → `{ stagingId }`.
-2. `upload_export_overlay` — payload binario crudo (`tauri::ipc::Request`) con cabeceras `x-staging-id`, `x-overlay-kind`, `x-overlay-index`.
+2. `upload_export_overlay` — payload binario crudo (`tauri::ipc::Request`, `InvokeBody::Raw`) con cabeceras `x-staging-id`, `x-overlay-kind`, `x-overlay-index` en escritorio, o `InvokeBody::Json` (`{ stagingId, kind, index, dataBase64 }`) en Android WebView, con validación previa de firma PNG y cuota total por sesión (256 MB).
 3. `start_export_command` — `{ stagingId, mediaIds, clips, transitions, meta, exportConfig }` → `{ jobId }`.
 4. Evento tipado `export-progress` + consulta `get_export_job`.
-5. `save_export` (diálogo nativo «Guardar como…», mueve/copia el MP4 final y borra el job) o `cancel_export` / `cancel_export_staging`.
+5. `save_export` (diálogo nativo «Guardar como…» en escritorio o `Movies/Codecut/` vía `MediaStore` en Android; mueve/copia el MP4 final y borra el job) o `cancel_export` / `cancel_export_staging`.
 
-YouTube (solo videos públicos individuales; sin playlists, directos, cookies ni contenido protegido; runtime JS `deno` → `node` → `bun` → `qjs`):
+YouTube (solo videos públicos individuales en escritorio; sin playlists, directos, cookies ni contenido protegido; runtime JS `deno` → `node` → `bun` → `qjs`):
 
 1. `youtube_health`
-2. `start_youtube_imports` — `{ urls, maxHeight }` → `{ batchId, jobs }`.
+2. `start_youtube_import` — `{ urls, maxHeight }` → `YoutubeJobDto[]`.
 3. Evento tipado `youtube-progress` + consulta `get_youtube_job`.
-4. `take_youtube_media` (registra el video descargado en `MediaRegistry` devolviendo `mediaId` y URL de rango local).
+4. `get_youtube_output` (registra el video descargado en `MediaRegistry` devolviendo `mediaId`, `sourcePath` y URL de rango local).
 5. `cancel_youtube_import`.
 
 ## Reglas de trabajo

@@ -327,19 +327,19 @@ export default memo(function LeftSidebar({
       <div className="flex-1 overflow-y-auto p-2 scrollbar-thin">
         {activeTab === 'media' && (
           <div
-            onDragOver={(e) => { e.preventDefault(); setMediaDragging(true); }}
-            onDragLeave={(e) => {
+            onDragOver={backend.capabilities.dragDropEnabled ? (e) => { e.preventDefault(); setMediaDragging(true); } : undefined}
+            onDragLeave={backend.capabilities.dragDropEnabled ? (e) => {
               if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
                 setMediaDragging(false);
               }
-            }}
-            onDrop={(e) => {
+            } : undefined}
+            onDrop={backend.capabilities.dragDropEnabled ? (e) => {
               setMediaDragging(false);
               uploaderRef.current?.handleDropEvent(e);
-            }}
+            } : undefined}
             className={[
               'flex flex-col gap-2 animate-fade-in rounded-xl transition-colors min-h-full',
-              mediaDragging ? 'ring-2 ring-dashed ring-accent bg-accent/10 p-1.5' : '',
+              mediaDragging && backend.capabilities.dragDropEnabled ? 'ring-2 ring-dashed ring-accent bg-accent/10 p-1.5' : '',
             ].join(' ')}
           >
             <div className="sticky top-0 z-10 flex flex-col gap-1.5 pb-2 border-b border-glass-border/70 bg-editor-panel/95 backdrop-blur-md -mx-2 px-2 pt-0.5">

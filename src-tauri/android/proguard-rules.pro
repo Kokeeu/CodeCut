@@ -1,4 +1,5 @@
 # Preservar el plugin Android de Codecut y sus comandos anotados para Tauri v2
+-keepattributes RuntimeVisibleAnnotations
 -keep class com.codecut.editor.CodecutAndroidPlugin { *; }
 -keep class com.codecut.editor.ResolveContentUriArgs { *; }
 -keep class com.codecut.editor.CanReadUriArgs { *; }

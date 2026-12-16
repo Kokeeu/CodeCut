@@ -5,6 +5,8 @@ use codecut_core::traits::{CancellationFlag, MediaEngine};
 use codecut_media_server::MediaId;
 use serde::Serialize;
 use tauri::State;
+#[cfg(not(target_os = "android"))]
+use tauri_plugin_dialog::DialogExt;
 
 use crate::state::AppState;
 
@@ -19,7 +21,7 @@ pub struct RegisteredMedia {
     pub url: String,
     pub name: String,
     pub source_path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub source_uri: Option<String>,
 }
 
@@ -93,6 +95,44 @@ pub fn fingerprint_for_path(path: &Path) -> Option<MediaFingerprintDto> {
         size: metadata.len(),
         mtime_ms,
     })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_native_media(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = &app;
+        state.ensure_android_runtime().await;
+        let bridge = state.require_android_bridge()?;
+        bridge.pick_video_uris(true).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = &state;
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .add_filter("Videos", &VIDEO_EXTENSIONS)
+                .blocking_pick_files()
+        })
+        .await
+        .map_err(crate::errors::public_error)?;
+        let Some(files) = picked else {
+            return Ok(Vec::new());
+        };
+        let mut paths = Vec::with_capacity(files.len());
+        for file_path in files {
+            let path = file_path
+                .into_path()
+                .map_err(crate::errors::public_error)?;
+            paths.push(path.to_string_lossy().into_owned());
+        }
+        Ok(paths)
+    }
 }
 
 #[tauri::command]

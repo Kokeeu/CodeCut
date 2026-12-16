@@ -1165,29 +1165,29 @@ export default function useProjectState() {
     const missingKeys = new Set((missing || []).map((entry) => missingKey(entry.name, entry.sourcePath, entry.sourceUri)));
     const available = withSource.filter((entry) => !missingKeys.has(missingKey(entry.name, entry.sourcePath, entry.sourceUri)));
     if (available.length === 0) return new Map();
-    const isAndroid = backend.capabilities.platform === 'android';
-    const requestPaths = available
-      .map((entry) => (isAndroid && entry.sourceUri ? entry.sourceUri : (entry.sourcePath || entry.sourceUri || '')))
-      .filter(Boolean);
-    if (requestPaths.length === 0) return new Map();
-    let metas: MediaFileMeta[] = [];
-    try {
-      metas = await backend.media.registerNativePaths(requestPaths);
-    } catch {
-      return new Map();
-    }
-    const bySource = new Map<string, MediaFileMeta>();
-    (metas || []).forEach((metaItem) => {
-      if (metaItem.sourceUri) bySource.set(`uri:${metaItem.sourceUri}`, metaItem);
-      if (metaItem.sourcePath) bySource.set(metaItem.sourcePath, metaItem);
-      if (metaItem.name) bySource.set(`name:${metaItem.name}`, metaItem);
-    });
+
+    // Registrar por archivo priorizando sourcePath (caché local aún válida) y cayendo a sourceUri
+    // (rehidratación SAF) para no tumbar todo el lote si un content:// temporal expiró.
     const resolved = new Map<string, ResolvedNativeMedia>();
     for (const entry of available) {
-      const metaItem = (entry.sourceUri ? bySource.get(`uri:${entry.sourceUri}`) : undefined)
-        || (entry.sourcePath ? bySource.get(entry.sourcePath) : undefined)
-        || bySource.get(`name:${entry.name}`);
+      const candidates: string[] = [];
+      if (entry.sourcePath) candidates.push(entry.sourcePath);
+      if (entry.sourceUri && entry.sourceUri !== entry.sourcePath) candidates.push(entry.sourceUri);
+
+      let metaItem: MediaFileMeta | undefined;
+      for (const candidate of candidates) {
+        try {
+          const registered = await backend.media.registerNativePaths([candidate]);
+          if (registered?.[0]?.url && registered[0].mediaId) {
+            metaItem = registered[0];
+            break;
+          }
+        } catch {
+          // Intentar con el siguiente origen (p. ej. sourceUri si expiró la caché o viceversa).
+        }
+      }
       if (!metaItem?.url || !metaItem.mediaId) continue;
+
       let duration = metaItem.duration || entry.duration || 0;
       let thumbnail = metaItem.thumbnail || null;
       if (!duration || !thumbnail) {
@@ -1195,7 +1195,12 @@ export default function useProjectState() {
         duration = duration || probed.duration || 0;
         thumbnail = thumbnail || probed.thumbnail || null;
       }
-      resolved.set(entry.id, { ...metaItem, duration, thumbnail });
+      resolved.set(entry.id, {
+        ...metaItem,
+        ...(entry.sourceUri && !metaItem.sourceUri ? { sourceUri: entry.sourceUri } : {}),
+        duration,
+        thumbnail,
+      });
     }
     return resolved;
   }, []);

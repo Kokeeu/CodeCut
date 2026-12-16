@@ -83,6 +83,7 @@ interface SnapGuides {
 
 interface AudioBoostNode {
   ctx: AudioContext;
+  source: MediaElementAudioSourceNode;
   gain: GainNode;
 }
 
@@ -239,13 +240,25 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const seekTargetRef = useRef<number | null>(null);
   const inlineInputRef = useRef<HTMLTextAreaElement>(null);
   const offsetRef = useRef(currentOffset);
+  const clipRef = useRef<ProjectClip | null | undefined>(clip);
   const clipIdRef = useRef<string | undefined>(clip?.id);
+  const incomingRef = useRef<VideoPreviewIncoming | null | undefined>(incoming);
+  const transStylesRef = useRef<ReturnType<typeof getPreviewTransitionStyles> | null>(null);
   const lastBgPaintRef = useRef(0);
+  const lastInBgPaintRef = useRef(0);
+  const pinchRef = useRef<{ active: boolean; startDist: number; baseTransform: TransformSpec | null }>({
+    active: false,
+    startDist: 0,
+    baseTransform: null,
+  });
   const audioBoostMapRef = useRef<WeakMap<HTMLVideoElement, AudioBoostNode>>(new WeakMap());
+  const boostedVideosRef = useRef<Set<HTMLVideoElement>>(new Set());
   const sharedAudioCtxRef = useRef<AudioContext | null>(null);
   offsetRef.current = currentOffset;
   isPlayingRef.current = isPlaying;
+  clipRef.current = clip;
   clipIdRef.current = clip?.id;
+  incomingRef.current = incoming;
 
   const curClipId = clip?.id ?? null;
   const standbyTargetId = incoming?.clip?.id ?? nextClip?.clip?.id ?? null;
@@ -303,8 +316,9 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
           const gainNode = ctx.createGain();
           source.connect(gainNode);
           gainNode.connect(ctx.destination);
-          boostNode = { ctx, gain: gainNode };
+          boostNode = { ctx, source, gain: gainNode };
           audioBoostMapRef.current.set(v, boostNode);
+          boostedVideosRef.current.add(v);
         } catch {
           // Fall back to standard HTMLMediaElement volume clamping.
         }
@@ -441,6 +455,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   useLayoutEffect(() => {
     endedRef.current = false;
     isEndingRef.current = false;
+    seekTargetRef.current = null;
     const v = videoRef.current;
     if (!v || !clip) return undefined;
     if (rewindRef.current) {
@@ -541,14 +556,31 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     () => (incoming ? getPreviewTransitionStyles(incoming.type, incoming.progress) : null),
     [incoming]
   );
+  transStylesRef.current = transStyles;
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !clip) return;
     const audio = clip.audio || { volume: 1, mute: false };
     const gain = transStyles ? transStyles.audioOut : 1;
     const rawTarget = Math.max(0, Math.min(2, (audio.volume ?? 1) * clipAudioGain(audio, currentOffset, clip) * gain));
-    applyVideoAudioGain(v, rawTarget, Boolean(audio.mute), isPlayingRef.current);
-  }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles, activeSlot]);
+    applyVideoAudioGain(v, rawTarget, Boolean(audio.mute), isPlaying);
+  }, [clip, clip?.audio?.volume, clip?.audio?.mute, clip?.audio?.fadeIn, clip?.audio?.fadeOut, currentOffset, transStyles, isPlaying, activeSlot]);
+
+  useEffect(() => {
+    const live0 = slot0VideoRef.current;
+    const live1 = slot1VideoRef.current;
+    for (const el of Array.from(boostedVideosRef.current)) {
+      if (el !== live0 && el !== live1) {
+        const node = audioBoostMapRef.current.get(el);
+        if (node) {
+          try { node.source.disconnect(); } catch (_) { /* ignore */ }
+          try { node.gain.disconnect(); } catch (_) { /* ignore */ }
+          audioBoostMapRef.current.delete(el);
+        }
+        boostedVideosRef.current.delete(el);
+      }
+    }
+  }, [activeSlot, clip?.id, fileUrl, incoming?.clip?.id, incoming?.fileUrl, nextClip?.clip?.id, nextClip?.fileUrl]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -602,23 +634,29 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !clip) return;
-    if (isPlaying && v.paused) {
-      const seeking = seekTargetRef.current !== null
-        && Math.abs(v.currentTime - seekTargetRef.current) > 0.05;
-      if (seeking) {
-        v.play().catch(() => {});
-        pipVideoRef.current?.play?.().catch(() => {});
-      } else if (v.currentTime >= (clip.sourceEnd ?? 0) - (1 / OUTPUT_FPS)) {
-        if (!endedRef.current) {
-          endedRef.current = true;
-          isEndingRef.current = true;
-          onClipEnded?.();
-        }
-      } else {
-        v.play().catch(() => {});
-        pipVideoRef.current?.play?.().catch(() => {});
+    if (isPlaying) {
+      if (sharedAudioCtxRef.current?.state === 'suspended') {
+        sharedAudioCtxRef.current.resume().catch(() => {});
       }
-    } else if (!isPlaying && !v.paused) {
+      if (v.paused) {
+        const seeking = seekTargetRef.current !== null
+          && Math.abs(v.currentTime - seekTargetRef.current) > 0.05;
+        if (seeking) {
+          v.play().catch(() => {});
+          pipVideoRef.current?.play?.().catch(() => {});
+        } else if (v.currentTime >= (clip.sourceEnd ?? 0) - (1 / OUTPUT_FPS)) {
+          if (!endedRef.current) {
+            endedRef.current = true;
+            isEndingRef.current = true;
+            throttledTimeUpdate.cancel?.();
+            onClipEnded?.(clip.id);
+          }
+        } else {
+          v.play().catch(() => {});
+          pipVideoRef.current?.play?.().catch(() => {});
+        }
+      }
+    } else if (!v.paused) {
       v.pause();
       pipVideoRef.current?.pause?.();
     }
@@ -632,29 +670,32 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         inPipRef.current?.pause?.();
       }
     }
-  }, [isPlaying, clip?.id, incoming?.clip?.id, clip?.sourceEnd, activeSlot, onClipEnded]);
+  }, [isPlaying, clip?.id, incoming?.clip?.id, clip?.sourceEnd, activeSlot, throttledTimeUpdate, onClipEnded]);
 
+  // Cueing único al entrar en transición o pre-cueing en standby (evita re-seeks a 30 Hz durante playback).
   useLayoutEffect(() => {
     const iv = inVideoRef.current;
     if (!iv) return undefined;
 
-    if (incoming?.clip) {
-      const inClip = incoming.clip;
-      const tt = (inClip.sourceStart ?? 0) + Math.max(0, incoming.sourceOffset || 0);
+    const currentIncoming = incomingRef.current;
+    if (currentIncoming?.clip) {
+      const inClip = currentIncoming.clip;
+      const startOffset = Math.max(0, currentIncoming.sourceOffset || 0);
+      const tt = (inClip.sourceStart ?? 0) + startOffset;
       const rate = Math.max(0.0625, Math.min(16, inClip.speed || 1));
       const audio = inClip.audio || { volume: 1, mute: false };
-      const gain = transStyles ? transStyles.audioIn : 1;
+      const gain = transStylesRef.current ? transStylesRef.current.audioIn : 1;
       const syncTolerance = isPlayingRef.current ? 0.12 : 0.03;
       const paint = () => paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
 
       const syncIncoming = () => {
         if (Math.abs(iv.currentTime - tt) > syncTolerance) {
           iv.currentTime = tt;
-          if (inPipRef.current) inPipRef.current.currentTime = Math.max(0, incoming.sourceOffset || 0);
+          if (inPipRef.current) inPipRef.current.currentTime = startOffset;
         }
         if (iv.playbackRate !== rate) iv.playbackRate = rate;
         if (inPipRef.current && inPipRef.current.playbackRate !== rate) inPipRef.current.playbackRate = rate;
-        const desiredGain = (audio.volume ?? 1) * clipAudioGain(audio, incoming.sourceOffset, inClip) * gain;
+        const desiredGain = (audio.volume ?? 1) * clipAudioGain(audio, startOffset, inClip) * gain;
         applyVideoAudioGain(iv, desiredGain, Boolean(audio.mute), isPlayingRef.current);
         paint();
         if (isPlayingRef.current && iv.paused) {
@@ -727,8 +768,8 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       iv.removeEventListener('seeked', paint);
     };
   }, [
-    incoming,
-    transStyles,
+    incoming?.clip?.id,
+    incoming?.fileUrl,
     nextClip?.clip?.id,
     nextClip?.clip?.sourceStart,
     nextClip?.clip?.speed,
@@ -740,53 +781,87 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     activeSlot,
   ]);
 
+  // Actualización ligera por frame de transición: ganancia de audio y scrubbing manual en pausa.
+  useEffect(() => {
+    const iv = inVideoRef.current;
+    const currentIncoming = incomingRef.current;
+    if (!iv || !currentIncoming?.clip) return;
+    const inClip = currentIncoming.clip;
+    const sourceOffset = Math.max(0, currentIncoming.sourceOffset || 0);
+    const audio = inClip.audio || { volume: 1, mute: false };
+    const gain = transStyles ? transStyles.audioIn : 1;
+    const desiredGain = (audio.volume ?? 1) * clipAudioGain(audio, sourceOffset, inClip) * gain;
+    applyVideoAudioGain(iv, desiredGain, Boolean(audio.mute), isPlaying);
+    if (!isPlaying && iv.readyState >= 1) {
+      const tt = (inClip.sourceStart ?? 0) + sourceOffset;
+      if (Math.abs(iv.currentTime - tt) > 0.03) {
+        iv.currentTime = tt;
+        if (inPipRef.current) inPipRef.current.currentTime = sourceOffset;
+      }
+      paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
+    } else if (isPlaying) {
+      const now = performance.now();
+      if (now - lastInBgPaintRef.current > 33) {
+        lastInBgPaintRef.current = now;
+        paintBackgroundFrame(inBgCanvasRef.current, iv, inClip);
+      }
+    }
+  }, [incoming?.clip?.id, incoming?.sourceOffset, transStyles, isPlaying, activeSlot]);
+
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return undefined;
     const onWheel = (e: WheelEvent) => {
-      if (!clip || !onTransformChange) return;
+      const activeClip = clipRef.current;
+      if (!activeClip || !onTransformChange) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('[data-text-item]') || target?.closest('[data-text-handle]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-inline-editor]')) return;
       e.preventDefault();
-      const cur = clip.transform || { x: 0, y: 0, scale: 1 };
+      const cur = activeClip.transform || { x: 0, y: 0, scale: 1 };
       const factor = Math.exp(-e.deltaY * 0.0015);
       const scale = clamp(cur.scale * factor, 0.1, 4);
       onTransformChange({ ...cur, scale });
     };
     card.addEventListener('wheel', onWheel, { passive: false });
 
-    let pinchStartDist = 0;
-    let pinchBaseTransform: TransformSpec | null = null;
-
     const onTouchStart = (e: TouchEvent) => {
-      if (!clip || !onTransformChange || e.touches.length !== 2) {
-        pinchStartDist = 0;
-        pinchBaseTransform = null;
+      const activeClip = clipRef.current;
+      if (!activeClip || !onTransformChange || e.touches.length !== 2) {
+        pinchRef.current = { active: false, startDist: 0, baseTransform: null };
         return;
       }
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('[data-inline-editor]') || target?.closest('[data-text-toolbar]')) return;
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStartDist = Math.hypot(dx, dy);
-      pinchBaseTransform = clip.transform || { x: 0, y: 0, scale: 1 };
+      pinchRef.current = {
+        active: true,
+        startDist: Math.hypot(dx, dy),
+        baseTransform: activeClip.transform || { x: 0, y: 0, scale: 1 },
+      };
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      pendingDragEventRef.current = null;
       dragRef.current = null;
+      setSnapGuides(null);
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!onTransformChange || !pinchBaseTransform || e.touches.length !== 2 || pinchStartDist <= 10) return;
+      const pinch = pinchRef.current;
+      if (!onTransformChange || !pinch.active || !pinch.baseTransform || e.touches.length !== 2 || pinch.startDist <= 10) return;
       e.preventDefault();
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.hypot(dx, dy);
-      const nextScale = clamp(pinchBaseTransform.scale * (dist / pinchStartDist), 0.1, 4);
-      onTransformChange({ ...pinchBaseTransform, scale: nextScale });
+      const nextScale = clamp(pinch.baseTransform.scale * (dist / pinch.startDist), 0.1, 4);
+      onTransformChange({ ...pinch.baseTransform, scale: nextScale });
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
-        pinchStartDist = 0;
-        pinchBaseTransform = null;
+        pinchRef.current = { active: false, startDist: 0, baseTransform: null };
       }
     };
 
@@ -801,7 +876,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       card.removeEventListener('touchend', onTouchEnd);
       card.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [clip, onTransformChange]);
+  }, [onTransformChange]);
 
   useLayoutEffect(() => {
     if (!selectedTextId) {
@@ -835,6 +910,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   }, [selectedTextId, texts, cardH, clip?.id, fontsTick, meta?.themeId]);
 
   const startVideoDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary || pinchRef.current.active) return;
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest('[data-inline-editor]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-text-handle]')) return;
     setEditingTextId(null);
@@ -924,6 +1000,15 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
+    for (const el of Array.from(boostedVideosRef.current)) {
+      const node = audioBoostMapRef.current.get(el);
+      if (node) {
+        try { node.source.disconnect(); } catch (_) { /* ignore */ }
+        try { node.gain.disconnect(); } catch (_) { /* ignore */ }
+        audioBoostMapRef.current.delete(el);
+      }
+    }
+    boostedVideosRef.current.clear();
     if (sharedAudioCtxRef.current) {
       sharedAudioCtxRef.current.close().catch(() => {});
       sharedAudioCtxRef.current = null;
@@ -998,7 +1083,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
+    if (pinchRef.current.active || !dragRef.current) return;
     pendingDragEventRef.current = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey };
     if (dragRafRef.current) return;
     dragRafRef.current = requestAnimationFrame(() => {

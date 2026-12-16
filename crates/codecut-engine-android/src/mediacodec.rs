@@ -33,6 +33,13 @@ impl MediaCodecCache {
             Err(poisoned) => *poisoned.into_inner() = Some(value),
         }
     }
+
+    pub fn clear(&self) {
+        match self.state.lock() {
+            Ok(mut guard) => *guard = None,
+            Err(poisoned) => *poisoned.into_inner() = None,
+        }
+    }
 }
 
 fn smoke_args() -> Vec<String> {
@@ -48,6 +55,12 @@ fn smoke_args() -> Vec<String> {
         VideoEncoder::MediaCodec.ffmpeg_name().to_string(),
         "-b:v".to_string(),
         "2000k".to_string(),
+        "-maxrate".to_string(),
+        "3000k".to_string(),
+        "-bufsize".to_string(),
+        "6000k".to_string(),
+        "-profile:v".to_string(),
+        "high".to_string(),
         "-pix_fmt".to_string(),
         "yuv420p".to_string(),
         "-f".to_string(),
@@ -71,8 +84,12 @@ pub async fn probe_mediacodec_encoder(
     .await;
     let listed = match listed {
         Ok(output) if output.success => output,
-        _ => {
-            cache.set(None);
+        Ok(_) => return None,
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "Transient failure probing Android FFmpeg encoders"
+            );
             return None;
         }
     };
@@ -83,17 +100,25 @@ pub async fn probe_mediacodec_encoder(
         cache.set(None);
         return None;
     }
-    let smoke = run_capture(ffmpeg_path, &smoke_args(), PROBE_TIMEOUT).await;
-    if let Ok(output) = smoke {
-        if output.success {
+    match run_capture(ffmpeg_path, &smoke_args(), PROBE_TIMEOUT).await {
+        Ok(output) if output.success => {
             tracing::info!(
                 encoder = VideoEncoder::MediaCodec.ffmpeg_name(),
                 "Android MediaCodec H.264 hardware encoder available"
             );
             cache.set(Some(VideoEncoder::MediaCodec));
-            return Some(VideoEncoder::MediaCodec);
+            Some(VideoEncoder::MediaCodec)
+        }
+        Ok(_) => {
+            cache.set(None);
+            None
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "Transient failure running Android MediaCodec smoke test"
+            );
+            None
         }
     }
-    cache.set(None);
-    None
 }

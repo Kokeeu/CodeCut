@@ -214,6 +214,8 @@ impl AndroidEngine {
 
     pub fn configure_native_lib_dir(&self, native_lib_dir: PathBuf) {
         self.resolver.configure_native_lib_dir(native_lib_dir);
+        self.mediacodec_cache.clear();
+        self.probe_cache.clear();
     }
 
     pub fn probe_cache(&self) -> &ProbeCache {

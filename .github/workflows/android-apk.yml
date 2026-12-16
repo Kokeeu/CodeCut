@@ -89,24 +89,40 @@ jobs:
           echo "SDK: $SDK_ROOT"
           echo "NDK: $NDK_DIR"
 
-      - name: Caché de FFmpeg/FFprobe ARM64
+      - name: Restaurar caché de FFmpeg/FFprobe ARM64
         id: ffmpeg-cache
         if: ${{ inputs.include_ffmpeg != false }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: src-tauri/binaries/android/arm64-v8a
-          key: ffmpeg-android-arm64-7.1.1-api29-v1-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
-          save-always: true
+          key: ffmpeg-android-arm64-7.1.1-api29-v2-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
+
+      - name: Verificar binarios FFmpeg/FFprobe restaurados
+        id: ffmpeg-ready
+        if: ${{ inputs.include_ffmpeg != false }}
+        run: |
+          if [ -x src-tauri/binaries/android/arm64-v8a/libffmpeg.so ] && [ -x src-tauri/binaries/android/arm64-v8a/libffprobe.so ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Instalar herramientas para compilar FFmpeg ARM64
-        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-ready.outputs.ready != 'true' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build cmake pkg-config nasm curl xz-utils file
 
       - name: Compilar FFmpeg y FFprobe ARM64 (API 29)
-        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-ready.outputs.ready != 'true' }}
         run: bash scripts/build-ffmpeg-android.sh
+
+      - name: Guardar caché de FFmpeg/FFprobe ARM64 compilados
+        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-ready.outputs.ready != 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: src-tauri/binaries/android/arm64-v8a
+          key: ffmpeg-android-arm64-7.1.1-api29-v2-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
 
       - name: Instalar dependencias del cliente y verificar TypeScript
         run: |
@@ -153,10 +169,19 @@ jobs:
 
           if [ "$BUILD_MODE" = "release" ]; then
             if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+              if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+                echo "Error: ANDROID_KEYSTORE_BASE64 está definido pero faltan ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS o ANDROID_KEY_PASSWORD." >&2
+                exit 1
+              fi
               KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-              echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
-              BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
               ALIGNED_APK="$RUNNER_TEMP/codecut-aligned.apk"
+              trap 'rm -f "${KEYSTORE_PATH:-}" "${ALIGNED_APK:-}"' EXIT
+              (
+                umask 077
+                echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+              )
+              chmod 600 "$KEYSTORE_PATH"
+              BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
               FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-release-signed.apk"
 
               "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$SOURCE_APK" "$ALIGNED_APK"

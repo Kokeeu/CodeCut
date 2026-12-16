@@ -7,7 +7,7 @@ use codecut_core::progress::ProgressTracker;
 use codecut_core::traits::{BinaryResolver, CancellationFlag, LogCallback, ProgressCallback};
 use tokio::io::{AsyncReadExt, BufReader};
 
-use crate::process::{build_command, kill_child_tree, ProcessGuard};
+use crate::process::{build_command, kill_child_tree, wait_child_with_cancel, ProcessGuard};
 use crate::AndroidBinaryResolver;
 
 fn drain_lines(buffer: &mut String) -> Vec<String> {
@@ -44,8 +44,9 @@ pub async fn run_ffmpeg_impl(
             CoreError::Io(error)
         }
     })?;
-    let guard = ProcessGuard::attach(&child);
+    let mut guard = ProcessGuard::attach(&child);
     let Some(stderr) = child.stderr.take() else {
+        kill_child_tree(&mut child, &mut guard).await;
         return Err(CoreError::internal("FFmpeg stderr is not available."));
     };
     let mut reader = BufReader::new(stderr);
@@ -79,11 +80,11 @@ pub async fn run_ffmpeg_impl(
 
     loop {
         if cancel.is_cancelled() {
-            kill_child_tree(&mut child, &guard).await;
+            kill_child_tree(&mut child, &mut guard).await;
             return Err(CoreError::Cancelled);
         }
         if last_progress_at.elapsed() > stall {
-            kill_child_tree(&mut child, &guard).await;
+            kill_child_tree(&mut child, &mut guard).await;
             return Err(CoreError::internal(
                 "FFmpeg stopped responding for 5 minutes",
             ));
@@ -97,7 +98,7 @@ pub async fn run_ffmpeg_impl(
                 }
             }
             Ok(Err(error)) => {
-                kill_child_tree(&mut child, &guard).await;
+                kill_child_tree(&mut child, &mut guard).await;
                 return Err(CoreError::Io(error));
             }
             Err(_) => continue,
@@ -108,11 +109,8 @@ pub async fn run_ffmpeg_impl(
         let rest = buffer.clone();
         report_line(&rest, &mut tracker, &mut recent, &mut last_progress_at);
     }
-    if cancel.is_cancelled() {
-        kill_child_tree(&mut child, &guard).await;
-        return Err(CoreError::Cancelled);
-    }
-    let status = child.wait().await.map_err(CoreError::Io)?;
+    let status =
+        wait_child_with_cancel(&mut child, &mut guard, cancel, Duration::from_secs(30)).await?;
     if status.success() {
         on_progress(1.0);
         on_log("end", "");

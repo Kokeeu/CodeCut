@@ -1,4 +1,5 @@
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use codecut_core::error::CoreError;
 use codecut_core::temp::UserMediaPath;
@@ -6,10 +7,12 @@ use codecut_core::traits::{BinaryResolver, CancellationFlag, ProgressCallback};
 use tokio::io::{AsyncReadExt, BufReader};
 
 use crate::probe::{probe_media, ProbeCache};
-use crate::process::{build_command, kill_child_tree, ProcessGuard};
+use crate::process::{build_command, kill_child_tree, wait_child_with_cancel, ProcessGuard};
 use crate::AndroidBinaryResolver;
 
 pub const DEFAULT_WAVEFORM_PEAKS: usize = 200;
+const WAVEFORM_STALL_TIMEOUT: Duration = Duration::from_secs(120);
+const FINAL_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub async fn extract_waveform_impl(
     resolver: &AndroidBinaryResolver,
@@ -85,8 +88,9 @@ pub async fn extract_waveform_with_peaks(
             CoreError::Io(error)
         }
     })?;
-    let guard = ProcessGuard::attach(&child);
+    let mut guard = ProcessGuard::attach(&child);
     let Some(stdout) = child.stdout.take() else {
+        kill_child_tree(&mut child, &mut guard).await;
         return Err(CoreError::internal("FFmpeg stdout is not available."));
     };
     let mut reader = BufReader::new(stdout);
@@ -98,22 +102,32 @@ pub async fn extract_waveform_with_peaks(
     let mut leftover: Vec<u8> = Vec::with_capacity(3);
     let mut chunk = [0u8; 64 * 1024];
     let mut last_reported: f64 = 0.0;
+    let mut last_activity_at = Instant::now();
 
     loop {
         if cancel.is_cancelled() {
-            kill_child_tree(&mut child, &guard).await;
+            kill_child_tree(&mut child, &mut guard).await;
             return Err(CoreError::Cancelled);
         }
+        if last_activity_at.elapsed() > WAVEFORM_STALL_TIMEOUT {
+            kill_child_tree(&mut child, &mut guard).await;
+            return Err(CoreError::internal(
+                "FFmpeg stopped responding while extracting waveform.",
+            ));
+        }
         let read = match tokio::time::timeout(
-            std::time::Duration::from_millis(250),
+            Duration::from_millis(250),
             reader.read(&mut chunk),
         )
         .await
         {
             Ok(Ok(0)) => break,
-            Ok(Ok(read)) => read,
+            Ok(Ok(read)) => {
+                last_activity_at = Instant::now();
+                read
+            }
             Ok(Err(error)) => {
-                kill_child_tree(&mut child, &guard).await;
+                kill_child_tree(&mut child, &mut guard).await;
                 return Err(CoreError::Io(error));
             }
             Err(_) => continue,
@@ -146,7 +160,7 @@ pub async fn extract_waveform_with_peaks(
         }
     }
 
-    let status = child.wait().await.map_err(CoreError::Io)?;
+    let status = wait_child_with_cancel(&mut child, &mut guard, cancel, FINAL_WAIT_TIMEOUT).await?;
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }

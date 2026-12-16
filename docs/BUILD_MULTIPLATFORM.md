@@ -90,7 +90,7 @@ En Android API 29+ (SELinux W^X), los ejecutables lanzados por la app deben vivi
 Requisitos de la compilación de `ffmpeg` ARM64 (GPLv3):
 - Compilado para `aarch64-linux-android` (API 29+) con:
   - `--enable-gpl --enable-libx264 --enable-jni --enable-mediacodec` (habilita `h264_mediacodec` + fallback `libx264`)
-  - `--enable-libfreetype --enable-filter=drawtext` (para textos `typewriter`/`karaoke` con las 17 fuentes TTF empaquetadas)
+  - `--enable-libfreetype --enable-libharfbuzz --enable-filter=drawtext` (para textos `typewriter`/`karaoke` con las 17 fuentes TTF empaquetadas)
   - Filtros estándar (`scale`, `crop`, `gblur`, `eq`, `overlay`, `alphamerge`, `xfade`, `acrossfade`, `atempo`, `drawbox`).
   - Binario estático o acompañado de sus `.so` en `jniLibs/arm64-v8a/` (`process.rs` antepone `nativeLibraryDir` a `LD_LIBRARY_PATH`).
 
@@ -163,7 +163,8 @@ El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.git
 ### 3.6 Notas de arquitectura Android
 
 - **Fuentes TTF:** `CodecutAndroidPlugin.prepareRuntime()` extrae las 17 fuentes TTF del APK hacia `filesDir/fonts/` al arrancar para que `libffmpeg.so` pueda leerlas con `fontfile=` (respaldo del sistema: `/system/fonts/Roboto-Bold.ttf`).
-- **Galería (SAF `content://`):** los videos elegidos se leen de forma estrictamente solo lectura vía `ContentResolver` y se almacenan en caché confinada (`cacheDir/codecut-saf-cache/`, tope 2 GB con evicción LRU que nunca borra medios activos en `MediaRegistry`). Los originales de la galería nunca se modifican ni borran.
+- **Galería (SAF `content://`):** `pick_native_media` abre `ACTION_OPEN_DOCUMENT` con `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`; los videos elegidos se leen de forma estrictamente solo lectura vía `ContentResolver` y se almacenan en caché confinada (`cacheDir/codecut-saf-cache/`, tope 2 GB con evicción LRU que protege medios activos en `MediaRegistry` y copias `.tmp` en curso). Los originales de la galería nunca se modifican ni borran.
+- **Overlays PNG en Android WebView:** como el WebView Android de Tauri v2 envía `postMessage` JSON en lugar de cuerpo binario crudo, `tauriAdapter.ts` transfiere cada PNG como `{ stagingId, kind, index, dataBase64 }` y `upload_export_overlay` valida sesión, cuota total (256 MB) y firma PNG antes de decodificar y escribir en `ManagedTempDir`.
 - **Exportación (`Movies/Codecut/`):** `save_export` guarda el MP4 final mediante `MediaStore.Video.Media` (`RELATIVE_PATH = Movies/Codecut`, `IS_PENDING = 1 → 0`), visible inmediatamente en la galería del dispositivo, y elimina `ManagedTempDir` al concluir.
 - **YouTube en Android:** desactivado por diseño (`capabilities.youtubeEnabled = false`; `yt-dlp` no se empaqueta en el APK).
 

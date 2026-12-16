@@ -16,8 +16,9 @@ pub type PlatformEngine = codecut_engine_cli::CliEngine;
 pub type PlatformEngine = codecut_engine_android::AndroidEngine;
 
 const MAX_PENDING_EXPORT_STAGINGS: usize = 16;
+const MAX_PENDING_STAGING_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OverlayKind {
     Rating,
     Text,
@@ -27,6 +28,8 @@ pub struct PendingExportStaging {
     pub temp_dir: Arc<ManagedTempDir>,
     pub rating_overlays: BTreeMap<usize, PathBuf>,
     pub text_overlays: BTreeMap<usize, PathBuf>,
+    pub overlay_sizes: HashMap<(OverlayKind, usize), u64>,
+    pub total_bytes: u64,
     pub created_at_ms: i64,
 }
 
@@ -71,51 +74,66 @@ impl AppState {
         {
             let _ = self
                 .android_runtime
-                .get_or_init(|| async {
-                    let info = match &self.android_bridge {
-                        Some(bridge) => match bridge.prepare_runtime().await {
-                            Ok(info) => Some(info),
-                            Err(error) => {
-                                tracing::warn!(
-                                    error = %error,
-                                    "No se pudo preparar el runtime nativo de Android"
-                                );
-                                None
-                            }
-                        },
-                        None => None,
+                .get_or_try_init(|| async {
+                    let Some(bridge) = &self.android_bridge else {
+                        return Err(());
                     };
-                    if let Some(ref runtime) = info {
-                        self.engine
-                            .configure_native_lib_dir(runtime.native_lib_dir.clone());
-                    }
-                    let fonts_dir = info
-                        .as_ref()
-                        .map(|runtime| runtime.fonts_dir.clone())
-                        .filter(|dir| dir.join("Inter-Bold.ttf").is_file())
-                        .unwrap_or_else(|| self.fonts_dir.clone());
-                    let saf_root = info
-                        .as_ref()
-                        .map(|runtime| runtime.saf_cache_dir.clone())
-                        .unwrap_or_else(|| self.temp_root.join("saf-cache"));
-                    let saf_cache =
-                        match codecut_engine_android::content_uri::ContentUriCache::new(saf_root) {
-                            Ok(cache) => {
-                                cache.cleanup_stale_temps();
-                                Some(Arc::new(cache))
-                            }
-                            Err(error) => {
-                                tracing::warn!(
-                                    error = %error,
-                                    "No se pudo inicializar la caché SAF de Android"
-                                );
-                                None
-                            }
-                        };
-                    AndroidRuntimeResolved {
+                    let runtime = match bridge.prepare_runtime().await {
+                        Ok(info) => info,
+                        Err(error) => {
+                            tracing::warn!(
+                                error = %error,
+                                "No se pudo preparar el runtime nativo de Android"
+                            );
+                            return Err(());
+                        }
+                    };
+                    self.engine
+                        .configure_native_lib_dir(runtime.native_lib_dir.clone());
+                    let fallback_fonts_dir = self.fonts_dir.clone();
+                    let runtime_fonts_dir = runtime.fonts_dir.clone();
+                    let saf_root = runtime.saf_cache_dir.clone();
+                    let (fonts_dir, saf_cache) = match tauri::async_runtime::spawn_blocking(
+                        move || {
+                            let resolved_fonts =
+                                if runtime_fonts_dir.join("Inter-Bold.ttf").is_file() {
+                                    runtime_fonts_dir
+                                } else {
+                                    fallback_fonts_dir
+                                };
+                            let saf_cache = match codecut_engine_android::content_uri::ContentUriCache::new(
+                                saf_root,
+                            ) {
+                                Ok(cache) => {
+                                    cache.cleanup_stale_temps();
+                                    Some(Arc::new(cache))
+                                }
+                                Err(error) => {
+                                    tracing::warn!(
+                                        error = %error,
+                                        "No se pudo inicializar la caché SAF de Android"
+                                    );
+                                    None
+                                }
+                            };
+                            (resolved_fonts, saf_cache)
+                        },
+                    )
+                    .await
+                    {
+                        Ok(result) => result,
+                        Err(error) => {
+                            tracing::warn!(
+                                error = %error,
+                                "No se pudo finalizar la inicialización del runtime de Android"
+                            );
+                            return Err(());
+                        }
+                    };
+                    Ok::<AndroidRuntimeResolved, ()>(AndroidRuntimeResolved {
                         fonts_dir,
                         saf_cache,
-                    }
+                    })
                 })
                 .await;
         }
@@ -172,18 +190,37 @@ impl AppState {
                 temp_dir,
                 rating_overlays: BTreeMap::new(),
                 text_overlays: BTreeMap::new(),
+                overlay_sizes: HashMap::new(),
+                total_bytes: 0,
                 created_at_ms: now_ms,
             },
         );
         Ok(expired)
     }
 
-    pub fn get_pending_export_staging_dir(&self, staging_id: &str) -> Option<Arc<ManagedTempDir>> {
+    pub fn check_pending_export_staging_quota(
+        &self,
+        staging_id: &str,
+        kind: OverlayKind,
+        index: usize,
+        incoming_bytes: u64,
+    ) -> Result<Arc<ManagedTempDir>, String> {
         let guard = match self.pending_export_staging.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        guard.get(staging_id).map(|entry| Arc::clone(&entry.temp_dir))
+        let Some(entry) = guard.get(staging_id) else {
+            return Err("La sesión temporal de exportación ya no está disponible.".to_string());
+        };
+        let previous = entry.overlay_sizes.get(&(kind, index)).copied().unwrap_or(0);
+        let projected = entry
+            .total_bytes
+            .saturating_sub(previous)
+            .saturating_add(incoming_bytes);
+        if projected > MAX_PENDING_STAGING_TOTAL_BYTES {
+            return Err("Los overlays de exportación superan el límite total permitido.".to_string());
+        }
+        Ok(Arc::clone(&entry.temp_dir))
     }
 
     pub fn record_pending_export_overlay(
@@ -192,14 +229,25 @@ impl AppState {
         kind: OverlayKind,
         index: usize,
         path: PathBuf,
-    ) -> bool {
+        written_bytes: u64,
+    ) -> Result<(), String> {
         let mut guard = match self.pending_export_staging.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
         let Some(entry) = guard.get_mut(staging_id) else {
-            return false;
+            return Err("La sesión temporal de exportación ya no está disponible.".to_string());
         };
+        let previous = entry.overlay_sizes.get(&(kind, index)).copied().unwrap_or(0);
+        let projected = entry
+            .total_bytes
+            .saturating_sub(previous)
+            .saturating_add(written_bytes);
+        if projected > MAX_PENDING_STAGING_TOTAL_BYTES {
+            return Err("Los overlays de exportación superan el límite total permitido.".to_string());
+        }
+        entry.total_bytes = projected;
+        entry.overlay_sizes.insert((kind, index), written_bytes);
         match kind {
             OverlayKind::Rating => {
                 entry.rating_overlays.insert(index, path);
@@ -208,7 +256,7 @@ impl AppState {
                 entry.text_overlays.insert(index, path);
             }
         }
-        true
+        Ok(())
     }
 
     pub fn take_pending_export_staging(&self, staging_id: &str) -> Option<PendingExportStaging> {

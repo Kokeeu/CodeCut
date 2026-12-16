@@ -8,6 +8,9 @@ export const commands = {
 async getHealth() : Promise<HealthResponse> {
     return await TAURI_INVOKE("get_health");
 },
+async pickNativeMedia() : Promise<string[]> {
+    return await TAURI_INVOKE("pick_native_media");
+},
 async registerMediaPaths(paths: string[]) : Promise<RegisteredMedia[]> {
     return await TAURI_INVOKE("register_media_paths", { paths });
 },
@@ -121,7 +124,7 @@ export type MissingMediaDto = { name: string; sourcePath?: string | null; source
 export type PipConfig = { enabled: boolean; fileIndex: number | null; size: number | null; position: string | null; opacity: number | null; border: boolean; borderWidth: number | null; borderRadius: number | null }
 export type ProjectFileDto = { name: string; contents: string }
 export type PublicJobRecord = { id: JobId; kind: JobKind; status: JobStatus; progress: number; outputName?: string | null; stage?: string | null; title?: string | null; mimeType?: string | null; size?: number | null; maxHeight?: number | null; mediaId?: string | null; createdAt: number; completedAt?: number | null; error?: string | null }
-export type RegisteredMedia = { mediaId: string; url: string; name: string; sourcePath: string }
+export type RegisteredMedia = { mediaId: string; url: string; name: string; sourcePath: string; sourceUri?: string | null }
 export type StartExportRequest = { mediaIds: string[]; clips: ClipExport[]; transitions: Partial<{ [key in string]: TransitionSpec }>; meta: MetaExport; exportConfig: ExportConfigRaw; stagingId?: string | null }
 export type StartedExportDto = { jobId: string }
 export type Transform = { x?: number | null; y?: number | null; scale?: number | null }

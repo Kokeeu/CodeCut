@@ -127,6 +127,7 @@ pub fn run() {
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .commands(collect_commands![
             commands::health::get_health,
+            commands::media::pick_native_media,
             commands::media::register_media_paths,
             commands::media::scan_folder_videos,
             commands::media::probe_media,
@@ -158,6 +159,7 @@ pub fn run() {
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .commands(collect_commands![
             commands::health::get_health,
+            commands::media::pick_native_media,
             commands::media::register_media_paths,
             commands::media::scan_folder_videos,
             commands::media::probe_media,

@@ -20,22 +20,21 @@ Motores                    codecut-engine-cli (desktop) · codecut-engine-androi
 Todo acceso a red pasa por `client/src/lib/backend/`:
 
 - `adapter.ts` — interfaz `BackendAdapter` (`health`, `media`, `export`, `youtube`, `capabilities` y `project` opcional: guardado/apertura/autoguardado nativo y revinculación).
-- `httpAdapter.ts` — implementación HTTP opcional (`/api/...` + SSE, prevista para offload LAN con `codecut-server` en Fase 5). Es el único lugar con `fetch`, `XMLHttpRequest` y `EventSource`.
+- `httpAdapter.ts` — implementación HTTP opcional (`/api/...` + SSE, prevista para offload LAN con `codecut-server` opcional post-Fase 5). Es el único lugar con `fetch`, `XMLHttpRequest` y `EventSource`.
 - `tauriAdapter.ts` — implementación principal Tauri v2 (`invoke` + eventos `export-progress`/`youtube-progress`, diálogo nativo, drag-and-drop con `mediaId`/`sourcePath` y export sin subir videos). `index.ts` la elige cuando detecta el runtime Tauri.
 - `bindings.ts` — generado por `tauri-specta` al arrancar la app en debug; prohibido editarlo a mano tras generarlo.
 
 Ningún componente ni hook llama a `fetch('/api/...')` ni crea `EventSource` fuera de esa carpeta.
 
-## Flujo de export (actual y objetivo)
+## Flujo de export
 
-1. El cliente construye `FormData` (`createExportFormData`): traduce `fileId` → `fileIndex`, el array de transiciones → objeto `` `${clipA}|${clipB}` `` y elimina las claves editoriales de los textos.
-2. Fase 0: `httpAdapter` sube el `FormData` (`POST /api/trim` → `202 { jobId }`), se suscribe a `GET /api/trim/progress/:jobId` (SSE, sin compresión) y descarga con `GET /api/trim/download/:jobId` o `DELETE /api/trim/:jobId`.
-3. Objetivo Tauri: `tauriAdapter` envía `mediaIds` + buffers PNG binarios por IPC, recibe eventos `export-progress` y guarda el MP4 con diálogo nativo «Guardar como…». Desaparece la subida multipart de gigabytes.
+1. **Tauri (escritorio y Android):** `tauriAdapter` abre una sesión temporal (`begin_export_staging`), sube cada overlay PNG por `upload_export_overlay` (`InvokeBody::Raw` binario con cabeceras en escritorio; `InvokeBody::Json` base64 en Android WebView, con validación previa de firma PNG y cuota total por sesión), inicia `start_export_command` con `mediaIds` y `stagingId`, recibe eventos tipados `export-progress` y guarda el MP4 con `save_export` (diálogo nativo «Guardar como…» en escritorio o `Movies/Codecut/` vía `MediaStore` en Android). Desaparece la subida multipart de gigabytes.
+2. **Adaptador HTTP opcional (`httpAdapter`):** construye `FormData` (`createExportFormData`), sube a `POST /api/trim`, escucha `GET /api/trim/progress/:jobId` (SSE) y descarga el MP4 (previsto para el servidor LAN opcional post-Fase 5).
 
 ## Flujo de medios
 
-- Fase 0 (navegador): `VideoUploader` lee `File`/`FileList`, extrae metadata con `<video>` y persiste hasta 200 MB en IndexedDB (`codecut-media`).
-- Objetivo Tauri: lectura directa desde disco registrada en `codecut-media-server` (token 256 bits, `mediaId` opaco, `Range` 206). En Android, `CodecutAndroidPlugin.kt` resuelve `content://` vía SAF en caché confinada (`codecut-saf-cache`) sin tocar los originales de la galería y guarda los MP4 finales en `Movies/Codecut/` vía `MediaStore`. `PROJECT_VERSION 0.18` añade `sourcePath`/`sourceUri`/`mediaFingerprint` de forma aditiva; si una ruta o URI falta se ofrece «Re-vincular archivo» sin perder clips ni textos.
+- **Tauri (escritorio y Android):** lectura directa desde disco registrada en `codecut-media-server` (token 256 bits, `mediaId` opaco, `Range` 206). En Android, `pick_native_media` usa `ACTION_OPEN_DOCUMENT` (`CodecutAndroidPlugin.kt`) para obtener permisos SAF persistibles, resuelve `content://` en caché confinada (`codecut-saf-cache`, tope 2 GB con evicción LRU que protege medios activos y copias `.tmp`) sin tocar los originales de la galería y guarda los MP4 finales en `Movies/Codecut/` vía `MediaStore`. `PROJECT_VERSION 0.18` añade `sourcePath`/`sourceUri`/`mediaFingerprint` de forma aditiva; si una ruta o URI falta se ofrece «Re-vincular archivo» sin perder clips ni textos.
+- **Modo navegador (fallback):** `VideoUploader` lee `File`/`FileList`, extrae metadata con `<video>` y persiste hasta 200 MB en IndexedDB (`codecut-media`).
 
 ## Modelo de documento
 

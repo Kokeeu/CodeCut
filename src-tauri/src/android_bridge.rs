@@ -183,17 +183,49 @@ impl<R: Runtime> AndroidBridge<R> {
         Ok(Some((name, contents)))
     }
 
-    pub async fn pick_video_uri(&self) -> Result<Option<String>, String> {
+    pub async fn pick_video_uris(&self, multiple: bool) -> Result<Vec<String>, String> {
         let response: PickVideoResponse = self
             .handle
-            .run_mobile_plugin_async("pickVideo", PickVideoArgs { multiple: false })
+            .run_mobile_plugin_async("pickVideo", PickVideoArgs { multiple })
             .await
             .map_err(crate::errors::public_error)?;
         if response.cancelled {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        Ok(response.uris.into_iter().next())
+        Ok(response.uris)
     }
+
+    pub async fn pick_video_uri(&self) -> Result<Option<String>, String> {
+        let uris = self.pick_video_uris(false).await?;
+        Ok(uris.into_iter().next())
+    }
+}
+
+fn classify_android_plugin_error(context: &str, error: impl std::fmt::Display) -> CoreError {
+    let detail = error.to_string();
+    if detail.contains("supera el tamaño máximo permitido (1 GB)") {
+        return CoreError::validation(
+            "El video seleccionado supera el tamaño máximo permitido (1 GB).",
+        );
+    }
+    if detail.contains("El video seleccionado está vacío") {
+        return CoreError::validation("El video seleccionado está vacío.");
+    }
+    if detail.contains("Solo se admiten URIs content://") {
+        return CoreError::validation("Solo se admiten URIs content:// en Android.");
+    }
+    if detail.contains("No se pudo abrir el video desde la galería") {
+        return CoreError::validation("No se pudo abrir el video desde la galería.");
+    }
+    if detail.contains("requiere Android 10 (API 29)") {
+        return CoreError::validation(
+            "Guardar en Movies/Codecut requiere Android 10 (API 29) o superior.",
+        );
+    }
+    if detail.contains("El video exportado ya no está disponible") {
+        return CoreError::validation("El video exportado ya no está disponible.");
+    }
+    CoreError::internal(format!("{context}: {detail}"))
 }
 
 #[async_trait]
@@ -215,7 +247,7 @@ impl<R: Runtime + 'static> AndroidSafBridge for AndroidBridge<R> {
                 },
             )
             .await
-            .map_err(|error| CoreError::internal(format!("SAF resolve failed: {error}")))?;
+            .map_err(|error| classify_android_plugin_error("SAF resolve failed", error))?;
         let parsed_uri = ContentUri::parse(&response.source_uri)?;
         Ok(ResolvedContentMedia {
             local_path: PathBuf::from(response.local_path),
@@ -255,7 +287,7 @@ impl<R: Runtime + 'static> AndroidSafBridge for AndroidBridge<R> {
                 },
             )
             .await
-            .map_err(|error| CoreError::internal(format!("MediaStore export failed: {error}")))?;
+            .map_err(|error| classify_android_plugin_error("MediaStore export failed", error))?;
         Ok(MediaStoreExportResult {
             content_uri: response.content_uri,
             display_path: response.display_path,

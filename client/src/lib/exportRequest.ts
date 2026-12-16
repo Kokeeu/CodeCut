@@ -210,7 +210,7 @@ export function createTauriExportPayload({
   const missingMedia = exportFiles.filter((file) => !file.mediaId);
   if (missingMedia.length > 0) {
     const names = missingMedia.map((file) => file.name || file.id).join(', ');
-    throw new Error(`No se puede exportar porque estos archivos no tienen un identificador nativo: ${names}. Vuelve a importarlos en la app de escritorio.`);
+    throw new Error(`No se puede exportar porque estos archivos no tienen un identificador nativo: ${names}. Vuelve a importarlos en la aplicación.`);
   }
   const textOverlays: Blob[] = [];
   textOverlaysByClip.forEach((clipOverlays) => {
