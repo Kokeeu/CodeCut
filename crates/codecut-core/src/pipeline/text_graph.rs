@@ -70,36 +70,25 @@ pub struct TextGraphContext<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn append_badge_overlay_filter(
+pub(crate) fn append_animated_overlay_filter(
     filters: &mut Vec<String>,
     prev_label: &str,
     overlay_idx: usize,
-    text: &ClipText,
-    ci: usize,
-    ti: usize,
+    ov_prefix: &str,
+    out_prefix: &str,
     tx: i64,
     ty: i64,
-    align: &str,
+    anchor_x: f64,
+    anchor_y: f64,
+    anim_spec: Option<&AnimationSpec>,
+    out_spec: Option<&AnimationSpec>,
+    ci: usize,
+    ti: usize,
     enable_start: f64,
     enable_end: f64,
     scale_factor: f64,
     output_fps: u32,
 ) -> String {
-    let default_anchor_x = if align == "center" {
-        0.5
-    } else if align == "right" {
-        1.0
-    } else {
-        0.0
-    };
-    let anchor_x = match text.overlay_anchor_x {
-        Some(value) if value.is_finite() => value.clamp(0.0, 1.0),
-        _ => default_anchor_x,
-    };
-    let anchor_y = match text.overlay_anchor_y {
-        Some(value) if value.is_finite() => value.clamp(0.0, 1.0),
-        _ => 0.0,
-    };
     let base_x_expr = if anchor_x == 0.0 {
         tx.to_string()
     } else {
@@ -111,8 +100,6 @@ fn append_badge_overlay_filter(
         format!("{ty}-overlay_h*{anchor_y}")
     };
 
-    let anim_spec: Option<&AnimationSpec> = text.animation.as_ref();
-    let out_spec: Option<&AnimationSpec> = text.out_animation.as_ref();
     let anim_type = anim_spec
         .and_then(|spec| spec.animation_type.as_deref())
         .unwrap_or("");
@@ -133,8 +120,8 @@ fn append_badge_overlay_filter(
     } else {
         String::new()
     };
-    let ov_label = format!("tb{ci}_{ti}");
-    let out_label = format!("vt{ci}_{ti}");
+    let ov_label = format!("{ov_prefix}{ci}_{ti}");
+    let out_label = format!("{out_prefix}{ci}_{ti}");
     let enable_expr = format!("between(t,{enable_start:.3},{enable_end:.3})");
 
     let has_out_anim = matches!(out_anim_type, "fade-out" | "slide-down" | "scale-out");
@@ -242,6 +229,58 @@ fn append_badge_overlay_filter(
         "[{prev_label}][{ov_label}]overlay=x='{x_expr}':y='{y_expr}':format=auto:eof_action=repeat:enable='{enable_expr}'[{out_label}]"
     ));
     out_label
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_badge_overlay_filter(
+    filters: &mut Vec<String>,
+    prev_label: &str,
+    overlay_idx: usize,
+    text: &ClipText,
+    ci: usize,
+    ti: usize,
+    tx: i64,
+    ty: i64,
+    align: &str,
+    enable_start: f64,
+    enable_end: f64,
+    scale_factor: f64,
+    output_fps: u32,
+) -> String {
+    let default_anchor_x = if align == "center" {
+        0.5
+    } else if align == "right" {
+        1.0
+    } else {
+        0.0
+    };
+    let anchor_x = match text.overlay_anchor_x {
+        Some(value) if value.is_finite() => value.clamp(0.0, 1.0),
+        _ => default_anchor_x,
+    };
+    let anchor_y = match text.overlay_anchor_y {
+        Some(value) if value.is_finite() => value.clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    append_animated_overlay_filter(
+        filters,
+        prev_label,
+        overlay_idx,
+        "tb",
+        "vt",
+        tx,
+        ty,
+        anchor_x,
+        anchor_y,
+        text.animation.as_ref(),
+        text.out_animation.as_ref(),
+        ci,
+        ti,
+        enable_start,
+        enable_end,
+        scale_factor,
+        output_fps,
+    )
 }
 
 fn append_drawtext_style(

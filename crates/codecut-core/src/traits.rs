@@ -62,6 +62,15 @@ pub struct MediaProbeInfo {
     pub bitrate: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoudnessMeasurement {
+    pub input_i: f64,
+    pub input_tp: f64,
+    pub input_lra: f64,
+    pub gain_db: f64,
+}
+
 pub fn parse_frame_rate(value: &str) -> f64 {
     let mut parts = value.split('/');
     let numerator: f64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0.0);
@@ -142,6 +151,17 @@ pub trait MediaEngine: Send + Sync {
         _cancel: &CancellationFlag,
     ) -> Result<Option<Vec<u8>>, CoreError> {
         Ok(None)
+    }
+
+    async fn analyze_loudness(
+        &self,
+        _path: &UserMediaPath,
+        _source_start: f64,
+        _source_end: f64,
+        _speed: f64,
+        _cancel: &CancellationFlag,
+    ) -> Result<LoudnessMeasurement, CoreError> {
+        Ok(LoudnessMeasurement::default())
     }
 
     fn prefers_mobile_profile(&self) -> bool {

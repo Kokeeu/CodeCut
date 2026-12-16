@@ -2,11 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MAX_MEDIA_FILES,
-  PERSISTENT_MEDIA_MAX_BYTES,
   probeMediaUrl,
 } from '../lib/mediaImport.ts';
 import {
-  mimeForFileName,
   parseYouTubeInput,
   YOUTUBE_QUALITY_OPTIONS,
   type YoutubeQualityOption,
@@ -41,7 +39,6 @@ interface ImportRow {
   title: string | null;
   error: string | null;
   name?: string;
-  large?: boolean;
 }
 
 interface HealthState {
@@ -210,73 +207,57 @@ function YouTubeImporterContent({
     try {
       const downloaded = await backend.youtube.fetchFile(jobId, controller.signal);
       const name = downloaded.name;
-      if (downloaded.mediaId) {
-        if (!downloaded.url) throw new Error('El video descargado no tiene una dirección de reproducción local.');
-        if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
-          if (backend.media.releaseNativeMedia) {
-            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
-          }
-          return;
-        }
-        patchRow(jobId, {
-          status: 'preparing',
-          name,
-          large: !downloaded.sourcePath && (downloaded.size || 0) > PERSISTENT_MEDIA_MAX_BYTES,
-        });
-        const [probed, nativeProbe, waveform, fingerprint] = await Promise.all([
-          probeMediaUrl(downloaded.url),
-          backend.media.probeNativeMedia
-            ? backend.media.probeNativeMedia(downloaded.mediaId).catch(() => null)
-            : Promise.resolve(null),
-          backend.media.extractNativeWaveform
-            ? backend.media.extractNativeWaveform(downloaded.mediaId, 200).catch(() => null)
-            : Promise.resolve(null),
-          backend.media.getNativeFingerprint
-            ? backend.media.getNativeFingerprint(downloaded.mediaId).catch(() => null)
-            : Promise.resolve(null),
-        ]);
-        if (probed.failed) {
-          if (backend.media.releaseNativeMedia) {
-            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
-          }
-          throw new Error('No se pudo leer el video descargado.');
-        }
-        if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
-          if (backend.media.releaseNativeMedia) {
-            void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
-          }
-          return;
-        }
-        metadataRef.current.set(jobId, {
-          file: null,
-          url: downloaded.url,
-          duration: nativeProbe?.duration || probed.duration || 0,
-          thumbnail: probed.thumbnail || null,
-          waveform,
-          filmstrip: null,
-          name,
-          mediaId: downloaded.mediaId,
-          ...(downloaded.sourcePath ? { sourcePath: downloaded.sourcePath } : {}),
-          ...(fingerprint ? { mediaFingerprint: fingerprint } : {}),
-        });
-        patchRow(jobId, { status: 'prepared', name, progress: 1 });
-        return;
+      if (!downloaded.mediaId || !downloaded.url) {
+        throw new Error('El video descargado no tiene una dirección de reproducción local.');
       }
-      const blob = downloaded.blob;
-      if (!blob) throw new Error('El video descargado no está disponible.');
-      const type = mimeForFileName(name, blob.type);
-      const file = new File([blob], name, { type });
-      const validationError = backend.media.validateFile(file);
-      if (validationError) throw new Error(validationError);
-      if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') return;
-      patchRow(jobId, { status: 'preparing', name, large: file.size > PERSISTENT_MEDIA_MAX_BYTES });
-      const metadata = await backend.media.extractMetadata(file);
-      if (!metadata) throw new Error('El navegador no pudo leer el video descargado.');
       if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
-        if (metadata.url?.startsWith('blob:')) URL.revokeObjectURL(metadata.url);
+        void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
         return;
       }
-      metadataRef.current.set(jobId, metadata);
+      patchRow(jobId, {
+        status: 'preparing',
+        name,
+      });
+      const [probed, nativeProbe, waveform, fingerprint] = await Promise.all([
+        probeMediaUrl(downloaded.url),
+        backend.media.probeNativeMedia(downloaded.mediaId).catch(() => null),
+        backend.media.extractNativeWaveform(downloaded.mediaId, 200).catch(() => null),
+        backend.media.getNativeFingerprint(downloaded.mediaId).catch(() => null),
+      ]);
+      if (probed.failed) {
+        void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
+        throw new Error('No se pudo leer el video descargado.');
+      }
+      if (rowsRef.current.find((item) => item.id === jobId)?.status === 'cancelled') {
+        void backend.media.releaseNativeMedia(downloaded.mediaId).catch(() => {});
+        return;
+      }
+      const duration = nativeProbe?.duration || probed.duration || 0;
+      if (fingerprint && (duration > 0 || probed.thumbnail || (waveform && waveform.length > 0))) {
+        void backend.media.putMediaCache(
+          {
+            name,
+            sourcePath: downloaded.sourcePath,
+            size: fingerprint.size,
+            mtimeMs: fingerprint.mtimeMs,
+          },
+          {
+            ...(duration > 0 ? { duration } : {}),
+            ...(probed.thumbnail ? { thumbnail: probed.thumbnail } : {}),
+            ...(waveform && waveform.length > 0 ? { waveform } : {}),
+          },
+        );
+      }
+      metadataRef.current.set(jobId, {
+        url: downloaded.url,
+        duration,
+        thumbnail: probed.thumbnail || null,
+        waveform,
+        name,
+        mediaId: downloaded.mediaId,
+        ...(downloaded.sourcePath ? { sourcePath: downloaded.sourcePath } : {}),
+        ...(fingerprint ? { mediaFingerprint: fingerprint } : {}),
+      });
       patchRow(jobId, { status: 'prepared', name, progress: 1 });
     } catch (downloadError) {
       if (getErrorName(downloadError) !== 'AbortError' && rowsRef.current.find((item) => item.id === jobId)?.status !== 'cancelled') {
@@ -503,7 +484,6 @@ function YouTubeImporterContent({
                             </div>
                           )}
                           {row.error && <p className="text-[10px] text-flare-soft mt-1.5 leading-relaxed">{row.error}</p>}
-                          {row.status === 'imported' && row.large && <p className="text-[10px] text-yellow-300/85 mt-1.5">Archivo grande: no se conservará en la caché tras recargar.</p>}
                         </div>
                       </div>
                     </div>

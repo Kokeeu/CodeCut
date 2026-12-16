@@ -3,8 +3,12 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::constants::{MAX_CLIPS, MAX_TEXTS_PER_CLIP, MAX_TEXT_LENGTH};
+use crate::constants::{
+    MAX_AUDIO_TRACK_CLIPS, MAX_CLIPS, MAX_IMAGE_LAYERS_PER_CLIP, MAX_TEXTS_PER_CLIP,
+    MAX_TEXT_LENGTH,
+};
 use crate::error::CoreError;
+use crate::model::audio::AudioTrackClipExport;
 use crate::model::clip::ClipExport;
 use crate::model::export::{ExportConfigRaw, MetaExport};
 use crate::model::speed::Speed;
@@ -15,6 +19,7 @@ use crate::traits::MediaProbeInfo;
 #[serde(default, rename_all = "camelCase")]
 pub struct ExportRequestRaw {
     pub clips: Vec<ClipExport>,
+    pub audio_track: Vec<AudioTrackClipExport>,
     pub transitions: BTreeMap<String, TransitionSpec>,
     pub meta: MetaExport,
     pub export_config: ExportConfigRaw,
@@ -23,6 +28,7 @@ pub struct ExportRequestRaw {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ValidatedExportRequest {
     pub clips: Vec<ClipExport>,
+    pub audio_track: Vec<AudioTrackClipExport>,
     pub transitions: BTreeMap<String, TransitionSpec>,
     pub meta: MetaExport,
     pub export_config: ExportConfigRaw,
@@ -115,14 +121,54 @@ pub fn validate_clips(clips: &[ClipExport]) -> Result<(), CoreError> {
                 }
             }
         }
+        if let Some(images) = &clip.image_layers {
+            if images.len() > MAX_IMAGE_LAYERS_PER_CLIP {
+                return Err(CoreError::validation(format!(
+                    "Clip {index}: a maximum of {MAX_IMAGE_LAYERS_PER_CLIP} image layers per clip is supported."
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_audio_track(audio_track: &[AudioTrackClipExport]) -> Result<(), CoreError> {
+    if audio_track.len() > MAX_AUDIO_TRACK_CLIPS {
+        return Err(CoreError::validation(format!(
+            "A maximum of {MAX_AUDIO_TRACK_CLIPS} audio track clips is supported per export."
+        )));
+    }
+    for (index, clip) in audio_track.iter().enumerate() {
+        let (Some(source_start), Some(source_end)) = (clip.source_start, clip.source_end) else {
+            return Err(CoreError::validation(format!(
+                "Audio track clip {index}: sourceStart and sourceEnd must be finite numbers."
+            )));
+        };
+        if !source_start.is_finite()
+            || !source_end.is_finite()
+            || source_start < 0.0
+            || source_end <= source_start
+        {
+            return Err(CoreError::validation(format!(
+                "Audio track clip {index}: sourceEnd must be greater than sourceStart."
+            )));
+        }
+        let timeline_start = clip.timeline_start.unwrap_or(0.0);
+        if !timeline_start.is_finite() || timeline_start < 0.0 {
+            return Err(CoreError::validation(format!(
+                "Audio track clip {index}: timelineStart must be >= 0."
+            )));
+        }
     }
     Ok(())
 }
 
 pub fn validate_file_references(
     clips: &[ClipExport],
+    audio_track: &[AudioTrackClipExport],
     file_count: usize,
     rating_overlay_count: usize,
+    image_overlay_count: usize,
     text_overlay_count: usize,
 ) -> Result<(), CoreError> {
     for clip in clips {
@@ -152,6 +198,17 @@ pub fn validate_file_references(
                 clip_id
             )));
         }
+        for image in clip.image_layers_slice() {
+            if image.overlay_file_index.is_some()
+                && !is_valid_index(image.overlay_file_index, image_overlay_count)
+            {
+                return Err(CoreError::validation(format!(
+                    "Invalid image overlay fileIndex {} for clip {}.",
+                    js_number_display(image.overlay_file_index),
+                    clip_id
+                )));
+            }
+        }
         for text in clip.texts_slice() {
             if text.overlay_file_index.is_some()
                 && !is_valid_index(text.overlay_file_index, text_overlay_count)
@@ -164,6 +221,16 @@ pub fn validate_file_references(
             }
         }
     }
+    for (index, audio_clip) in audio_track.iter().enumerate() {
+        let audio_id = audio_clip.id.as_deref().unwrap_or("undefined");
+        if !is_valid_index(audio_clip.file_index, file_count) {
+            return Err(CoreError::validation(format!(
+                "Invalid fileIndex {} for audio clip {} ({audio_id}).",
+                js_number_display(audio_clip.file_index),
+                index + 1,
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -171,17 +238,22 @@ pub fn validate_export_request(
     request: &ExportRequestRaw,
     file_count: usize,
     rating_overlay_count: usize,
+    image_overlay_count: usize,
     text_overlay_count: usize,
 ) -> Result<ValidatedExportRequest, CoreError> {
     validate_clips(&request.clips)?;
+    validate_audio_track(&request.audio_track)?;
     validate_file_references(
         &request.clips,
+        &request.audio_track,
         file_count,
         rating_overlay_count,
+        image_overlay_count,
         text_overlay_count,
     )?;
     Ok(ValidatedExportRequest {
         clips: request.clips.clone(),
+        audio_track: request.audio_track.clone(),
         transitions: request.transitions.clone(),
         meta: request.meta.with_defaults(),
         export_config: request.export_config.clone(),
@@ -211,6 +283,7 @@ fn file_at(files: &[PathBuf], file_index: Option<f64>) -> Option<(usize, &PathBu
 
 pub fn validate_clips_against_probes(
     clips: &[ClipExport],
+    audio_track: &[AudioTrackClipExport],
     files: &[PathBuf],
     probes: &HashMap<PathBuf, Result<MediaProbeInfo, String>>,
 ) -> Result<ProbeValidation, Vec<String>> {
@@ -310,6 +383,54 @@ pub fn validate_clips_against_probes(
                         )),
                     },
                 }
+            }
+        }
+    }
+
+    for (i, audio_clip) in audio_track.iter().enumerate() {
+        let Some((file_index, file_path)) = file_at(files, audio_clip.file_index) else {
+            errors.push(format!(
+                "Audio clip {}: Invalid fileIndex {}",
+                i + 1,
+                js_number_display(audio_clip.file_index)
+            ));
+            continue;
+        };
+        match probes.get(file_path) {
+            Some(Ok(info)) => {
+                info_by_file_index.insert(file_index, info.clone());
+                if info.duration <= 0.0 {
+                    errors.push(format!(
+                        "Audio clip {}: Source duration is 0 or invalid",
+                        i + 1
+                    ));
+                } else {
+                    let source_start = audio_clip.source_start.unwrap_or(0.0);
+                    let source_end = audio_clip.source_end.unwrap_or(0.0);
+                    if source_end > info.duration + 0.05 {
+                        errors.push(format!(
+                            "Audio clip {}: sourceEnd ({source_end}s) exceeds duration ({:.2}s)",
+                            i + 1,
+                            info.duration
+                        ));
+                    }
+                    if source_start >= source_end {
+                        errors.push(format!(
+                            "Audio clip {}: sourceStart ({source_start}s) must be less than sourceEnd ({source_end}s)",
+                            i + 1
+                        ));
+                    }
+                }
+            }
+            Some(Err(message)) => {
+                errors.push(format!(
+                    "Audio clip {}: Failed to probe - {}",
+                    i + 1,
+                    message
+                ));
+            }
+            None => {
+                errors.push(format!("Audio clip {}: Missing probe result", i + 1));
             }
         }
     }

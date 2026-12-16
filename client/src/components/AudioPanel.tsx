@@ -4,15 +4,23 @@ import type { AudioSpec } from '../lib/projectDefaults.ts';
 export interface AudioPanelProps {
   audio?: Partial<AudioSpec> | null;
   onChange: (audio: AudioSpec) => void;
+  onApplyNormalizeAll?: (normalize: boolean) => void;
+  canApplyAll?: boolean;
 }
 
-export default function AudioPanel({ audio, onChange }: AudioPanelProps) {
+export default function AudioPanel({
+  audio,
+  onChange,
+  onApplyNormalizeAll,
+  canApplyAll = false,
+}: AudioPanelProps) {
   const vol = audio?.volume ?? 1;
   const mute = audio?.mute ?? false;
   const fadeIn = audio?.fadeIn ?? 0;
   const fadeOut = audio?.fadeOut ?? 0;
+  const normalize = Boolean(audio?.normalize);
 
-  const base: AudioSpec = { ...(audio ?? {}), volume: vol, mute, fadeIn, fadeOut };
+  const base: AudioSpec = { ...(audio ?? {}), volume: vol, mute, fadeIn, fadeOut, normalize };
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -84,6 +92,30 @@ export default function AudioPanel({ audio, onChange }: AudioPanelProps) {
           aria-label="Fundido de salida"
         />
         <span className="control-value">{fadeOut.toFixed(1)} s</span>
+      </div>
+      <div className="pt-1.5 border-t border-white/[0.06] flex flex-col gap-1.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer select-none text-[11px] text-ink">
+          <span title="Iguala el volumen al estándar -14 LUFS al exportar sin alterar los otros clips en caché">
+            Normalizar volumen (-14 LUFS)
+          </span>
+          <input
+            type="checkbox"
+            checked={normalize}
+            disabled={mute}
+            onChange={(e) => onChange({ ...base, normalize: e.target.checked })}
+            className="accent-signal w-4 h-4 rounded focus-ring disabled:opacity-40"
+          />
+        </label>
+        {canApplyAll && onApplyNormalizeAll && (
+          <button
+            type="button"
+            onClick={() => onApplyNormalizeAll(normalize)}
+            className="self-start h-6 px-2 rounded-md border border-glass-border bg-white/[0.03] text-[10px] font-medium text-ink-muted hover:text-signal hover:border-signal/35 transition-colors focus-ring"
+            title="Aplica este ajuste de normalización a todos los clips de la línea de tiempo"
+          >
+            Aplicar a todos los clips
+          </button>
+        )}
       </div>
     </div>
   );

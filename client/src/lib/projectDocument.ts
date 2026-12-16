@@ -10,6 +10,7 @@ import {
 import { loadCustomTemplates } from './customTemplates.ts';
 import { sanitizeTransition } from './transitions.ts';
 import { normalizeCrop } from './crop.ts';
+import { normalizeClipColor, type BackgroundSpec, type ClipColor } from './colorAdjustments.ts';
 import { applyThemeToDocument } from './templateThemes.ts';
 import {
   getCollaborativeFields,
@@ -20,6 +21,19 @@ import {
   type CollaborativeUpdatePatch,
 } from './collaborativeProject.ts';
 import { resequenceTemplateClips } from './clipTemplates.ts';
+import {
+  MAX_AUDIO_TRACK_CLIPS,
+  normalizeAudioTrack,
+  sanitizeAudioTrackClip,
+  type AudioTrackClip,
+} from './audioTracks.ts';
+import {
+  MAX_IMAGE_LAYERS_PER_CLIP,
+  alignImageLayersToTrim,
+  normalizeImageLayers,
+  sanitizeImageLayer,
+  type ClipImageLayer,
+} from './imageLayers.ts';
 import type { TransitionSpec } from './transitions.ts';
 
 export interface ProjectText {
@@ -57,7 +71,9 @@ export interface ProjectClip {
   videoLayout?: string;
   transform?: TransformSpec;
   audio?: AudioSpec;
+  color?: ClipColor;
   pip?: PipSpec;
+  imageLayers?: ClipImageLayer[];
   texts?: ProjectText[];
   crop?: unknown;
   collaborativeRating?: CollaborativeRatingState | null;
@@ -67,6 +83,7 @@ export interface ProjectClip {
 export interface ProjectMeta {
   blur?: number;
   blurEnabled?: boolean;
+  background?: BackgroundSpec;
   scrimTop?: number;
   scrimBottom?: number;
   progressBar?: boolean;
@@ -82,6 +99,7 @@ export interface ProjectMeta {
 
 export interface ProjectDocument {
   clips: ProjectClip[];
+  audioTrack?: AudioTrackClip[];
   transitions: TransitionSpec[];
   meta: ProjectMeta;
 }
@@ -127,6 +145,7 @@ function alignTextsToTrim(
 export function createEmptyDocument(): ProjectDocument {
   return {
     clips: [],
+    audioTrack: [],
     transitions: [],
     meta: { ...DEFAULT_META },
   };
@@ -247,6 +266,7 @@ function reduceDocumentAction(document: ProjectDocument, action: ProjectAction):
             ...clip,
             sourceStart,
             sourceEnd,
+            imageLayers: alignImageLayersToTrim(clip.imageLayers, oldDuration, newDuration),
             texts: alignTextsToTrim(clip.texts, oldDuration, newDuration),
           };
         }),
@@ -495,11 +515,225 @@ function reduceDocumentAction(document: ProjectDocument, action: ProjectAction):
       const replaced = action.document as ProjectDocument;
       return {
         clips: replaced.clips || [],
+        audioTrack: normalizeAudioTrack(replaced.audioTrack),
         transitions: normalizeTransitions(
           replaced.transitions,
           (replaced.clips || []).length
         ),
         meta: replaced.meta || { ...DEFAULT_META },
+      };
+    }
+
+    case 'clips/audio-normalize-updated': {
+      const normalize = Boolean(action.normalize);
+      return {
+        ...document,
+        clips: document.clips.map((clip) => ({
+          ...clip,
+          audio: {
+            volume: clip.audio?.volume ?? 1,
+            mute: clip.audio?.mute ?? false,
+            fadeIn: clip.audio?.fadeIn ?? 0,
+            fadeOut: clip.audio?.fadeOut ?? 0,
+            ...clip.audio,
+            normalize,
+          },
+        })),
+      };
+    }
+
+    case 'clip/color-updated': {
+      const clipId = action.clipId as string;
+      const color = normalizeClipColor(action.color as Partial<ClipColor> | undefined);
+      return {
+        ...document,
+        clips: updateClip(document.clips, clipId, { color }),
+      };
+    }
+
+    case 'clips/color-applied-all': {
+      const color = normalizeClipColor(action.color as Partial<ClipColor> | undefined);
+      return {
+        ...document,
+        clips: document.clips.map((clip) => ({
+          ...clip,
+          color: { ...color },
+        })),
+      };
+    }
+
+    case 'audio-clip/added': {
+      const current = normalizeAudioTrack(document.audioTrack);
+      if (current.length >= MAX_AUDIO_TRACK_CLIPS) return document;
+      const candidate = sanitizeAudioTrackClip(action.clip as Partial<AudioTrackClip>, `aud-${current.length + 1}`);
+      if (!candidate) return document;
+      return {
+        ...document,
+        audioTrack: [...current, candidate],
+      };
+    }
+
+    case 'audio-clip/updated': {
+      const clipId = action.clipId as string;
+      const patch = (action.patch || {}) as Partial<AudioTrackClip>;
+      const current = normalizeAudioTrack(document.audioTrack);
+      return {
+        ...document,
+        audioTrack: current.map((item) => {
+          if (item.id !== clipId) return item;
+          return sanitizeAudioTrackClip({ ...item, ...patch, id: item.id }, item.id) || item;
+        }),
+      };
+    }
+
+    case 'audio-clip/trimmed': {
+      const clipId = action.clipId as string;
+      const current = normalizeAudioTrack(document.audioTrack);
+      return {
+        ...document,
+        audioTrack: current.map((item) => {
+          if (item.id !== clipId) return item;
+          return sanitizeAudioTrackClip({
+            ...item,
+            sourceStart: Number(action.sourceStart),
+            sourceEnd: Number(action.sourceEnd),
+            id: item.id,
+          }, item.id) || item;
+        }),
+      };
+    }
+
+    case 'audio-clip/moved': {
+      const clipId = action.clipId as string;
+      const timelineStart = Number(action.timelineStart);
+      const current = normalizeAudioTrack(document.audioTrack);
+      return {
+        ...document,
+        audioTrack: current.map((item) => {
+          if (item.id !== clipId) return item;
+          return sanitizeAudioTrackClip({ ...item, timelineStart, id: item.id }, item.id) || item;
+        }),
+      };
+    }
+
+    case 'audio-clip/deleted': {
+      const clipId = action.clipId as string;
+      const current = normalizeAudioTrack(document.audioTrack);
+      return {
+        ...document,
+        audioTrack: current.filter((item) => item.id !== clipId),
+      };
+    }
+
+    case 'image/added': {
+      const clipId = action.clipId as string;
+      const candidate = sanitizeImageLayer(action.image as Partial<ClipImageLayer>, 'img-1');
+      if (!candidate) return document;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== clipId) return clip;
+          const current = normalizeImageLayers(clip.imageLayers);
+          if (current.length >= MAX_IMAGE_LAYERS_PER_CLIP) return clip;
+          return { ...clip, imageLayers: [...current, candidate] };
+        }),
+      };
+    }
+
+    case 'image/updated': {
+      const clipId = action.clipId as string;
+      const imageId = action.imageId as string;
+      const patch = (action.patch || {}) as Partial<ClipImageLayer>;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== clipId) return clip;
+          const current = normalizeImageLayers(clip.imageLayers);
+          return {
+            ...clip,
+            imageLayers: current.map((layer) => (
+              layer.id === imageId
+                ? (sanitizeImageLayer({ ...layer, ...patch, id: layer.id }, layer.id) || layer)
+                : layer
+            )),
+          };
+        }),
+      };
+    }
+
+    case 'image/deleted': {
+      const clipId = action.clipId as string;
+      const imageId = action.imageId as string;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== clipId) return clip;
+          return {
+            ...clip,
+            imageLayers: normalizeImageLayers(clip.imageLayers).filter((layer) => layer.id !== imageId),
+          };
+        }),
+      };
+    }
+
+    case 'image/duplicated': {
+      const clipId = action.clipId as string;
+      const sourceImageId = action.sourceImageId as string;
+      const candidate = sanitizeImageLayer(action.image as Partial<ClipImageLayer>, 'img-dup');
+      if (!candidate) return document;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== clipId) return clip;
+          const current = normalizeImageLayers(clip.imageLayers);
+          if (current.length >= MAX_IMAGE_LAYERS_PER_CLIP) return clip;
+          const idx = current.findIndex((layer) => layer.id === sourceImageId);
+          if (idx < 0) return { ...clip, imageLayers: [...current, candidate] };
+          const next = [...current];
+          next.splice(idx + 1, 0, candidate);
+          return { ...clip, imageLayers: next };
+        }),
+      };
+    }
+
+    case 'images/reordered': {
+      const clipId = action.clipId as string;
+      const fromIndex = Number(action.fromIndex);
+      const toIndex = Number(action.toIndex);
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          if (clip.id !== clipId) return clip;
+          const current = [...normalizeImageLayers(clip.imageLayers)];
+          if (
+            fromIndex < 0
+            || toIndex < 0
+            || fromIndex >= current.length
+            || toIndex >= current.length
+            || fromIndex === toIndex
+          ) {
+            return clip;
+          }
+          const [moved] = current.splice(fromIndex, 1);
+          current.splice(toIndex, 0, moved);
+          return { ...clip, imageLayers: current };
+        }),
+      };
+    }
+
+    case 'image/copied-to-all': {
+      const copiesByClipId = (action.copiesByClipId || {}) as Record<string, ClipImageLayer>;
+      return {
+        ...document,
+        clips: document.clips.map((clip) => {
+          const copy = copiesByClipId[clip.id];
+          if (!copy) return clip;
+          const current = normalizeImageLayers(clip.imageLayers);
+          if (current.length >= MAX_IMAGE_LAYERS_PER_CLIP) return clip;
+          const sanitized = sanitizeImageLayer(copy, copy.id);
+          if (!sanitized) return clip;
+          return { ...clip, imageLayers: [...current, sanitized] };
+        }),
       };
     }
 

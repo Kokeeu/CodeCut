@@ -9,6 +9,7 @@ export interface FileUsageCounts {
 export interface FilePoolProps {
   files: ProjectMediaFile[];
   onAddClip?: (fileId: string) => void;
+  onAddAudioClip?: (fileId: string) => void;
   onPreviewFile?: (fileId: string) => void;
   onDeleteFile?: (fileId: string) => void | boolean;
   onRequestRelink?: (file: ProjectMediaFile) => void;
@@ -46,6 +47,16 @@ function VideoIcon() {
   );
 }
 
+function AudioIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M7 13.5V4.5l7-1.4v9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="5.2" cy="13.8" r="2" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="12.2" cy="12.4" r="2" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 function TrashIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -78,8 +89,8 @@ function DeleteButton({ file, onDeleteFile, usage, className = '' }: DeleteButto
   );
 }
 
-export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile, onRequestRelink, fileUsage }: FilePoolProps) {
-  const readyFiles = files.filter((f) => !f._pending && f.duration > 0);
+export default function FilePool({ files, onAddClip, onAddAudioClip, onPreviewFile, onDeleteFile, onRequestRelink, fileUsage }: FilePoolProps) {
+  const readyFiles = files.filter((f) => !f._pending && f.duration > 0 && f.mediaType !== 'audio');
   const handleAddAll = () => {
     readyFiles.forEach((file) => onAddClip?.(file.id));
   };
@@ -120,6 +131,8 @@ export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile
                     alt={f.name}
                     className="w-full h-full"
                   />
+                ) : f.mediaType === 'audio' ? (
+                  <AudioIcon />
                 ) : (
                   <VideoIcon />
                 )}
@@ -152,18 +165,48 @@ export default function FilePool({ files, onAddClip, onPreviewFile, onDeleteFile
                   >
                     Re-vincular
                   </button>
-                ) : (
+                ) : f.mediaType === 'audio' ? (
                   <button
                     type="button"
-                    onClick={() => onAddClip?.(f.id)}
-                    disabled={!f.duration}
-                    title={`Añadir «${f.name}» a la línea de tiempo`}
-                    aria-label={`Añadir ${f.name} a la línea de tiempo`}
-                    className="h-7 px-2 rounded-md bg-accent/15 border border-accent/30 text-signal text-[10px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring inline-flex items-center gap-1"
+                    onClick={() => onAddAudioClip?.(f.id)}
+                    disabled={!f.duration || !onAddAudioClip}
+                    title={`Añadir «${f.name}» a la pista de audio`}
+                    aria-label={`Añadir ${f.name} a la pista de audio`}
+                    className="h-7 px-2 rounded-md bg-signal/15 border border-signal/35 text-signal text-[10px] font-semibold hover:bg-signal/25 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring inline-flex items-center gap-1"
                   >
                     <PlusIcon />
-                    <span className="hidden sm:inline">Clip</span>
+                    <span>Audio</span>
                   </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onAddClip?.(f.id)}
+                      disabled={!f.duration}
+                      title={`Añadir «${f.name}» a la línea de tiempo`}
+                      aria-label={`Añadir ${f.name} a la línea de tiempo`}
+                      className="h-7 px-2 rounded-md bg-accent/15 border border-accent/30 text-signal text-[10px] font-semibold hover:bg-accent/25 hover:border-accent/45 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring inline-flex items-center gap-1"
+                    >
+                      <PlusIcon />
+                      <span className="hidden sm:inline">Clip</span>
+                    </button>
+                    {onAddAudioClip && f.hasAudio !== false && (
+                      <button
+                        type="button"
+                        onClick={() => onAddAudioClip(f.id)}
+                        disabled={!f.duration}
+                        title={`Usar audio de «${f.name}» en la pista de música/SFX`}
+                        aria-label={`Usar audio de ${f.name} en pista independiente`}
+                        className="w-7 h-7 rounded-md bg-glass-panel border border-glass-border text-ink-muted hover:text-signal hover:border-signal/35 transition-colors disabled:opacity-40 focus-ring inline-flex items-center justify-center"
+                      >
+                        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                          <path d="M4.5 9.2V3.2l5-1v6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                          <circle cx="3.3" cy="9.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
+                          <circle cx="8.3" cy="8.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
+                        </svg>
+                      </button>
+                    )}
+                  </>
                 )}
                 <DeleteButton file={f} onDeleteFile={onDeleteFile} usage={usage} className="w-7 h-7" />
               </div>

@@ -117,6 +117,7 @@ pub struct ClipAudio {
     pub mute: bool,
     pub fade_in: Option<f64>,
     pub fade_out: Option<f64>,
+    pub normalize: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -130,6 +131,57 @@ pub struct PipConfig {
     pub border: bool,
     pub border_width: Option<f64>,
     pub border_radius: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ClipColor {
+    pub brightness: Option<f64>,
+    pub contrast: Option<f64>,
+    pub saturation: Option<f64>,
+    pub vignette: Option<f64>,
+    pub preset: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NormalizedClipColor {
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub vignette: f64,
+}
+
+impl Default for NormalizedClipColor {
+    fn default() -> Self {
+        Self {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            vignette: 0.0,
+        }
+    }
+}
+
+pub fn normalize_clip_color(raw: Option<&ClipColor>) -> NormalizedClipColor {
+    let Some(color) = raw else {
+        return NormalizedClipColor::default();
+    };
+    NormalizedClipColor {
+        brightness: clamp_or(color.brightness, -0.5, 0.5, 0.0),
+        contrast: clamp_or(color.contrast, 0.5, 1.5, 1.0),
+        saturation: clamp_or(color.saturation, 0.0, 2.0, 1.0),
+        vignette: clamp_or(color.vignette, 0.0, 1.0, 0.0),
+    }
+}
+
+pub fn has_clip_color_eq(color: NormalizedClipColor) -> bool {
+    color.brightness.abs() > 0.001
+        || (color.contrast - 1.0).abs() > 0.001
+        || (color.saturation - 1.0).abs() > 0.001
+}
+
+pub fn has_clip_color(color: NormalizedClipColor) -> bool {
+    has_clip_color_eq(color) || color.vignette > 0.001
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -184,6 +236,32 @@ impl ClipText {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(default, rename_all = "camelCase")]
+pub struct ClipImageLayer {
+    pub id: Option<String>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub rotation: Option<f64>,
+    pub opacity: Option<f64>,
+    pub border_radius: Option<f64>,
+    pub border_width: Option<f64>,
+    pub border_color: Option<String>,
+    pub shadow_enabled: bool,
+    pub shadow_blur: Option<f64>,
+    pub shadow_color: Option<String>,
+    pub start_offset: Option<f64>,
+    pub end_offset: Option<f64>,
+    pub animation: Option<AnimationSpec>,
+    pub out_animation: Option<AnimationSpec>,
+    pub hidden: bool,
+    pub overlay_file_index: Option<f64>,
+    pub overlay_anchor_x: Option<f64>,
+    pub overlay_anchor_y: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(default, rename_all = "camelCase")]
 pub struct ClipExport {
     pub id: Option<String>,
     pub file_index: Option<f64>,
@@ -193,7 +271,9 @@ pub struct ClipExport {
     pub transform: Option<Transform>,
     pub crop: Option<Crop>,
     pub audio: Option<ClipAudio>,
+    pub color: Option<ClipColor>,
     pub pip: Option<PipConfig>,
+    pub image_layers: Option<Vec<ClipImageLayer>>,
     pub texts: Option<Vec<ClipText>>,
     pub has_audio: Option<bool>,
     pub video_layout: Option<String>,
@@ -215,5 +295,9 @@ impl ClipExport {
 
     pub fn texts_slice(&self) -> &[ClipText] {
         self.texts.as_deref().unwrap_or(&[])
+    }
+
+    pub fn image_layers_slice(&self) -> &[ClipImageLayer] {
+        self.image_layers.as_deref().unwrap_or(&[])
     }
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from '../lib/backend/index.ts';
-import type { MediaFileMeta } from '../lib/backend/adapter.ts';
+import type { MediaFileMeta, ProjectStorageKind } from '../lib/backend/adapter.ts';
+import type { ExportConfig } from '../lib/exportSettings.ts';
+import type { AudioTrackClip } from '../lib/audioTracks.ts';
 import type { ProjectClip, ProjectMeta } from '../lib/projectDocument.ts';
 import type { TransitionSpec } from '../lib/transitions.ts';
 
-const STORAGE_KEY = 'codecut-autosave';
 const DEBOUNCE_MS = 2000;
 
 export type AutosaveStatus = 'idle' | 'saved' | 'error';
@@ -13,24 +14,40 @@ export interface AutosaveFileEntry {
   id: string;
   name: string;
   duration: number;
-  waveform?: number[] | null;
-  filmstripBase64?: string | null;
+  mediaType?: 'video' | 'audio';
+  hasAudio?: boolean;
   sourcePath?: string | null;
   sourceUri?: string | null;
   mediaFingerprint?: MediaFileMeta['mediaFingerprint'] | null;
 }
 
 export interface AutosavePayload {
+  projectId?: string;
+  name?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  storageKind?: ProjectStorageKind;
+  filePath?: string | null;
+  exportConfig?: Partial<ExportConfig>;
   files: AutosaveFileEntry[];
   clips: ProjectClip[];
+  audioTrack?: AudioTrackClip[];
   transitions: TransitionSpec[];
   meta: ProjectMeta;
   savedAt?: number;
 }
 
 export interface UseProjectAutosaveInput {
+  projectId: string;
+  projectName?: string;
+  createdAt?: number;
+  storageKind?: ProjectStorageKind;
+  currentProjectPath?: string | null;
+  isDirty?: boolean;
+  exportConfig?: ExportConfig;
   files: AutosaveFileEntry[];
   clips: ProjectClip[];
+  audioTrack?: AudioTrackClip[];
   transitions: TransitionSpec[];
   meta: ProjectMeta;
 }
@@ -40,6 +57,7 @@ export interface ProjectAutosaveController {
   status: AutosaveStatus;
   restore: () => Promise<AutosavePayload | null>;
   dismiss: () => void;
+  markClean: (projectIdToClear?: string) => void;
 }
 
 function hasClips(data: unknown): boolean {
@@ -49,8 +67,16 @@ function hasClips(data: unknown): boolean {
 }
 
 export default function useProjectAutosave({
+  projectId,
+  projectName,
+  createdAt,
+  storageKind = 'library',
+  currentProjectPath = null,
+  isDirty = true,
+  exportConfig,
   files,
   clips,
+  audioTrack = [],
   transitions,
   meta,
 }: UseProjectAutosaveInput): ProjectAutosaveController {
@@ -63,17 +89,8 @@ export default function useProjectAutosave({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (backend.project?.loadAutosave) {
-        try {
-          const saved = await backend.project.loadAutosave();
-          if (!cancelled && saved && hasClips(JSON.parse(saved))) setHasSavedData(true);
-          return;
-        } catch {
-          // ignore
-        }
-      }
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        const saved = await backend.project.loadAutosave();
         if (!cancelled && saved && hasClips(JSON.parse(saved))) setHasSavedData(true);
       } catch {
         // ignore
@@ -86,28 +103,40 @@ export default function useProjectAutosave({
   }, []);
 
   useEffect(() => {
-    if (clips.length === 0) return;
+    lastSavedRef.current = null;
+  }, [projectId]);
+
+  useEffect(() => {
+    if (clips.length === 0 || !isDirty) return undefined;
 
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       const payload: AutosavePayload = {
+        projectId,
+        ...(projectName ? { name: projectName } : {}),
+        ...(createdAt ? { createdAt } : {}),
+        storageKind,
+        ...(currentProjectPath ? { filePath: currentProjectPath } : {}),
+        ...(exportConfig ? { exportConfig } : {}),
         files: (files || []).map((f) => ({
           id: f.id,
           name: f.name,
           duration: f.duration,
-          waveform: f.waveform,
-          filmstripBase64: f.filmstripBase64 || null,
+          ...(f.mediaType ? { mediaType: f.mediaType } : {}),
+          ...(f.hasAudio === false ? { hasAudio: false } : {}),
           ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
           ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
           ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
         })),
         clips,
+        ...(audioTrack.length > 0 ? { audioTrack } : {}),
         transitions,
         meta,
       };
       const serializedPayload = JSON.stringify(payload);
       if (serializedPayload === lastSavedRef.current) return;
-      const withStamp = JSON.stringify({ ...payload, savedAt: Date.now() });
+      const now = Date.now();
+      const withStamp = JSON.stringify({ ...payload, updatedAt: now, savedAt: now });
       const markSaved = () => {
         lastSavedRef.current = serializedPayload;
         setStatus('saved');
@@ -117,62 +146,63 @@ export default function useProjectAutosave({
           idleTimerRef.current = null;
         }, 1500);
       };
-      if (backend.project?.saveAutosave) {
-        backend.project.saveAutosave(withStamp).then(markSaved).catch(() => setStatus('error'));
-        return;
-      }
-      try {
-        localStorage.setItem(STORAGE_KEY, withStamp);
-        markSaved();
-      } catch {
-        setStatus('error');
-      }
+      Promise.all([
+        backend.project.saveProjectAutosave(projectId, withStamp),
+        backend.project.saveAutosave(withStamp),
+      ])
+        .then(markSaved)
+        .catch(() => setStatus('error'));
     }, DEBOUNCE_MS);
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [files, clips, transitions, meta]);
+  }, [
+    projectId,
+    projectName,
+    createdAt,
+    storageKind,
+    currentProjectPath,
+    isDirty,
+    exportConfig,
+    files,
+    clips,
+    transitions,
+    meta,
+  ]);
 
   const restore = useCallback(async (): Promise<AutosavePayload | null> => {
-    if (backend.project?.loadAutosave) {
-      try {
-        const saved = await backend.project.loadAutosave();
-        return saved ? (JSON.parse(saved) as AutosavePayload) : null;
-      } catch {
-        return null;
-      }
-    }
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return null;
-      return JSON.parse(saved) as AutosavePayload;
+      const saved = await backend.project.loadAutosave();
+      return saved ? (JSON.parse(saved) as AutosavePayload) : null;
     } catch {
       return null;
     }
   }, []);
 
-  const dismiss = useCallback(() => {
+  const markClean = useCallback((projectIdToClear?: string) => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (backend.project?.clearAutosave) {
-      void backend.project.clearAutosave().catch(() => {});
+    const targetId = projectIdToClear || projectId;
+    if (targetId) {
+      void backend.project.clearProjectAutosave(targetId).catch(() => {});
     }
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+    void backend.project.clearAutosave().catch(() => {});
     setHasSavedData(false);
     lastSavedRef.current = null;
-  }, []);
+  }, [projectId]);
+
+  const dismiss = useCallback(() => {
+    markClean(projectId);
+  }, [markClean, projectId]);
 
   return useMemo(() => ({
     hasSavedData,
     status,
     restore,
     dismiss,
-  }), [hasSavedData, status, restore, dismiss]);
+    markClean,
+  }), [hasSavedData, status, restore, dismiss, markClean]);
 }

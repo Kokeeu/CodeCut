@@ -1,4 +1,5 @@
 import { backend } from './backend/index.ts';
+import type { MediaCacheKeyInput } from './backend/adapter.ts';
 
 function isMobileMemoryProfile(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -36,6 +37,9 @@ const frameCache = new Map<string, string>();
 const nativePreferredUrls = new Set<string>();
 const pendingQueue: PendingThumbnailJob[] = [];
 const inFlightByKey = new Map<string, PendingThumbnailJob>();
+const mediaCacheKeysByUrl = new Map<string, MediaCacheKeyInput>();
+const pendingPersistFramesByUrl = new Map<string, Record<string, string>>();
+const persistTimersByUrl = new Map<string, ReturnType<typeof setTimeout>>();
 
 let isProcessing = false;
 let workerVideo: HTMLVideoElement | null = null;
@@ -58,8 +62,53 @@ function setCachedFrame(key: string, dataUrl: string): void {
   }
 }
 
+function flushPendingMediaCache(fileUrl: string): void {
+  const timer = persistTimersByUrl.get(fileUrl);
+  if (timer) {
+    clearTimeout(timer);
+    persistTimersByUrl.delete(fileUrl);
+  }
+  const key = mediaCacheKeysByUrl.get(fileUrl);
+  const batch = pendingPersistFramesByUrl.get(fileUrl);
+  pendingPersistFramesByUrl.delete(fileUrl);
+  if (!key || !batch || Object.keys(batch).length === 0) return;
+  void backend.media.putMediaCache(key, { frames: batch }).catch(() => {});
+}
+
+function schedulePersistFrame(fileUrl: string, timeKey: string, dataUrl: string): void {
+  if (!mediaCacheKeysByUrl.has(fileUrl)) return;
+  const current = pendingPersistFramesByUrl.get(fileUrl) || {};
+  current[timeKey] = dataUrl;
+  pendingPersistFramesByUrl.set(fileUrl, current);
+  const prevTimer = persistTimersByUrl.get(fileUrl);
+  if (prevTimer) clearTimeout(prevTimer);
+  persistTimersByUrl.set(fileUrl, setTimeout(() => {
+    flushPendingMediaCache(fileUrl);
+  }, 1200));
+}
+
+export function registerTimelineMediaCache(
+  fileUrl: string | null | undefined,
+  key: MediaCacheKeyInput | null | undefined,
+  cachedFrames?: Record<string, string> | null,
+): void {
+  if (!fileUrl) return;
+  if (key && Number.isFinite(key.size) && key.size > 0) {
+    mediaCacheKeysByUrl.set(fileUrl, key);
+  }
+  if (cachedFrames && typeof cachedFrames === 'object') {
+    for (const [timeKey, dataUrl] of Object.entries(cachedFrames)) {
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        setCachedFrame(makeCacheKey(fileUrl, timeKey), dataUrl);
+      }
+    }
+  }
+}
+
 export function invalidateFrameCache(fileUrl: string | null | undefined): void {
   if (!fileUrl) return;
+  flushPendingMediaCache(fileUrl);
+  mediaCacheKeysByUrl.delete(fileUrl);
   nativePreferredUrls.delete(fileUrl);
   const prefix = `${fileUrl}|`;
   for (const key of frameCache.keys()) {
@@ -288,6 +337,9 @@ async function drainQueue(): Promise<void> {
       inFlightByKey.delete(job.cacheKey);
 
       if (dataUrl) {
+        if (!existing) {
+          schedulePersistFrame(job.fileUrl, job.timeKey, dataUrl);
+        }
         setCachedFrame(job.cacheKey, dataUrl);
         job.listeners.forEach((cb) => {
           try {

@@ -1,9 +1,12 @@
 use crate::constants::{AUDIO_RATE, BG_BRIGHTNESS, BG_SATURATION, OUTPUT_W};
 use crate::model::clip::{
-    build_ffmpeg_crop_filter, has_crop, normalize_crop, normalize_transform, ClipExport, PipConfig,
+    build_ffmpeg_crop_filter, has_clip_color_eq, has_crop, normalize_clip_color, normalize_crop,
+    normalize_transform, ClipExport, NormalizedClipColor, PipConfig,
 };
+use crate::model::export::{BackgroundMode, ResolvedBackground};
 use crate::model::speed::atempo_chain;
 use crate::model::{clamp_finite, js_round};
+use crate::pipeline::text_graph::color_to_hex;
 
 #[derive(Debug, Clone)]
 pub struct ClipGraphContext {
@@ -14,7 +17,7 @@ pub struct ClipGraphContext {
     pub main_y_dyn: i64,
     pub main_slot_h_dyn: i64,
     pub blur_sigma: f64,
-    pub blur_enabled: bool,
+    pub background: ResolvedBackground,
     pub scrim_top: f64,
     pub scrim_bottom: f64,
     pub show_progress_bar: bool,
@@ -69,6 +72,111 @@ fn fmt_signed(value: f64) -> String {
     }
 }
 
+fn parse_hex_rgb(hex: &str, fallback: (u8, u8, u8)) -> (u8, u8, u8) {
+    let clean = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    if clean.len() != 6 || !clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return fallback;
+    }
+    let Ok(r) = u8::from_str_radix(&clean[0..2], 16) else {
+        return fallback;
+    };
+    let Ok(g) = u8::from_str_radix(&clean[2..4], 16) else {
+        return fallback;
+    };
+    let Ok(b) = u8::from_str_radix(&clean[4..6], 16) else {
+        return fallback;
+    };
+    (r, g, b)
+}
+
+fn build_color_filter_tail(color: NormalizedClipColor) -> String {
+    let mut tail = String::new();
+    if has_clip_color_eq(color) {
+        tail.push_str(&format!(
+            ",eq=brightness={:.3}:contrast={:.3}:saturation={:.3}",
+            color.brightness, color.contrast, color.saturation
+        ));
+    }
+    if color.vignette > 0.001 {
+        let angle = (color.vignette * 1.15).clamp(0.05, 1.35);
+        tail.push_str(&format!(",vignette=angle={angle:.3}:eval=init"));
+    }
+    tail
+}
+
+fn append_gradient_background(
+    filters: &mut Vec<String>,
+    i: usize,
+    bg: &ResolvedBackground,
+    output_w: i64,
+    output_h: i64,
+    output_fps: u32,
+    duration: f64,
+) {
+    let gw: i64 = 36;
+    let gh: i64 = 64;
+    let (r1, g1, b1) = parse_hex_rgb(&bg.gradient_from, (15, 23, 42));
+    let (r2, g2, b2) = parse_hex_rgb(&bg.gradient_to, (30, 41, 59));
+    let theta = bg.gradient_angle.to_radians();
+    let sin_t = theta.sin();
+    let cos_t = theta.cos();
+    let half_len = (gw as f64 / 2.0) * sin_t.abs() + (gh as f64 / 2.0) * cos_t.abs();
+    let denom = (2.0 * half_len).max(1e-6);
+    let kx = sin_t / denom;
+    let ky = -cos_t / denom;
+    let cx = gw as f64 / 2.0;
+    let cy = gh as f64 / 2.0;
+    let p_expr = format!("clip(0.5+(X-{cx:.1})*({kx:.6})+(Y-{cy:.1})*({ky:.6}),0,1)");
+    let dr = i32::from(r2) - i32::from(r1);
+    let dg = i32::from(g2) - i32::from(g1);
+    let db = i32::from(b2) - i32::from(b1);
+    filters.push(format!(
+        "color=c=black:s={gw}x{gh}:r=1:d=1,format=rgb24,geq=r='{r1}+({dr})*{p_expr}':g='{g1}+({dg})*{p_expr}':b='{b1}+({db})*{p_expr}',scale={output_w}:{output_h}:flags=bilinear,tpad=stop_mode=clone:stop_duration={duration:.3},fps={output_fps},trim=duration={duration:.3},setpts=PTS-STARTPTS,setsar=1[bg{i}]"
+    ));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_cover_branch(
+    filters: &mut Vec<String>,
+    i: usize,
+    ctx: &ClipGraphContext,
+    clip: &ClipExport,
+    input_label: &str,
+    output_label: &str,
+    duration: f64,
+    with_transform: bool,
+) {
+    let output_w = ctx.output_w_dyn;
+    let output_h = ctx.output_h_dyn;
+    let color_tail = build_color_filter_tail(normalize_clip_color(clip.color.as_ref()));
+    let transform = normalize_transform(clip.transform.as_ref());
+    let has_custom_transform = with_transform
+        && (transform.x.abs() >= 0.5
+            || transform.y.abs() >= 0.5
+            || (transform.scale - 1.0).abs() >= 0.001);
+
+    if has_custom_transform {
+        let target_w = ((js_round((output_w as f64 * transform.scale) / 2.0) * 2.0) as i64).max(2);
+        let target_h = ((js_round((output_h as f64 * transform.scale) / 2.0) * 2.0) as i64).max(2);
+        let x_expr = format!("(W-w)/2{}", fmt_signed(transform.x * ctx.scale_factor));
+        let y_expr = format!("(H-h)/2{}", fmt_signed(transform.y * ctx.scale_factor));
+        filters.push(format!(
+            "[{input_label}]scale={target_w}:{target_h}:force_original_aspect_ratio=increase:flags=lanczos,setsar=1[m{i}cov]"
+        ));
+        filters.push(format!(
+            "color=c=black:s={output_w}x{output_h}:r={}:d={duration:.3}[bg{i}cov]",
+            ctx.output_fps
+        ));
+        filters.push(format!(
+            "[bg{i}cov][m{i}cov]overlay=x={x_expr}:y={y_expr}:format=auto{color_tail},setsar=1[{output_label}]"
+        ));
+    } else {
+        filters.push(format!(
+            "[{input_label}]scale={output_w}:{output_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={output_w}:{output_h}{color_tail},setsar=1[{output_label}]"
+        ));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn append_card_branch(
     filters: &mut Vec<String>,
@@ -81,6 +189,7 @@ fn append_card_branch(
     card_duration: f64,
 ) {
     let transform = normalize_transform(clip.transform.as_ref());
+    let color_tail = build_color_filter_tail(normalize_clip_color(clip.color.as_ref()));
     let output_w = ctx.output_w_dyn;
     let output_h = ctx.output_h_dyn;
     let scale_factor = ctx.scale_factor;
@@ -108,7 +217,7 @@ fn append_card_branch(
     };
     let main_filter_tail = if fb > 0 {
         format!(
-            ",format=rgba,pad=iw+{}:ih+{}:{}:{}:color={},setsar=1",
+            "{color_tail},format=rgba,pad=iw+{}:ih+{}:{}:{}:color={},setsar=1",
             fb * 2,
             fb * 2,
             fb,
@@ -116,34 +225,52 @@ fn append_card_branch(
             ctx.frame_border_color
         )
     } else {
-        ",setsar=1".to_string()
+        format!("{color_tail},setsar=1")
     };
 
-    if ctx.blur_enabled {
-        filters.push(format!("[{card_input}]split=2[m{i}][bgr{i}]"));
-        filters.push(format!(
-            "[m{i}]scale={main_w}:-2:flags=lanczos{main_filter_tail}[m{i}f]"
-        ));
-        if ctx.blur_sigma > 0.0 {
-            let bg_w = (js_round(output_w as f64 / 4.0) as i64).max(2);
-            let bg_h = (js_round(output_h as f64 / 4.0) as i64).max(2);
-            let bg_sigma = ctx.blur_sigma * (bg_w as f64 / f64::from(OUTPUT_W));
+    match ctx.background.mode {
+        BackgroundMode::Blur | BackgroundMode::Cover => {
+            filters.push(format!("[{card_input}]split=2[m{i}][bgr{i}]"));
             filters.push(format!(
-                "[bgr{i}]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase:flags=bilinear,crop={bg_w}:{bg_h},gblur=sigma={bg_sigma:.2},eq=brightness={BG_BRIGHTNESS}:saturation={BG_SATURATION},scale={output_w}:{output_h}:flags=bilinear[bg{i}]"
+                "[m{i}]scale={main_w}:-2:flags=lanczos{main_filter_tail}[m{i}f]"
             ));
-        } else {
+            if ctx.blur_sigma > 0.0 {
+                let bg_w = (js_round(output_w as f64 / 4.0) as i64).max(2);
+                let bg_h = (js_round(output_h as f64 / 4.0) as i64).max(2);
+                let bg_sigma = ctx.blur_sigma * (bg_w as f64 / f64::from(OUTPUT_W));
+                filters.push(format!(
+                    "[bgr{i}]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase:flags=bilinear,crop={bg_w}:{bg_h},gblur=sigma={bg_sigma:.2},eq=brightness={BG_BRIGHTNESS}:saturation={BG_SATURATION},scale={output_w}:{output_h}:flags=bilinear[bg{i}]"
+                ));
+            } else {
+                filters.push(format!(
+                    "[bgr{i}]scale={output_w}:{output_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={output_w}:{output_h},eq=brightness={BG_BRIGHTNESS}:saturation={BG_SATURATION},setsar=1[bg{i}]"
+                ));
+            }
+        }
+        BackgroundMode::Solid => {
             filters.push(format!(
-                "[bgr{i}]scale={output_w}:{output_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={output_w}:{output_h},eq=brightness={BG_BRIGHTNESS}:saturation={BG_SATURATION},setsar=1[bg{i}]"
+                "[{card_input}]scale={main_w}:-2:flags=lanczos{main_filter_tail}[m{i}f]"
+            ));
+            let bg_hex = color_to_hex(Some(ctx.background.color.as_str()), "0x000000");
+            filters.push(format!(
+                "color=c={bg_hex}:s={output_w}x{output_h}:r={}:d={card_duration:.3}[bg{i}]",
+                ctx.output_fps
             ));
         }
-    } else {
-        filters.push(format!(
-            "[{card_input}]scale={main_w}:-2:flags=lanczos{main_filter_tail}[m{i}f]"
-        ));
-        filters.push(format!(
-            "color=c=black:s={output_w}x{output_h}:r={}:d={card_duration:.3}[bg{i}]",
-            ctx.output_fps
-        ));
+        BackgroundMode::Gradient => {
+            filters.push(format!(
+                "[{card_input}]scale={main_w}:-2:flags=lanczos{main_filter_tail}[m{i}f]"
+            ));
+            append_gradient_background(
+                filters,
+                i,
+                &ctx.background,
+                output_w,
+                output_h,
+                ctx.output_fps,
+                card_duration,
+            );
+        }
     }
     let y_overlay_opt = if crop_active {
         format!("'{y_expr}'")
@@ -164,10 +291,9 @@ pub fn append_clip_video_audio(
     seek_offset: f64,
     pip_input_index: Option<usize>,
     rating_overlay_input_index: Option<usize>,
+    normalized_gain_db: Option<f64>,
     capture_cache: bool,
 ) -> String {
-    let output_w = ctx.output_w_dyn;
-    let output_h = ctx.output_h_dyn;
     let output_fps = ctx.output_fps;
     let s = (clip.source_start.unwrap_or(0.0) - seek_offset).max(0.0);
     let e = (clip.source_end.unwrap_or(0.0) - seek_offset).max(0.0);
@@ -204,6 +330,13 @@ pub fn append_clip_video_audio(
             if !chain_parts.is_empty() {
                 chain.push(',');
                 chain.push_str(&chain_parts.join(","));
+            }
+        }
+        if audio.normalize {
+            if let Some(gain_db) = normalized_gain_db {
+                if gain_db.is_finite() && gain_db.abs() > 0.01 {
+                    chain.push_str(&format!(",volume={gain_db:.3}dB"));
+                }
             }
         }
         let safe_volume = match audio.volume {
@@ -245,7 +378,8 @@ pub fn append_clip_video_audio(
         filters.push(format!("[a{i}raw]asplit=2[a{i}][a{i}cache]"));
     }
 
-    let is_cover = clip.video_layout.as_deref() == Some("cover");
+    let is_cover = clip.video_layout.as_deref() == Some("cover")
+        || ctx.background.mode == BackgroundMode::Cover;
     let intro_duration = if is_cover {
         clip_dur
     } else {
@@ -259,14 +393,32 @@ pub fn append_clip_video_audio(
     };
 
     if is_cover || intro_duration >= clip_dur - 0.02 {
-        filters.push(format!(
-            "[s{i}raw]scale={output_w}:{output_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={output_w}:{output_h},setsar=1[c{i}base]"
-        ));
+        append_cover_branch(
+            filters,
+            i,
+            ctx,
+            clip,
+            &format!("s{i}raw"),
+            &format!("c{i}base"),
+            exact_dur,
+            ctx.background.mode == BackgroundMode::Cover,
+        );
     } else if intro_duration > 0.0 {
         filters.push(format!("[s{i}raw]split=2[s{i}introRaw][s{i}cardRaw]"));
         filters.push(format!(
-            "[s{i}introRaw]trim=start=0:end={intro_duration:.3},setpts=PTS-STARTPTS,scale={output_w}:{output_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={output_w}:{output_h},settb=AVTB,setsar=1[intro{i}]"
+            "[s{i}introRaw]trim=start=0:end={intro_duration:.3},setpts=PTS-STARTPTS[s{i}introTrim]"
         ));
+        append_cover_branch(
+            filters,
+            i,
+            ctx,
+            clip,
+            &format!("s{i}introTrim"),
+            &format!("intro{i}raw"),
+            intro_duration.max(0.02),
+            false,
+        );
+        filters.push(format!("[intro{i}raw]settb=AVTB,setsar=1[intro{i}]"));
         filters.push(format!(
             "[s{i}cardRaw]trim=start={intro_duration:.3},setpts=PTS-STARTPTS[s{i}cardTrim]"
         ));

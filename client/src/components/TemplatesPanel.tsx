@@ -11,6 +11,7 @@ import {
   loadCustomThemes,
   resolveTemplateWithTheme,
   saveCustomThemes,
+  subscribeCustomThemes,
   type ActiveTemplateTheme,
   type TemplateTheme,
   type ThemeBadgeStyle,
@@ -21,6 +22,7 @@ import {
   parseImportedTemplates,
   renameCustomTemplate,
   saveCustomTemplates,
+  subscribeCustomTemplates,
   updateCustomTemplateFromProject,
   type CustomTemplate,
   type CustomTemplateSourceClip,
@@ -142,6 +144,7 @@ function TemplatePreview({ template, height = 228, includeIntro, includeOutro, t
           color={resolved.color}
           blur={resolved.blur}
           blurEnabled={resolved.blurEnabled}
+          background={resolved.background}
           scrimTop={resolved.scrimTop}
           scrimBottom={resolved.scrimBottom}
           progressBar={resolved.progressBar}
@@ -213,6 +216,15 @@ export default function TemplatesPanel({
   useEffect(() => {
     setSelectedThemeId(activeThemeId || DEFAULT_THEME_ID);
   }, [activeThemeId]);
+
+  useEffect(() => {
+    const unsubThemes = subscribeCustomThemes(() => setCustomThemes(loadCustomThemes()));
+    const unsubTemplates = subscribeCustomTemplates(() => setCustomTemplates(loadCustomTemplates()));
+    return () => {
+      unsubThemes();
+      unsubTemplates();
+    };
+  }, []);
 
   const allThemes = useMemo<TemplateTheme[]>(() => [...TEMPLATE_THEMES, ...customThemes], [customThemes]);
   const currentTheme = allThemes.find((theme) => theme.id === selectedThemeId) || TEMPLATE_THEMES[0];
@@ -642,6 +654,7 @@ export default function TemplatesPanel({
                       color={tpl.color}
                       blur={tpl.blur}
                       blurEnabled={tpl.blurEnabled}
+                      background={tpl.background}
                       scrimTop={tpl.scrimTop}
                       scrimBottom={tpl.scrimBottom}
                       progressBar={tpl.progressBar}

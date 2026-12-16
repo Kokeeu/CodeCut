@@ -12,7 +12,14 @@ import { getAnimation, getKaraokeActiveWordIndex, getKaraokeHighlight, getKaraok
 import { isStyledBadgeText, renderStyledBadgePreview, resolveAutoFitFontSize } from '../../lib/textBadgeOverlay.ts';
 import { getPipRect, getTextAlignTransform } from '../../lib/pipLayout.ts';
 import { BG_BRIGHTNESS, BG_SATURATION, type TextStyleDefaults } from '../../lib/projectDefaults.ts';
+import {
+  getPreviewBackgroundCss,
+  getPreviewColorFilter,
+  getPreviewVignetteBackground,
+  resolveProjectBackground,
+} from '../../lib/colorAdjustments.ts';
 import { getCroppedCoverStyle, getCroppedMainLayout, hasCrop, normalizeCrop } from '../../lib/crop.ts';
+import type { ClipImageLayer } from '../../lib/imageLayers.ts';
 import type { ProjectClip, ProjectMeta, ProjectText } from '../../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../../hooks/useProjectState.ts';
 
@@ -35,6 +42,10 @@ export interface ClipMediaProps {
   onEditTextInline?: (textId: string) => void;
   startTextDrag?: (event: ReactPointerEvent<HTMLDivElement>, textId: string) => void;
   textRefs?: MutableRefObject<Record<string, HTMLDivElement>>;
+  selectedImageId?: string | null;
+  onSelectImage?: (imageId: string | null) => void;
+  startImageDrag?: (event: ReactPointerEvent<HTMLDivElement>, imageId: string) => void;
+  imageRefs?: MutableRefObject<Record<string, HTMLDivElement>>;
   onPlay?: () => void;
   onPause?: () => void;
 }
@@ -54,6 +65,7 @@ function hexToRgba(hex: string | null | undefined, alpha: number): string {
 export default function ClipMedia({
   clip, fileUrl, videoRef, bgCanvasRef, pipRef, meta, displayScale, files,
   currentOffset, interactive, preloading = false, selectedTextId, onSelectText, onEditTextInline, startTextDrag, textRefs,
+  selectedImageId, onSelectImage, startImageDrag, imageRefs,
   onPlay, onPause,
 }: ClipMediaProps) {
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
@@ -87,13 +99,19 @@ export default function ClipMedia({
   const crop = normalizeCrop(clip.crop);
   const cropActive = hasCrop(crop);
   const texts = clip.texts || [];
+  const imageLayers: ClipImageLayer[] = clip.imageLayers || [];
   const speed = Number(clip.speed) || 1;
   const clipSourceStart = Number(clip.sourceStart) || 0;
   const clipSourceDur = Math.max(0, (Number(clip.sourceEnd) || 0) - clipSourceStart);
-  const introActive = clip.videoLayout === 'cover'
+  const backgroundSpec = resolveProjectBackground(meta);
+  const isCoverBg = backgroundSpec.mode === 'cover';
+  const isIntro = clip.videoLayout === 'cover'
     || (typeof clip.introEnd === 'number' && Number.isFinite(clip.introEnd) && clipSourceStart + currentOffset < clip.introEnd);
+  const introActive = isIntro || isCoverBg;
   const blurPx = (Number(meta?.blur) || 0) * displayScale;
   const previewBrightness = 1 + BG_BRIGHTNESS;
+  const clipColorFilter = getPreviewColorFilter(clip.color);
+  const vignetteBg = getPreviewVignetteBackground(clip.color?.vignette);
   const scrimTop = Math.max(0, Math.min(0.85, Number(meta?.scrimTop) || 0));
   const scrimBottom = Math.max(0, Math.min(0.85, Number(meta?.scrimBottom) || 0));
   const showProgressBar = Boolean(meta?.progressBar);
@@ -107,11 +125,39 @@ export default function ClipMedia({
         crop,
         naturalWidth: videoSize.width,
         naturalHeight: videoSize.height,
+        transform: isCoverBg ? transform : null,
         displayScale,
         outputWidth: OUTPUT_WIDTH,
         outputHeight: OUTPUT_HEIGHT,
       })
     : null;
+
+  const uncroppedCoverStyle: CSSProperties = (() => {
+    const scale = Math.max(0.1, Math.min(10, Number(transform.scale) || 1));
+    const tx = (Number(transform.x) || 0) * displayScale;
+    const ty = (Number(transform.y) || 0) * displayScale;
+    if (isCoverBg && videoSize.width > 0 && videoSize.height > 0 && (Math.abs(tx) >= 0.25 || Math.abs(ty) >= 0.25 || Math.abs(scale - 1) >= 0.001)) {
+      const cardW = OUTPUT_WIDTH * displayScale;
+      const cardH = OUTPUT_HEIGHT * displayScale;
+      const s = Math.max(cardW / videoSize.width, cardH / videoSize.height) * scale;
+      return {
+        position: 'absolute',
+        width: `${videoSize.width * s}px`,
+        height: `${videoSize.height * s}px`,
+        maxWidth: 'none',
+        left: `${cardW / 2 - (videoSize.width * s) / 2 + tx}px`,
+        top: `${cardH / 2 - (videoSize.height * s) / 2 + ty}px`,
+        objectFit: 'fill',
+      };
+    }
+    return {
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+    };
+  })();
 
   const mainCropLayout = !introActive && cropActive
     ? getCroppedMainLayout({
@@ -125,9 +171,15 @@ export default function ClipMedia({
       })
     : null;
 
+  const mainScale = Math.max(0.1, Math.min(10, Number(transform.scale) || 1));
+  const mainW = OUTPUT_WIDTH * mainScale * displayScale;
+  const mainAspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : (16 / 9);
+  const mainH = mainW / mainAspect;
+  const borderWidthPx = Math.max(1, 3 * displayScale);
+
   return (
     <>
-      {fileUrl && meta?.blurEnabled !== false && (
+      {fileUrl && !isCoverBg && backgroundSpec.mode === 'blur' && (
         <canvas
           ref={bgCanvasRef}
           width={108}
@@ -137,7 +189,13 @@ export default function ClipMedia({
           style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
-      {meta?.blurEnabled === false && (
+      {!introActive && (backgroundSpec.mode === 'solid' || backgroundSpec.mode === 'gradient') && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ background: getPreviewBackgroundCss(backgroundSpec) }}
+        />
+      )}
+      {introActive && (
         <div className="absolute inset-0 bg-black pointer-events-none" />
       )}
       {fileUrl ? (
@@ -147,10 +205,22 @@ export default function ClipMedia({
             position: 'absolute',
             inset: 0,
             overflow: 'hidden',
-          } : mainCropLayout ? (mainCropLayout.wrapperStyle as unknown as CSSProperties) : {
+          } : mainCropLayout ? {
+            ...(mainCropLayout.wrapperStyle as unknown as CSSProperties),
+            ...(showFrameBorder ? { boxShadow: `0 0 0 ${borderWidthPx}px ${frameBorderCss}` } : {}),
+          } : {
             position: 'absolute',
-            inset: 0,
+            width: `${mainW}px`,
+            height: `${mainH}px`,
+            left: '50%',
+            top: `${MAIN_VIDEO_Y * displayScale}px`,
+            transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
             overflow: 'hidden',
+            ...(showFrameBorder ? {
+              border: `${borderWidthPx}px solid ${frameBorderCss}`,
+              boxSizing: 'content-box',
+              marginTop: `-${borderWidthPx}px`,
+            } : {}),
           }}
         >
           <video
@@ -169,29 +239,27 @@ export default function ClipMedia({
               }
             }}
             className="pointer-events-none"
-            style={introActive ? ((coverCropStyle as unknown as CSSProperties | null) || {
-              position: 'absolute',
-              inset: 0,
+            style={introActive ? {
+              ...((coverCropStyle as unknown as CSSProperties | null) || uncroppedCoverStyle),
+              ...(clipColorFilter ? { filter: clipColorFilter } : {}),
+            } : mainCropLayout ? {
+              ...(mainCropLayout.videoStyle as unknown as CSSProperties),
+              ...(clipColorFilter ? { filter: clipColorFilter } : {}),
+            } : {
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
-            }) : mainCropLayout ? {
-              ...(mainCropLayout.videoStyle as unknown as CSSProperties),
-              ...(showFrameBorder ? { boxShadow: `0 0 0 ${Math.max(1, 3 * displayScale)}px ${frameBorderCss}` } : {}),
-            } : {
-              position: 'absolute',
-              width: `${OUTPUT_WIDTH * Math.max(0.1, Math.min(10, transform.scale || 1)) * displayScale}px`,
-              maxWidth: 'none',
-              left: '50%',
-              top: `${MAIN_VIDEO_Y * displayScale}px`,
-              transform: `translateX(-50%) translate(${transform.x * displayScale}px, ${transform.y * displayScale}px)`,
-              ...(showFrameBorder ? {
-                border: `${Math.max(1, 3 * displayScale)}px solid ${frameBorderCss}`,
-                boxSizing: 'content-box',
-                marginTop: `-${Math.max(1, 3 * displayScale)}px`,
-              } : {}),
+              display: 'block',
+              objectFit: 'fill',
+              ...(clipColorFilter ? { filter: clipColorFilter } : {}),
             }}
           />
+          {vignetteBg && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{ background: vignetteBg }}
+            />
+          )}
         </div>
       ) : null}
       {clip.pip?.enabled && clip.pip.fileId && (() => {
@@ -270,6 +338,85 @@ export default function ClipMedia({
           themeId={meta.themeId}
         />
       )}
+      {!preloading && imageLayers.map((layer, layerIndex) => {
+        if (layer.hidden || !layer.src) return null;
+        const startOffset = Math.max(0, Number(layer.startOffset) || 0);
+        const endOffset = layer.endOffset == null
+          ? clipSourceDur
+          : Math.min(clipSourceDur, Math.max(0, Number(layer.endOffset)));
+        const isVisible = endOffset > startOffset && currentOffset >= startOffset && currentOffset <= endOffset;
+        const selected = interactive && layer.id === selectedImageId;
+        if (!isVisible && !selected) return null;
+
+        let animStyle: Record<string, unknown> = {};
+        if (layer.animation?.type && isVisible) {
+          const anim = getAnimation(layer.animation.type);
+          const elapsed = Math.max(0, (currentOffset - startOffset) / speed);
+          const dur = Math.max(0.1, Number(layer.animation.duration) || 0.5);
+          const progress = Math.max(0, Math.min(1, elapsed / dur));
+          if (anim.getPreviewStyle) {
+            animStyle = anim.getPreviewStyle(progress, layer.x, layer.y, '', displayScale) || {};
+          }
+        }
+        const remainingSec = Math.max(0, (endOffset - currentOffset) / speed);
+        const outStyle = isVisible && layer.outAnimation?.type
+          ? getPreviewOutAnimationStyle(layer.outAnimation, remainingSec, displayScale)
+          : {};
+        const transforms = [
+          'translate(-50%, -50%)',
+          layer.rotation ? `rotate(${layer.rotation}deg)` : null,
+          typeof animStyle.transform === 'string' && animStyle.transform !== 'none' ? animStyle.transform : null,
+          typeof outStyle.transform === 'string' && outStyle.transform !== 'none' ? outStyle.transform : null,
+        ].filter(Boolean);
+        const borderWidthPx = (layer.borderWidth || 0) * displayScale;
+        const shadowBlurPx = layer.shadowEnabled ? (layer.shadowBlur || 0) * displayScale : 0;
+
+        return (
+          <div
+            key={layer.id}
+            data-image-item
+            ref={interactive && imageRefs ? (node) => {
+              if (node) imageRefs.current[layer.id] = node;
+              else delete imageRefs.current[layer.id];
+            } : undefined}
+            onPointerDown={interactive ? (e) => startImageDrag?.(e, layer.id) : undefined}
+            onClick={interactive ? (e) => { e.stopPropagation(); onSelectImage?.(layer.id); } : undefined}
+            style={{
+              position: 'absolute',
+              left: `${layer.x * displayScale}px`,
+              top: `${layer.y * displayScale}px`,
+              width: `${layer.width * displayScale}px`,
+              height: `${layer.height * displayScale}px`,
+              transform: transforms.join(' '),
+              opacity: isVisible
+                ? Math.max(0.05, Math.min(1, layer.opacity))
+                  * (typeof animStyle.opacity === 'number' ? animStyle.opacity : 1)
+                  * (typeof outStyle.opacity === 'number' ? outStyle.opacity : 1)
+                : 0.45,
+              borderRadius: `${(layer.borderRadius || 0) * displayScale}px`,
+              border: borderWidthPx > 0 ? `${Math.max(1, borderWidthPx)}px solid ${layer.borderColor || '#ffffff'}` : undefined,
+              boxShadow: shadowBlurPx > 0
+                ? `0 ${Math.round(4 * displayScale)}px ${shadowBlurPx}px ${layer.shadowColor || '#000000'}`
+                : undefined,
+              overflow: 'hidden',
+              outline: selected ? '1.5px dashed rgba(34,211,238,0.85)' : 'none',
+              outlineOffset: '2px',
+              cursor: interactive ? 'move' : 'default',
+              pointerEvents: interactive ? 'auto' : 'none',
+              userSelect: 'none',
+              zIndex: 18 + layerIndex,
+              boxSizing: 'content-box',
+            }}
+          >
+            <img
+              src={layer.src}
+              alt={layer.name}
+              draggable={false}
+              className="w-full h-full object-fill pointer-events-none select-none"
+            />
+          </div>
+        );
+      })}
       {!preloading && texts.map((rawText) => {
         const text = rawText as StyledProjectText;
         if (text.hidden) return null;

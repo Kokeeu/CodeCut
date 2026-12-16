@@ -1,14 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   WORKSPACE_LAYOUT_DEFAULTS,
+  WORKSPACE_LAYOUT_STORAGE_KEY,
   clampLayoutValue,
-  readWorkspaceLayout,
-  writeWorkspaceLayout,
+  sanitizeWorkspaceLayout,
   type WorkspaceLayout,
   type WorkspaceLayoutDimension,
 } from '../lib/workspaceLayout.ts';
+import { hydrateOrMigrateJsonPref, writeAppPref } from '../lib/prefsStorage.ts';
 
 type WorkspacePanelKey = 'leftOpen' | 'rightOpen';
+
+let cachedWorkspaceLayout: WorkspaceLayout = { ...WORKSPACE_LAYOUT_DEFAULTS };
+let workspaceLayoutHydrated = false;
+const workspaceLayoutListeners = new Set<() => void>();
+
+export async function hydrateWorkspaceLayout(): Promise<WorkspaceLayout> {
+  const loaded = await hydrateOrMigrateJsonPref<WorkspaceLayout>({
+    key: 'workspace-layout',
+    legacyStorageKey: WORKSPACE_LAYOUT_STORAGE_KEY,
+    parse: (raw) => (raw && typeof raw === 'object' ? sanitizeWorkspaceLayout(raw) : null),
+    fallback: { ...WORKSPACE_LAYOUT_DEFAULTS },
+  });
+  cachedWorkspaceLayout = loaded;
+  workspaceLayoutHydrated = true;
+  workspaceLayoutListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore
+    }
+  });
+  return { ...cachedWorkspaceLayout };
+}
 
 export interface WorkspaceLayoutController extends WorkspaceLayout {
   setLeftWidth: (value: number) => void;
@@ -24,13 +48,34 @@ export interface WorkspaceLayoutController extends WorkspaceLayout {
 }
 
 export default function useWorkspaceLayout(): WorkspaceLayoutController {
-  const [layout, setLayout] = useState<WorkspaceLayout>(() => (
-    readWorkspaceLayout(typeof window === 'undefined' ? null : window.localStorage)
-  ));
+  const [layout, setLayout] = useState<WorkspaceLayout>(() => ({ ...cachedWorkspaceLayout }));
+  const skipNextWriteRef = useRef(true);
 
   useEffect(() => {
+    const sync = () => {
+      skipNextWriteRef.current = true;
+      setLayout({ ...cachedWorkspaceLayout });
+    };
+    workspaceLayoutListeners.add(sync);
+    if (!workspaceLayoutHydrated) {
+      void hydrateWorkspaceLayout();
+    }
+    return () => {
+      workspaceLayoutListeners.delete(sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (skipNextWriteRef.current) {
+      skipNextWriteRef.current = false;
+      return undefined;
+    }
+    const normalized = sanitizeWorkspaceLayout(layout);
+    cachedWorkspaceLayout = normalized;
     const timer = setTimeout(() => {
-      writeWorkspaceLayout(window.localStorage, layout);
+      void writeAppPref('workspace-layout', JSON.stringify(normalized)).catch((error) => {
+        console.warn('[prefs] No se pudo guardar el layout del workspace:', error);
+      });
     }, 120);
     return () => clearTimeout(timer);
   }, [layout]);

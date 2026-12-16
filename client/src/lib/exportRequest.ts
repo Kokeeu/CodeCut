@@ -2,6 +2,10 @@ import { sanitizeTransition } from './transitions.ts';
 import type { TransitionSpec } from './transitions.ts';
 import { normalizeCrop } from './crop.ts';
 import type { Crop } from './crop.ts';
+import type { AudioTrackClip } from './audioTracks.ts';
+import { normalizeClipColor, resolveProjectBackground, type BackgroundSpec, type ClipColor } from './colorAdjustments.ts';
+import type { ClipImageLayer } from './imageLayers.ts';
+import type { RenderedImageOverlay } from './imageLayerOverlay.ts';
 import type { TauriExportPayload } from './backend/adapter.ts';
 
 export interface ExportSourceFile {
@@ -48,8 +52,10 @@ export interface ExportSourceClip {
   speed?: number;
   transform?: { x?: number; y?: number; scale?: number };
   crop?: Partial<Crop> | null;
-  audio?: { volume?: number; mute?: boolean; fadeIn?: number; fadeOut?: number };
+  audio?: { volume?: number; mute?: boolean; fadeIn?: number; fadeOut?: number; normalize?: boolean };
+  color?: Partial<ClipColor> | null;
   pip?: ExportSourcePip | null;
+  imageLayers?: ClipImageLayer[];
   collaborativeRating?: Record<string, unknown> | null;
   texts?: ExportSourceText[];
 }
@@ -76,10 +82,12 @@ export interface ExportMetaInput {
 export interface ExportRequestParams {
   files: ExportSourceFile[];
   clips: ExportSourceClip[];
+  audioTrack?: AudioTrackClip[];
   transitions: Array<Partial<TransitionSpec> | null | undefined>;
   meta?: ExportMetaInput | null;
   exportConfig: Record<string, unknown>;
   ratingOverlayBlobs?: Array<Blob | null | undefined>;
+  imageOverlaysByClip?: Array<Array<RenderedImageOverlay | null | undefined> | null | undefined>;
   textOverlaysByClip?: Array<Array<TextOverlayArtifact | null | undefined> | null | undefined>;
 }
 
@@ -87,15 +95,18 @@ export function buildExportClips(
   files: ExportSourceFile[],
   clips: ExportSourceClip[],
   ratingOverlayBlobs: Array<Blob | null | undefined> = [],
+  imageOverlaysByClip: Array<Array<RenderedImageOverlay | null | undefined> | null | undefined> = [],
   textOverlaysByClip: Array<Array<TextOverlayArtifact | null | undefined> | null | undefined> = [],
 ): Record<string, unknown>[] {
   const fileIndexById: Record<string, number> = Object.fromEntries(
     files.map((file, index) => [file.id, index]),
   );
   let ratingOverlayFileIndex = 0;
+  let imageOverlayFileIndex = 0;
   let textOverlayFileIndex = 0;
 
   return clips.map((clip, clipIndex) => {
+    const clipImageOverlays = imageOverlaysByClip[clipIndex] || [];
     const clipTextOverlays = textOverlaysByClip[clipIndex] || [];
     const pipFileIndex = clip.pip?.fileId ? fileIndexById[clip.pip.fileId] : undefined;
     return {
@@ -110,6 +121,7 @@ export function buildExportClips(
       transform: clip.transform || { x: 0, y: 0, scale: 1 },
       crop: normalizeCrop(clip.crop),
       audio: clip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 },
+      color: normalizeClipColor(clip.color),
       pip: clip.pip?.enabled && Number.isInteger(pipFileIndex)
         ? {
             enabled: true,
@@ -126,6 +138,25 @@ export function buildExportClips(
       ratingOverlayFileIndex: ratingOverlayBlobs[clipIndex]
         ? ratingOverlayFileIndex++
         : null,
+      imageLayers: (clip.imageLayers || []).flatMap((layer, imageIndex) => {
+        if (layer.hidden) return [];
+        const rendered = clipImageOverlays[imageIndex];
+        if (!rendered?.blob) return [];
+        return [{
+          id: layer.id,
+          x: layer.x,
+          y: layer.y,
+          width: layer.width,
+          height: layer.height,
+          startOffset: layer.startOffset,
+          endOffset: layer.endOffset,
+          animation: layer.animation || null,
+          outAnimation: layer.outAnimation || null,
+          overlayFileIndex: imageOverlayFileIndex++,
+          overlayAnchorX: rendered.anchorX,
+          overlayAnchorY: rendered.anchorY,
+        }];
+      }),
       texts: (clip.texts || []).flatMap((text, textIndex) => {
         if (text.hidden) return [];
         const badgeOverlay = clipTextOverlays[textIndex];
@@ -160,6 +191,33 @@ export function buildExportClips(
   });
 }
 
+export function buildExportAudioTrack(
+  files: ExportSourceFile[],
+  audioTrack: AudioTrackClip[],
+): Record<string, unknown>[] {
+  const fileIndexById: Record<string, number> = Object.fromEntries(
+    files.map((file, index) => [file.id, index]),
+  );
+  return audioTrack.flatMap((item) => {
+    const fileIndex = fileIndexById[item.fileId];
+    if (!Number.isInteger(fileIndex)) return [];
+    return [{
+      id: item.id,
+      fileIndex,
+      timelineStart: item.timelineStart,
+      sourceStart: item.sourceStart,
+      sourceEnd: item.sourceEnd,
+      volume: item.volume,
+      mute: item.mute,
+      fadeIn: item.fadeIn,
+      fadeOut: item.fadeOut,
+      loopEnabled: item.loopEnabled,
+      duckingEnabled: item.duckingEnabled,
+      duckingAmount: item.duckingAmount,
+    }];
+  });
+}
+
 export function buildExportTransitions(
   clips: Array<{ id: string }>,
   transitions: Array<Partial<TransitionSpec> | null | undefined>,
@@ -177,6 +235,7 @@ export function buildExportTransitions(
 
 export function sanitizeExportMeta(meta: ExportMetaInput | null | undefined): Record<string, unknown> {
   const { themeId: _themeId, templateId: _templateId, rankOrder: _rankOrder, ...restMeta } = meta || {};
+  const background = resolveProjectBackground(restMeta as { blurEnabled?: boolean; background?: Partial<BackgroundSpec> | null });
   const collaborativeRanking = restMeta?.collaborativeRanking
     ? {
         enabled: restMeta.collaborativeRanking.enabled,
@@ -188,6 +247,7 @@ export function sanitizeExportMeta(meta: ExportMetaInput | null | undefined): Re
 
   return {
     ...restMeta,
+    background,
     ...(collaborativeRanking ? { collaborativeRanking } : {}),
   };
 }
@@ -195,10 +255,12 @@ export function sanitizeExportMeta(meta: ExportMetaInput | null | undefined): Re
 export function createTauriExportPayload({
   files,
   clips,
+  audioTrack = [],
   transitions,
   meta,
   exportConfig,
   ratingOverlayBlobs = [],
+  imageOverlaysByClip = [],
   textOverlaysByClip = [],
 }: ExportRequestParams): TauriExportPayload {
   const referencedFileIds = new Set<string>();
@@ -206,12 +268,21 @@ export function createTauriExportPayload({
     if (clip.fileId) referencedFileIds.add(clip.fileId);
     if (clip.pip?.enabled && clip.pip.fileId) referencedFileIds.add(clip.pip.fileId);
   });
+  audioTrack.forEach((item) => {
+    if (item.fileId) referencedFileIds.add(item.fileId);
+  });
   const exportFiles = files.filter((file) => referencedFileIds.has(file.id));
   const missingMedia = exportFiles.filter((file) => !file.mediaId);
   if (missingMedia.length > 0) {
     const names = missingMedia.map((file) => file.name || file.id).join(', ');
     throw new Error(`No se puede exportar porque estos archivos no tienen un identificador nativo: ${names}. Vuelve a importarlos en la aplicación.`);
   }
+  const imageOverlays: Blob[] = [];
+  imageOverlaysByClip.forEach((clipOverlays) => {
+    (clipOverlays || []).forEach((item) => {
+      if (item?.blob) imageOverlays.push(item.blob);
+    });
+  });
   const textOverlays: Blob[] = [];
   textOverlaysByClip.forEach((clipOverlays) => {
     (clipOverlays || []).forEach((item) => {
@@ -220,49 +291,13 @@ export function createTauriExportPayload({
   });
   return {
     mediaIds: exportFiles.map((file) => file.mediaId as string),
-    clips: buildExportClips(exportFiles, clips, ratingOverlayBlobs, textOverlaysByClip),
+    clips: buildExportClips(exportFiles, clips, ratingOverlayBlobs, imageOverlaysByClip, textOverlaysByClip),
+    audioTrack: buildExportAudioTrack(exportFiles, audioTrack),
     transitions: buildExportTransitions(clips, transitions),
     meta: sanitizeExportMeta(meta),
     exportConfig,
     ratingOverlays: ratingOverlayBlobs.filter((blob): blob is Blob => Boolean(blob)),
+    imageOverlays,
     textOverlays,
   };
-}
-
-export function createExportFormData({
-  files,
-  clips,
-  transitions,
-  meta,
-  exportConfig,
-  ratingOverlayBlobs = [],
-  textOverlaysByClip = [],
-}: ExportRequestParams): FormData {
-  const referencedFileIds = new Set<string>();
-  clips.forEach((clip) => {
-    if (clip.fileId) referencedFileIds.add(clip.fileId);
-    if (clip.pip?.enabled && clip.pip.fileId) referencedFileIds.add(clip.pip.fileId);
-  });
-  const exportFiles = files.filter((file) => referencedFileIds.has(file.id));
-
-  const form = new FormData();
-  exportFiles.forEach((file) => {
-    if (file.file) form.append('videos', file.file, file.name);
-  });
-  ratingOverlayBlobs.forEach((blob, index) => {
-    if (blob) form.append('ratingOverlays', blob, `rating-overlay-${index}.png`);
-  });
-  let textOverlayIndex = 0;
-  textOverlaysByClip.forEach((clipOverlays) => {
-    (clipOverlays || []).forEach((item) => {
-      if (item?.blob) {
-        form.append('textOverlays', item.blob, `text-overlay-${textOverlayIndex++}.png`);
-      }
-    });
-  });
-  form.append('clips', JSON.stringify(buildExportClips(exportFiles, clips, ratingOverlayBlobs, textOverlaysByClip)));
-  form.append('transitions', JSON.stringify(buildExportTransitions(clips, transitions)));
-  form.append('meta', JSON.stringify(sanitizeExportMeta(meta)));
-  form.append('exportConfig', JSON.stringify(exportConfig));
-  return form;
 }

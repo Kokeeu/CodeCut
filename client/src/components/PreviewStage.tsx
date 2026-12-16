@@ -4,6 +4,7 @@ import VideoPreview from './VideoPreview.tsx';
 import { usePlaybackClockSnapshot } from '../hooks/usePlaybackGlobalTime.ts';
 import { globalTimeFromClipOffset, resolvePlayback, type TransitionSpec } from '../lib/transitions.ts';
 import { hasCrop } from '../lib/crop.ts';
+import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { ProjectClip, ProjectMeta } from '../lib/projectDocument.ts';
 import type { TransformSpec } from '../lib/projectDefaults.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
@@ -48,6 +49,12 @@ export interface PreviewStageProps {
   onUpdateText: (id: string, partial: Record<string, unknown>) => void;
   onDuplicateText?: (textId: string) => void;
   onDeleteText?: (textId: string) => void;
+  selectedImageId?: string | null;
+  onSelectImage?: (imageId: string | null) => void;
+  onUpdateImage?: (imageId: string, patch: Partial<ClipImageLayer>) => void;
+  onDuplicateImage?: (imageId: string) => void;
+  onDeleteImage?: (imageId: string) => void;
+  onReorderImage?: (imageId: string, direction: number) => void;
   onTransformChange: (transform: TransformSpec) => void;
   isPlaying: boolean;
   onTimeUpdate: (sourceOffset: number, clipId?: string) => void;
@@ -74,6 +81,12 @@ export default memo(function PreviewStage({
   onUpdateText,
   onDuplicateText,
   onDeleteText,
+  selectedImageId,
+  onSelectImage,
+  onUpdateImage,
+  onDuplicateImage,
+  onDeleteImage,
+  onReorderImage,
   onTransformChange,
   isPlaying,
   onTimeUpdate,
@@ -155,6 +168,12 @@ export default memo(function PreviewStage({
         onUpdateText={onUpdateText}
         onDuplicateText={onDuplicateText}
         onDeleteText={onDeleteText}
+        selectedImageId={selectedImageId}
+        onSelectImage={onSelectImage}
+        onUpdateImage={onUpdateImage}
+        onDuplicateImage={onDuplicateImage}
+        onDeleteImage={onDeleteImage}
+        onReorderImage={onReorderImage}
         currentOffset={previewOffset}
         files={files}
         showGuides={showGuides}

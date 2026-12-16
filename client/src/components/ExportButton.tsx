@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.ts';
+import { renderClipImageOverlays } from '../lib/imageLayerOverlay.ts';
 import { renderClipTextBadgeOverlays, type OverlayTextLike } from '../lib/textBadgeOverlay.ts';
 import useExportJob from '../hooks/useExportJob.ts';
 import useToast from '../hooks/useToast.ts';
 import { backend } from '../lib/backend/index.ts';
 import type { GpuEncoderInfo } from '../lib/backend/adapter.ts';
 import {
-  createExportFormData,
   createTauriExportPayload,
   type ExportMetaInput,
   type ExportRequestParams,
@@ -22,6 +22,7 @@ import {
   type ExportConfig,
 } from '../lib/exportSettings.ts';
 import type { ProjectClip, ProjectMeta } from '../lib/projectDocument.ts';
+import type { AudioTrackClip } from '../lib/audioTracks.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 import type { TransitionSpec } from '../lib/transitions.ts';
 import type { ExportJobStatus } from '../lib/exportJobState.ts';
@@ -29,6 +30,7 @@ import type { ExportJobStatus } from '../lib/exportJobState.ts';
 export interface ExportButtonProps {
   files: ProjectMediaFile[];
   clips: ProjectClip[];
+  audioTrack?: AudioTrackClip[];
   transitions: TransitionSpec[];
   meta: ProjectMeta;
   exportConfig?: ExportConfig | null;
@@ -93,6 +95,7 @@ async function fetchServerGpuEncoder(): Promise<GpuEncoderInfo | null> {
 export default function ExportButton({
   files,
   clips,
+  audioTrack = [],
   transitions,
   meta,
   exportConfig,
@@ -171,33 +174,36 @@ export default function ExportButton({
       if (clip.fileId) usedFileIds.add(clip.fileId);
       if (clip.pip?.enabled && clip.pip?.fileId) usedFileIds.add(clip.pip.fileId);
     });
-    const isTauri = backend.capabilities.transport === 'tauri';
-    const missingFiles = files.filter((f) => usedFileIds.has(f.id) && (isTauri ? !f.mediaId : !f.file));
+    audioTrack.forEach((item) => {
+      if (item.fileId) usedFileIds.add(item.fileId);
+    });
+    const missingFiles = files.filter((f) => usedFileIds.has(f.id) && !f.mediaId);
     if (missingFiles.length > 0) {
       fail(new Error(isAndroid
         ? 'Faltan algunos archivos de video. Vuelve a seleccionarlos desde tu galería.'
-        : isTauri
-          ? 'Faltan algunos archivos de video. Vuelve a importarlos con el diálogo nativo o arrastrándolos a la ventana.'
-          : 'Faltan algunos archivos de video. Vuelve a cargarlos después de abrir el proyecto.'));
+        : 'Faltan algunos archivos de video. Vuelve a importarlos con el diálogo nativo o arrastrándolos a la ventana.'));
       return;
     }
 
     await start(async () => {
       const overlayClips = clips as unknown as Array<{ texts?: OverlayTextLike[] }>;
-      const [ratingOverlayBlobs, textOverlaysByClip] = await Promise.all([
+      const [ratingOverlayBlobs, imageOverlaysByClip, textOverlaysByClip] = await Promise.all([
         Promise.all(clips.map((clip) => renderCollaborativeOverlay(meta, clip, config))),
+        renderClipImageOverlays(clips, config),
         renderClipTextBadgeOverlays(overlayClips, config, meta),
       ]);
       const shared: ExportRequestParams = {
         files,
         clips: clips as unknown as ExportSourceClip[],
+        audioTrack,
         transitions,
         meta: meta as unknown as ExportMetaInput,
         exportConfig: { ...config },
         ratingOverlayBlobs,
+        imageOverlaysByClip,
         textOverlaysByClip,
       };
-      return isTauri ? createTauriExportPayload(shared) : createExportFormData(shared);
+      return createTauriExportPayload(shared);
     });
   };
 
@@ -205,7 +211,7 @@ export default function ExportButton({
     idle: `Exportar ${config.resolution}p ${config.fps}fps`,
     uploading: 'Subiendo…',
     processing: `Procesando… ${progressLabel}`,
-    downloading: backend.capabilities.transport === 'tauri' ? 'Guardando…' : 'Preparando descarga…',
+    downloading: 'Guardando…',
     done: 'Listo ✓',
   };
 

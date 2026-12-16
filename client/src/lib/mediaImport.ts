@@ -1,7 +1,6 @@
-export const MAX_MEDIA_FILES = 10;
-export const MAX_MEDIA_FILE_MB = 1024;
-export const MAX_MEDIA_FILE_BYTES = MAX_MEDIA_FILE_MB * 1024 * 1024;
-export const PERSISTENT_MEDIA_MAX_BYTES = 200 * 1024 * 1024;
+export const MAX_MEDIA_FILES = 50;
+export const ANDROID_SAF_BUDGET_BYTES = 2 * 1024 * 1024 * 1024;
+export const ANDROID_SAF_SOFT_WARN_BYTES = Math.round(1.5 * 1024 * 1024 * 1024);
 
 export interface MediaUrlProbeResult {
   duration: number;
@@ -9,35 +8,41 @@ export interface MediaUrlProbeResult {
   failed: boolean;
 }
 
-export interface ExtractedMediaMetadata {
-  file: File;
-  url: string;
-  duration: number;
-  thumbnail: string | null;
-  waveform: null;
-  filmstrip: null;
+const AUDIO_NAME_RE = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
+
+export function isAudioFileName(name: string | null | undefined): boolean {
+  return Boolean(name && AUDIO_NAME_RE.test(name));
 }
 
-export function isVideoFile(file: Pick<File, 'name' | 'type'> | null | undefined): boolean {
-  if (file?.type?.startsWith('video/')) return true;
-  return (!file?.type || file.type === 'application/octet-stream')
-    && /\.(mp4|mov|webm|mkv|m4v|avi|mpg|mpeg|ogv|3gp|mts|m2ts)$/i.test(file?.name || '');
-}
-
-export function validateMediaFile(file: File | null | undefined): string | null {
-  if (!file) return 'No se seleccionó ningún archivo.';
-  if (!isVideoFile(file)) return `"${file.name}" no es un video.`;
-  if (file.size > MAX_MEDIA_FILE_BYTES) {
-    const sizeMb = file.size / (1024 * 1024);
-    return `"${file.name}" es demasiado grande (${sizeMb.toFixed(0)} MB). Máximo: ${MAX_MEDIA_FILE_MB} MB.`;
-  }
-  return null;
-}
-
-export function probeMediaUrl(url: string | null | undefined): Promise<MediaUrlProbeResult> {
+export function probeMediaUrl(
+  url: string | null | undefined,
+  mediaType: 'video' | 'audio' = 'video',
+): Promise<MediaUrlProbeResult> {
   return new Promise((resolve) => {
     if (!url) {
       resolve({ duration: 0, thumbnail: null, failed: true });
+      return;
+    }
+    if (mediaType === 'audio') {
+      const audio = document.createElement('audio');
+      audio.preload = 'metadata';
+      if (!url.startsWith('blob:')) audio.crossOrigin = 'anonymous';
+      audio.src = url;
+      let done = false;
+      const finish = (duration: number, failed = false) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        audio.removeAttribute('src');
+        audio.load();
+        resolve({ duration, thumbnail: null, failed });
+      };
+      const timer = setTimeout(() => finish(0), 6000);
+      audio.onloadedmetadata = () => {
+        const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+        finish(duration);
+      };
+      audio.onerror = () => finish(0, true);
       return;
     }
     const video = document.createElement('video');
@@ -96,21 +101,4 @@ export function probeMediaUrl(url: string | null | undefined): Promise<MediaUrlP
     };
     video.onerror = () => finish(0, null, true);
   });
-}
-
-export async function extractMediaMetadata(file: File): Promise<ExtractedMediaMetadata | null> {
-  const url = URL.createObjectURL(file);
-  const probed = await probeMediaUrl(url);
-  if (probed.failed) {
-    URL.revokeObjectURL(url);
-    return null;
-  }
-  return {
-    file,
-    url,
-    duration: probed.duration,
-    thumbnail: probed.thumbnail,
-    waveform: null,
-    filmstrip: null,
-  };
 }

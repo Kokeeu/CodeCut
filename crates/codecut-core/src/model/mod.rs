@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod audio;
 pub mod clip;
 pub mod export;
 pub mod speed;
@@ -6,10 +7,13 @@ pub mod transition;
 pub mod youtube;
 
 pub use animation::{AnimationSpec, InAnimation, OutAnimation};
-pub use clip::{ClipAudio, ClipExport, ClipText, Crop, PipConfig, Transform};
+pub use audio::AudioTrackClipExport;
+pub use clip::{
+    ClipAudio, ClipColor, ClipExport, ClipImageLayer, ClipText, Crop, PipConfig, Transform,
+};
 pub use export::{
-    EncodingSettings, ExportConfig, ExportConfigRaw, Fps, MetaExport, Quality, Resolution,
-    VideoEncoder,
+    BackgroundMode, BackgroundSpec, EncodingSettings, ExportConfig, ExportConfigRaw, Fps,
+    MetaExport, Quality, Resolution, ResolvedBackground, VideoEncoder,
 };
 pub use speed::Speed;
 pub use transition::{TransitionLink, TransitionSpec, TransitionType};

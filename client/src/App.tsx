@@ -4,6 +4,7 @@ import YouTubeImporter from './components/YouTubeImporter.tsx';
 import PreviewStage from './components/PreviewStage.tsx';
 import type { VideoPreviewHandle } from './components/VideoPreview.tsx';
 import TopBar from './components/TopBar.tsx';
+import ProjectsModal, { ProjectGallerySection } from './components/ProjectsModal.tsx';
 import LeftSidebar from './components/LeftSidebar.tsx';
 import PropertiesPanel from './components/PropertiesPanel.tsx';
 import ToolRail from './components/ToolRail.tsx';
@@ -25,11 +26,12 @@ import useWorkspaceLayout from './hooks/useWorkspaceLayout.ts';
 import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.ts';
 import { TEMPLATES, type TemplateDef } from './lib/projectDefaults.ts';
 import { getPlaybackClock } from './lib/playbackClock.ts';
-import { getClipStarts, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.ts';
+import { useAudioTrackPlayer } from './lib/audioTrackPlayer.ts';
+import { getClipStarts, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.ts';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.ts';
 import { backend } from './lib/backend/index.ts';
-import type { Unsubscribe } from './lib/backend/adapter.ts';
-import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary, type ExportConfig } from './lib/exportSettings.ts';
+import type { ProjectSummary, Unsubscribe } from './lib/backend/adapter.ts';
+import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary, sanitizeExportConfig, type ExportConfig } from './lib/exportSettings.ts';
 import { clearStyledBadgePreviewCache } from './lib/textBadgeOverlay.ts';
 import type { ProjectText } from './lib/projectDocument.ts';
 
@@ -41,7 +43,42 @@ const ShortcutOverlay = lazy(() => import('./components/ShortcutOverlay.tsx'));
 interface ConfirmActionState {
   title: string;
   message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  variant?: 'danger' | 'info' | 'default';
   onConfirm: () => void;
+}
+
+interface UnsavedGuardState {
+  action: () => void | Promise<void>;
+}
+
+function downscaleCoverDataUrl(dataUrl: string | null | undefined): Promise<string | null> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return Promise.resolve(null);
+  if (typeof document === 'undefined') return Promise.resolve(dataUrl);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = 240;
+        const h = img.width > 0 ? Math.max(135, Math.round((img.height / img.width) * w)) : 426;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
 }
 
 function useMediaQuery(query: string): boolean {
@@ -65,11 +102,21 @@ function useMediaQuery(query: string): boolean {
 export default function App() {
   const project = useProjectState();
   const {
-    files, clips, transitions, meta, setMeta,
+    projectInfo,
+    projectSession,
+    setProjectName,
+    markDirty,
+    files, clips, audioTrack, transitions, meta, setMeta,
     activeClipId, setCurrentOffset, selectedTextId, setSelectedTextId,
+    selectedAudioClipId, setSelectedAudioClipId,
+    selectedImageId, setSelectedImageId, projectImageAssets,
     fileById, activeClip, activeFile, pendingFiles, undo,
     handleFilesAdded, handleAddClip, handleDeleteClip, handleDuplicateClip, handleReorder,
-    handleTrimChange, handleTrimClipById, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange, handleAudioChange, handlePipChange,
+    handleTrimChange, handleTrimClipById, handleTransformChange, handleCropChange, handleApplyCropsBatch, handleSpeedChange,
+    handleAudioChange, handleApplyAudioNormalizeAll, handleColorChange, handleApplyColorAll,
+    handleAddAudioClip, handleUpdateAudioClip, handleTrimAudioClip, handleMoveAudioClip, handleDeleteAudioClip, handleImportAudioFiles,
+    handleAddImageFromAsset, handleImportImageLayers, handleUpdateImageLayer, handleUpdateImageByClip, handleDeleteImageLayer, handleDuplicateImageLayer, handleReorderImageLayer, handleCopyImageLayerToAll,
+    handlePipChange,
     handleCollaborativeRatingChange,
     handleUpdateCollaborativeTop,
     handlePrepareCollaborativeClips,
@@ -78,8 +125,9 @@ export default function App() {
     handleApplyTextStyleToAll, handleCopyTextToAll, handleSyncTextContentToAll, handleBatchUpdateTexts, handleAutofillTextsFromFiles, handleAutoStackTexts,
     handleChangeRankOrder, handleChangeClipPhase, handleApplyTemplateToClip,
     handleSplit, handleTransitionChange, handleApplyTransitionToAll,
-    handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset, handleSaveProject, handleLoadProject,
-    handleRestore, handleRelinkFile,
+    handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset,
+    saveToLibrary, saveExternal, openFromLibrary, openFromPath, openFromFilePicker, openOpenedPayload,
+    handleRestore, handleRelinkFile, handleRelinkFolder,
   } = project;
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -89,6 +137,11 @@ export default function App() {
   const [showGuides, setShowGuides] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
+  const [unsavedGuard, setUnsavedGuard] = useState<UnsavedGuardState | null>(null);
+  const [showProjectsModal, setShowProjectsModal] = useState(false);
+  const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showTopData, setShowTopData] = useState(false);
   const [showQuickTexts, setShowQuickTexts] = useState(false);
@@ -111,6 +164,8 @@ export default function App() {
   const shuttleRef = useRef({ direction: 0, level: 0 });
   const advancingRef = useRef(false);
   const textAnimationTimerRef = useRef<number | null>(null);
+  const saveShortcutRef = useRef<() => void>(() => {});
+  const saveAsShortcutRef = useRef<() => void>(() => {});
 
   const handleOpenMediaPreview = useCallback((fileId: string) => {
     if (!fileById[fileId]?.url || fileById[fileId]._pending) return;
@@ -170,8 +225,11 @@ export default function App() {
       if (clip.fileId && usage[clip.fileId]) usage[clip.fileId].clips += 1;
       if (clip.pip?.fileId && usage[clip.pip.fileId]) usage[clip.pip.fileId].pip += 1;
     });
+    audioTrack.forEach((item) => {
+      if (item.fileId && usage[item.fileId]) usage[item.fileId].clips += 1;
+    });
     return usage;
-  }, [files, clips]);
+  }, [files, clips, audioTrack]);
 
   const previewPoster = useMemo(
     () => activeFile?.thumbnail || files.find((file) => file.thumbnail && !file._pending)?.thumbnail || null,
@@ -181,6 +239,29 @@ export default function App() {
   const exportSummary = useMemo(
     () => getExportEncodingSummary(exportConfig),
     [exportConfig]
+  );
+
+  useAudioTrackPlayer({
+    clips,
+    audioTrack,
+    transitions,
+    fileById,
+    isPlaying,
+  });
+
+  const handleImportAudioAtPlayhead = useCallback(() => {
+    const clock = getPlaybackClock();
+    const startSec = clips.length > 0 && clock.clipId
+      ? Math.max(0, globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset))
+      : 0;
+    void handleImportAudioFiles(startSec).catch((err) => {
+      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo importar el audio.');
+    });
+  }, [clips, transitions, handleImportAudioFiles, toast]);
+
+  const selectedAudioClip = useMemo(
+    () => audioTrack.find((item) => item.id === selectedAudioClipId) || null,
+    [audioTrack, selectedAudioClipId],
   );
 
   const handleTimelineZoomChange = useCallback((zoom: number) => {
@@ -282,6 +363,7 @@ export default function App() {
     const idx = clips.findIndex((c) => c.id === clipId);
     if (idx < 0) return;
     setSelectedTextId(null);
+    setSelectedImageId(null);
     const sourceOffset = clipSelectSourceOffset(clips, transitions, idx);
     if (clipId === activeClipId) {
       setCurrentOffset(sourceOffset);
@@ -289,7 +371,7 @@ export default function App() {
       return;
     }
     handleSelectClip(clipId, sourceOffset);
-  }, [clips, transitions, activeClipId, handleSelectClip, setSelectedTextId, setCurrentOffset]);
+  }, [clips, transitions, activeClipId, handleSelectClip, setSelectedTextId, setSelectedImageId, setCurrentOffset]);
 
   const handleTimelineSelectText = useCallback((clipId: string, textId: string) => {
     if (clipId !== activeClipId) {
@@ -300,6 +382,30 @@ export default function App() {
     }
     setSelectedTextId(textId);
   }, [activeClipId, clips, handleSelectClip, setSelectedTextId]);
+
+  const handleTimelineSelectImage = useCallback((clipId: string, imageId: string) => {
+    if (clipId !== activeClipId) {
+      const clip = clips.find((c) => c.id === clipId);
+      const layer = clip?.imageLayers?.find((img) => img.id === imageId);
+      const offset = Math.max(0, Number(layer?.startOffset) || 0);
+      handleSelectClip(clipId, offset);
+    }
+    setSelectedImageId(imageId);
+  }, [activeClipId, clips, handleSelectClip, setSelectedImageId]);
+
+  const handleImportImageFromSidebar = useCallback(() => {
+    void handleImportImageLayers().then((res) => {
+      if (res.added > 0) {
+        toast.info(res.added === 1 ? 'Imagen añadida al clip.' : `${res.added} imágenes añadidas al clip.`);
+      }
+    }).catch((err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'No se pudieron importar las imágenes.');
+    });
+  }, [handleImportImageLayers, toast]);
+
+  const handleAddImageAssetToClip = useCallback((asset: typeof projectImageAssets[number]) => {
+    void handleAddImageFromAsset(asset);
+  }, [handleAddImageFromAsset]);
 
   const handlePreviewTransition = useCallback((seamIndex: number) => {
     if (seamIndex < 0 || seamIndex >= clips.length - 1) return;
@@ -367,6 +473,7 @@ export default function App() {
       if (targetEl?.closest('input,select,textarea,[contenteditable]')) return;
       if (e.key === ' ' && targetEl?.closest('button,summary,a,[role="button"],[role="separator"]')) return;
       const selected = (activeClip?.texts || []).find((text) => text.id === selectedTextId) || null;
+      const selectedImage = (activeClip?.imageLayers || []).find((layer) => layer.id === selectedImageId) || null;
       const withCtrl = e.ctrlKey || e.metaKey;
       const keyLower = e.key.toLowerCase();
       if (withCtrl && keyLower === 'z' && !e.shiftKey) {
@@ -375,13 +482,24 @@ export default function App() {
       } else if (withCtrl && (keyLower === 'y' || (keyLower === 'z' && e.shiftKey))) {
         e.preventDefault();
         undo.redo();
+      } else if (withCtrl && keyLower === 's' && e.shiftKey) {
+        if (!backend.capabilities.keyboardShortcutsEnabled) return;
+        e.preventDefault();
+        saveAsShortcutRef.current();
+      } else if (withCtrl && keyLower === 's') {
+        if (!backend.capabilities.keyboardShortcutsEnabled) return;
+        e.preventDefault();
+        saveShortcutRef.current();
       } else if (withCtrl && keyLower === 'd') {
         e.preventDefault();
         if (selected) handleDuplicateText(selected.id);
+        else if (selectedImage) handleDuplicateImageLayer(selectedImage.id);
         else if (activeClip) handleDuplicateClip(activeClip.id);
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         if (selected) handleDeleteText(selected.id);
+        else if (selectedImage) handleDeleteImageLayer(selectedImage.id);
+        else if (selectedAudioClipId) handleDeleteAudioClip(selectedAudioClipId);
         else if (activeClip) requestDeleteClip();
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
@@ -409,6 +527,14 @@ export default function App() {
           handleUpdateText(selected.id, {
             x: Math.round((Number(selected.x) || 0) + dx),
             y: Math.round((Number(selected.y) || 0) + dy),
+          });
+        } else if (selectedImage) {
+          const step = e.shiftKey ? 20 : 2;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          handleUpdateImageLayer(selectedImage.id, {
+            x: Math.round((Number(selectedImage.x) || 0) + dx),
+            y: Math.round((Number(selectedImage.y) || 0) + dy),
           });
         } else if (!isPlaying && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
           const frames = e.shiftKey ? 10 : 1;
@@ -482,33 +608,258 @@ export default function App() {
   }, [
     handleSplit, undo, isPlaying, mediaPreviewFile, showTopData, showQuickTexts,
     showShortcuts, confirmAction, meta.collaborativeRanking?.enabled, activeClip, activeClipIndex,
-    clips, selectedTextId, handleDeleteText, handleDuplicateText, handleDuplicateClip,
-    handleUpdateText, handleAudioChange, handleTrimClipById, handleSeek, handleSelectClip,
+    clips, selectedTextId, selectedImageId, selectedAudioClipId, handleDeleteText, handleDeleteImageLayer, handleDeleteAudioClip,
+    handleDuplicateText, handleDuplicateImageLayer, handleDuplicateClip,
+    handleUpdateText, handleUpdateImageLayer, handleAudioChange, handleTrimClipById, handleSeek, handleSelectClip,
     requestDeleteClip,
   ]);
 
   const hasFiles = files.length > 0;
-  const { showConfirm, confirmExit, cancelExit } = useExitConfirmation(hasFiles);
+  const { showConfirm, confirmExit, cancelExit } = useExitConfirmation(hasFiles && projectSession.isDirty);
 
   const autosaveFiles = useMemo(() => files.map((f) => ({
     id: f.id,
     name: f.name,
     duration: f.duration,
-    waveform: Array.isArray(f.waveform)
-      ? f.waveform.map((peak) => Math.round((Number(peak) || 0) * 100) / 100)
-      : null,
-    filmstripBase64: f.filmstripBase64,
+    ...(f.mediaType ? { mediaType: f.mediaType } : {}),
+    ...(f.hasAudio === false ? { hasAudio: false } : {}),
     ...(f.sourcePath ? { sourcePath: f.sourcePath } : {}),
     ...(f.sourceUri ? { sourceUri: f.sourceUri } : {}),
     ...(f.mediaFingerprint ? { mediaFingerprint: f.mediaFingerprint } : {}),
   })), [files]);
 
   const autosaveState = useProjectAutosave({
+    projectId: projectInfo.projectId,
+    projectName: projectInfo.name,
+    createdAt: projectInfo.createdAt,
+    storageKind: projectSession.storageKind,
+    currentProjectPath: projectSession.currentProjectPath,
+    isDirty: projectSession.isDirty,
+    exportConfig,
     files: autosaveFiles,
     clips,
+    audioTrack,
     transitions,
     meta,
   });
+
+  const refreshProjects = useCallback(async () => {
+    setProjectsLoading(true);
+    try {
+      const items = await backend.project.listProjects();
+      setProjectsList(items);
+    } catch {
+      // ignore
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshProjects();
+  }, [refreshProjects]);
+
+  const applyLoadedExportConfig = useCallback((loadedConfig: Partial<ExportConfig>) => {
+    setExportConfig(sanitizeExportConfig(loadedConfig, backend.capabilities.platform === 'android'));
+  }, []);
+
+  const handleExportConfigChange = useCallback((next: ExportConfig) => {
+    setExportConfig(next);
+    if (filesRef.current.length > 0) {
+      markDirty();
+    }
+  }, [markDirty]);
+
+  const handleUnifiedSave = useCallback(async (): Promise<boolean> => {
+    if (!hasFiles || savingProject) return false;
+    setSavingProject(true);
+    try {
+      if (
+        projectSession.storageKind === 'external'
+        && projectSession.currentProjectPath
+        && backend.capabilities.platform === 'desktop'
+      ) {
+        const savedPath = await saveExternal(exportConfig, totalDuration, false);
+        if (!savedPath) return false;
+        autosaveState.markClean(projectInfo.projectId);
+        void refreshProjects();
+        toast.success('Proyecto guardado.');
+        return true;
+      }
+      const coverDataUrl = await downscaleCoverDataUrl(previewPoster);
+      await saveToLibrary(exportConfig, totalDuration, coverDataUrl);
+      autosaveState.markClean(projectInfo.projectId);
+      void refreshProjects();
+      toast.success('Proyecto guardado en tu biblioteca.');
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo guardar el proyecto.');
+      return false;
+    } finally {
+      setSavingProject(false);
+    }
+  }, [
+    hasFiles,
+    savingProject,
+    projectSession.storageKind,
+    projectSession.currentProjectPath,
+    saveExternal,
+    saveToLibrary,
+    exportConfig,
+    totalDuration,
+    previewPoster,
+    autosaveState,
+    projectInfo.projectId,
+    refreshProjects,
+    toast,
+  ]);
+
+  const handleSaveAs = useCallback(async (): Promise<boolean> => {
+    if (!hasFiles || savingProject) return false;
+    setSavingProject(true);
+    try {
+      const savedPath = await saveExternal(exportConfig, totalDuration, true);
+      if (!savedPath) return false;
+      autosaveState.markClean(projectInfo.projectId);
+      void refreshProjects();
+      toast.success(backend.capabilities.platform === 'android'
+        ? 'Archivo .codecut exportado.'
+        : 'Archivo .codecut guardado.');
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo guardar el archivo .codecut.');
+      return false;
+    } finally {
+      setSavingProject(false);
+    }
+  }, [
+    hasFiles,
+    savingProject,
+    saveExternal,
+    exportConfig,
+    totalDuration,
+    autosaveState,
+    projectInfo.projectId,
+    refreshProjects,
+    toast,
+  ]);
+
+  saveShortcutRef.current = () => { void handleUnifiedSave(); };
+  saveAsShortcutRef.current = () => { void handleSaveAs(); };
+
+  const runWithUnsavedGuard = useCallback((action: () => void | Promise<void>) => {
+    if (hasFiles && projectSession.isDirty) {
+      setUnsavedGuard({ action });
+      return;
+    }
+    void action();
+  }, [hasFiles, projectSession.isDirty]);
+
+  const handleOpenExternalPicker = useCallback(() => {
+    runWithUnsavedGuard(async () => {
+      try {
+        const opened = await openFromFilePicker({ onExportConfigLoaded: applyLoadedExportConfig });
+        if (opened) {
+          setShowProjectsModal(false);
+          setIsPlaying(false);
+          clearStyledBadgePreviewCache();
+          void refreshProjects();
+        }
+      } catch (err) {
+        toast.error(err instanceof Error && err.message ? err.message : 'No se pudo abrir el proyecto.');
+      }
+    });
+  }, [runWithUnsavedGuard, openFromFilePicker, applyLoadedExportConfig, refreshProjects, toast]);
+
+  const handleOpenProjectSummary = useCallback((summary: ProjectSummary) => {
+    runWithUnsavedGuard(async () => {
+      try {
+        if (summary.kind === 'library') {
+          await openFromLibrary(summary.id, { onExportConfigLoaded: applyLoadedExportConfig });
+        } else if (summary.filePath) {
+          await openFromPath(summary.filePath, { onExportConfigLoaded: applyLoadedExportConfig });
+        } else {
+          return;
+        }
+        setShowProjectsModal(false);
+        setIsPlaying(false);
+        clearStyledBadgePreviewCache();
+        void refreshProjects();
+      } catch (err) {
+        toast.error(err instanceof Error && err.message ? err.message : 'No se pudo abrir el proyecto.');
+      }
+    });
+  }, [runWithUnsavedGuard, openFromLibrary, openFromPath, applyLoadedExportConfig, refreshProjects, toast]);
+
+  const handleRenameGalleryProject = useCallback(async (projectId: string, newName: string) => {
+    try {
+      await backend.project.renameLibraryProject(projectId, newName);
+      if (projectId === projectInfo.projectId) {
+        setProjectName(newName);
+      }
+      await refreshProjects();
+    } catch {
+      toast.error('No se pudo renombrar el proyecto.');
+    }
+  }, [projectInfo.projectId, setProjectName, refreshProjects, toast]);
+
+  const handleDuplicateGalleryProject = useCallback(async (summary: ProjectSummary) => {
+    const newId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `proj-${Date.now().toString(36)}`;
+    try {
+      await backend.project.duplicateLibraryProject(summary.id, newId, `${summary.name} (copia)`);
+      await refreshProjects();
+      toast.success('Proyecto duplicado.');
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo duplicar el proyecto.');
+    }
+  }, [refreshProjects, toast]);
+
+  const handleDeleteGalleryProject = useCallback(async (summary: ProjectSummary) => {
+    try {
+      await backend.project.deleteLibraryProject(summary.id, summary.kind);
+      await refreshProjects();
+      toast.info(summary.kind === 'library' ? 'Proyecto eliminado de la biblioteca.' : 'Quitado de recientes.');
+    } catch {
+      toast.error('No se pudo eliminar el proyecto.');
+    }
+  }, [refreshProjects, toast]);
+
+  const handleOpenProjectsModal = useCallback(() => {
+    void refreshProjects();
+    setShowProjectsModal(true);
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    let active = true;
+    void backend.project.takePendingOpenProject().then(async (pending) => {
+      if (!active || !pending) return;
+      try {
+        await openOpenedPayload(pending, 'external', { onExportConfigLoaded: applyLoadedExportConfig });
+        void refreshProjects();
+      } catch (err) {
+        toast.error(err instanceof Error && err.message ? err.message : 'No se pudo abrir el proyecto asociado.');
+      }
+    });
+    const unsubscribe = backend.project.onOpenProjectRequested((filePath) => {
+      runWithUnsavedGuard(async () => {
+        try {
+          await openFromPath(filePath, { onExportConfigLoaded: applyLoadedExportConfig });
+          setShowProjectsModal(false);
+          setIsPlaying(false);
+          clearStyledBadgePreviewCache();
+          void refreshProjects();
+        } catch (err) {
+          toast.error(err instanceof Error && err.message ? err.message : 'No se pudo abrir el proyecto.');
+        }
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [openOpenedPayload, openFromPath, applyLoadedExportConfig, refreshProjects, runWithUnsavedGuard, toast]);
 
   const onRestore = useCallback(async () => {
     const data = await autosaveState.restore();
@@ -521,13 +872,25 @@ export default function App() {
         sourceUri: f.sourceUri ?? undefined,
         mediaFingerprint: f.mediaFingerprint ?? undefined,
       })),
-    });
-  }, [autosaveState, handleRestore]);
+    }, { onExportConfigLoaded: applyLoadedExportConfig });
+  }, [autosaveState, handleRestore, applyLoadedExportConfig]);
 
   const onRelinkFile = useCallback(async (file: ProjectMediaFile | null | undefined) => {
     if (!file?.id) return false;
     return handleRelinkFile(file.id);
   }, [handleRelinkFile]);
+
+  const onRelinkFolder = useCallback(async () => {
+    const result = await handleRelinkFolder();
+    if (result.matched > 0) {
+      toast.success(
+        result.remaining === 0
+          ? `Se re-vincularon todos los videos (${result.matched}).`
+          : `Se re-vincularon ${result.matched} videos; faltan ${result.remaining}.`,
+      );
+    }
+    return result;
+  }, [handleRelinkFolder, toast]);
 
   useEffect(() => {
     if (!backend.capabilities.dragDropEnabled || !backend.media.onNativeDrop) return undefined;
@@ -571,6 +934,12 @@ export default function App() {
   const isDesktop = useMediaQuery('(min-width: 1280px)');
   const isTablet = useMediaQuery('(min-width: 768px)');
   const { setLeftOpen, setRightOpen, toggleLeft, toggleRight } = workspaceLayout;
+
+  const handleSelectAudioClipFromTimeline = useCallback((audioClipId: string) => {
+    setSelectedAudioClipId(audioClipId);
+    if (!isDesktop) setMobileRightOpen(true);
+    else setRightOpen(true);
+  }, [setSelectedAudioClipId, isDesktop, setRightOpen]);
 
   const handleToolSelect = useCallback((tool: string) => {
     if (isDesktop) {
@@ -638,34 +1007,41 @@ export default function App() {
   const handleOpenShortcuts = useCallback(() => setShowShortcuts(true), []);
 
   const requestResetProject = useCallback(() => {
-    setConfirmAction({
-      title: 'Reiniciar proyecto',
-      message: 'Se eliminarán todos los clips y archivos del proyecto. ¿Quieres continuar?',
-      onConfirm: () => {
-        handleReset();
-        clearStyledBadgePreviewCache();
-        autosaveState.dismiss();
-        setConfirmAction(null);
-        setIsPlaying(false);
-      },
+    runWithUnsavedGuard(() => {
+      handleReset();
+      clearStyledBadgePreviewCache();
+      autosaveState.dismiss();
+      setShowProjectsModal(false);
+      setConfirmAction(null);
+      setIsPlaying(false);
     });
-  }, [handleReset, autosaveState]);
+  }, [runWithUnsavedGuard, handleReset, autosaveState]);
 
   return (
     <div className="h-full flex flex-col bg-editor-bg studio-shell">
       <RestoreBanner onRestore={onRestore} onDismiss={autosaveState.dismiss} hasData={autosaveState.hasSavedData} />
-      <PendingFilesBanner files={pendingFiles} onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined} />
+      <PendingFilesBanner
+        files={pendingFiles}
+        onRelinkFile={onRelinkFile}
+        onRelinkFolder={backend.project.relinkMediaFolder ? onRelinkFolder : undefined}
+      />
       <TopBar
+        projectSession={projectSession}
+        onRenameProject={setProjectName}
+        savingProject={savingProject}
+        onSaveProject={handleUnifiedSave}
+        onSaveProjectAs={handleSaveAs}
+        onOpenProjectFile={handleOpenExternalPicker}
+        onOpenProjects={handleOpenProjectsModal}
+        onReset={requestResetProject}
         files={files}
         clips={clips}
+        audioTrack={audioTrack}
         transitions={transitions}
         meta={meta}
         totalDuration={totalDuration}
-        onSave={handleSaveProject}
-        onLoad={handleLoadProject}
-        onReset={requestResetProject}
         exportConfig={exportConfig}
-        onExportConfigChange={setExportConfig}
+        onExportConfigChange={handleExportConfigChange}
         canUndo={undo.canUndo}
         canRedo={undo.canRedo}
         onUndo={undo.undo}
@@ -693,7 +1069,12 @@ export default function App() {
               </p>
             </div>
             <div className="landing-panel rounded-2xl p-2 sm:p-3">
-              <VideoUploader onFilesAdded={handleFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact={false} />
+              <VideoUploader
+                onFilesAdded={handleFilesAdded}
+                remainingSlots={MAX_MEDIA_FILES - files.length}
+                totalMediaBytes={files.reduce((sum, file) => sum + (file.mediaFingerprint?.size || 0), 0)}
+                compact={false}
+              />
             </div>
             {backend.capabilities.youtubeEnabled && (
               <>
@@ -704,6 +1085,44 @@ export default function App() {
                 </div>
                 <YouTubeImporter onFilesAdded={handleFilesAdded} currentFileCount={files.length} />
               </>
+            )}
+            {projectsList.length > 0 && (
+              <div className="rounded-2xl bg-glass-panel border border-glass-border p-3.5 sm:p-4">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="text-xs font-semibold text-ink">Proyectos recientes</h2>
+                    <p className="text-[10px] text-ink-muted">Retoma un proyecto guardado o abre un archivo <span className="font-mono">.codecut</span>.</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenExternalPicker}
+                      className="h-7 px-2.5 rounded-lg border border-glass-border text-[11px] text-ink-muted hover:text-ink hover:border-glass-border-strong focus-ring"
+                    >
+                      {backend.capabilities.platform === 'android' ? 'Importar .codecut' : 'Abrir .codecut'}
+                    </button>
+                    {projectsList.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={handleOpenProjectsModal}
+                        className="h-7 px-2.5 rounded-lg bg-accent/15 border border-accent/35 text-[11px] font-semibold text-signal hover:bg-accent/25 focus-ring"
+                      >
+                        Ver todos ({projectsList.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <ProjectGallerySection
+                  projects={projectsList}
+                  loading={projectsLoading}
+                  currentProjectId={projectSession.currentProjectId}
+                  compact
+                  onOpenProject={handleOpenProjectSummary}
+                  onRenameProject={handleRenameGalleryProject}
+                  onDuplicateProject={handleDuplicateGalleryProject}
+                  onDeleteProject={handleDeleteGalleryProject}
+                />
+              </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm text-ink-muted">
               <div className="p-4 rounded-xl bg-glass-panel border border-glass-border card-hover">
@@ -748,6 +1167,8 @@ export default function App() {
             <LeftSidebar
               files={files}
               onAddClip={handleAddClip}
+              onAddAudioClip={(fileId) => handleAddAudioClip(fileId, 0)}
+              onImportAudioFiles={handleImportAudioAtPlayhead}
               onFilesAdded={handleFilesAdded}
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
@@ -770,9 +1191,19 @@ export default function App() {
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
               onReorderText={handleReorderText}
+              projectImageAssets={projectImageAssets}
+              selectedImageId={selectedImageId}
+              onSelectImage={setSelectedImageId}
+              onImportImageLayers={handleImportImageFromSidebar}
+              onAddImageFromAsset={handleAddImageAssetToClip}
+              onUpdateImageLayer={handleUpdateImageLayer}
+              onReorderImageLayer={handleReorderImageLayer}
+              onDuplicateImageLayer={handleDuplicateImageLayer}
+              onCopyImageLayerToAll={handleCopyImageLayerToAll}
+              onDeleteImageLayer={handleDeleteImageLayer}
               previewPoster={previewPoster}
               onDeleteFile={handleDeleteFile}
-              onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined}
+              onRelinkFile={onRelinkFile}
               fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
@@ -800,6 +1231,12 @@ export default function App() {
               onUpdateText={handleUpdateText}
               onDuplicateText={handleDuplicateText}
               onDeleteText={handleDeleteText}
+              selectedImageId={selectedImageId}
+              onSelectImage={setSelectedImageId}
+              onUpdateImage={handleUpdateImageLayer}
+              onDuplicateImage={handleDuplicateImageLayer}
+              onDeleteImage={handleDeleteImageLayer}
+              onReorderImage={handleReorderImageLayer}
               onTransformChange={handleTransformChange}
               isPlaying={isPlaying}
               onTimeUpdate={handlePreviewTime}
@@ -841,13 +1278,22 @@ export default function App() {
               track={{
                 ref: setTimelineContainer,
                 clips,
+                audioTrack,
                 activeClipId,
                 selectedTextId,
+                selectedImageId,
+                selectedAudioClipId,
                 transitions,
                 fileById,
                 onSelect: handleTimelineSelect,
                 onSelectText: handleTimelineSelectText,
+                onSelectImage: handleTimelineSelectImage,
+                onSelectAudioClip: handleSelectAudioClipFromTimeline,
+                onMoveAudioClip: handleMoveAudioClip,
+                onTrimAudioClip: handleTrimAudioClip,
+                onImportAudio: handleImportAudioAtPlayhead,
                 onUpdateTextRange: handleUpdateTextByClip,
+                onUpdateImageRange: handleUpdateImageByClip,
                 onDelete: requestDeleteClipById,
                 onDuplicate: handleDuplicateClip,
                 onTrimClip: handleTrimClipById,
@@ -878,10 +1324,26 @@ export default function App() {
               onApplyTextStyleToAll={handleApplyTextStyleToAll}
               onCopyTextToAll={handleCopyTextToAll}
               onSyncTextContentToAll={handleSyncTextContentToAll}
+              selectedImageId={selectedImageId}
+              onSelectImage={setSelectedImageId}
+              onUpdateImageLayer={handleUpdateImageLayer}
+              onReorderImageLayer={handleReorderImageLayer}
+              onDuplicateImageLayer={handleDuplicateImageLayer}
+              onCopyImageLayerToAll={handleCopyImageLayerToAll}
+              onDeleteImageLayer={handleDeleteImageLayer}
               onChangeClipPhase={handleChangeClipPhase}
               onOpenQuickTexts={handleOpenQuickTexts}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
+              onApplyAudioNormalizeAll={handleApplyAudioNormalizeAll}
+              onColorChange={handleColorChange}
+              onApplyColorAll={handleApplyColorAll}
+              selectedAudioClip={selectedAudioClip}
+              totalTimelineDuration={totalDuration}
+              onUpdateAudioClip={handleUpdateAudioClip}
+              onTrimAudioClip={handleTrimAudioClip}
+              onDeleteAudioClip={handleDeleteAudioClip}
+              onClearSelectedAudio={() => setSelectedAudioClipId(null)}
               onPipChange={handlePipChange}
               onCollaborativeRatingChange={handleCollaborativeRatingChange}
               onOpenTopData={handleOpenTopData}
@@ -922,6 +1384,8 @@ export default function App() {
             <LeftSidebar
               files={files}
               onAddClip={handleAddClip}
+              onAddAudioClip={(fileId) => handleAddAudioClip(fileId, 0)}
+              onImportAudioFiles={handleImportAudioAtPlayhead}
               onFilesAdded={handleFilesAdded}
               onPreviewFile={handleOpenMediaPreview}
               templates={TEMPLATES}
@@ -944,9 +1408,19 @@ export default function App() {
               selectedTextId={selectedTextId}
               onSelectText={setSelectedTextId}
               onReorderText={handleReorderText}
+              projectImageAssets={projectImageAssets}
+              selectedImageId={selectedImageId}
+              onSelectImage={setSelectedImageId}
+              onImportImageLayers={handleImportImageFromSidebar}
+              onAddImageFromAsset={handleAddImageAssetToClip}
+              onUpdateImageLayer={handleUpdateImageLayer}
+              onReorderImageLayer={handleReorderImageLayer}
+              onDuplicateImageLayer={handleDuplicateImageLayer}
+              onCopyImageLayerToAll={handleCopyImageLayerToAll}
+              onDeleteImageLayer={handleDeleteImageLayer}
               previewPoster={previewPoster}
               onDeleteFile={handleDeleteFile}
-              onRelinkFile={backend.project?.relinkMediaFile ? onRelinkFile : undefined}
+              onRelinkFile={onRelinkFile}
               fileUsage={fileUsage}
               activeTab={activeTool}
               onTabChange={setActiveTool}
@@ -975,10 +1449,26 @@ export default function App() {
               onApplyTextStyleToAll={handleApplyTextStyleToAll}
               onCopyTextToAll={handleCopyTextToAll}
               onSyncTextContentToAll={handleSyncTextContentToAll}
+              selectedImageId={selectedImageId}
+              onSelectImage={setSelectedImageId}
+              onUpdateImageLayer={handleUpdateImageLayer}
+              onReorderImageLayer={handleReorderImageLayer}
+              onDuplicateImageLayer={handleDuplicateImageLayer}
+              onCopyImageLayerToAll={handleCopyImageLayerToAll}
+              onDeleteImageLayer={handleDeleteImageLayer}
               onChangeClipPhase={handleChangeClipPhase}
               onOpenQuickTexts={handleOpenQuickTexts}
               onSpeedChange={handleSpeedChange}
               onAudioChange={handleAudioChange}
+              onApplyAudioNormalizeAll={handleApplyAudioNormalizeAll}
+              onColorChange={handleColorChange}
+              onApplyColorAll={handleApplyColorAll}
+              selectedAudioClip={selectedAudioClip}
+              totalTimelineDuration={totalDuration}
+              onUpdateAudioClip={handleUpdateAudioClip}
+              onTrimAudioClip={handleTrimAudioClip}
+              onDeleteAudioClip={handleDeleteAudioClip}
+              onClearSelectedAudio={() => setSelectedAudioClipId(null)}
               onPipChange={handlePipChange}
               onCollaborativeRatingChange={handleCollaborativeRatingChange}
               onOpenTopData={handleOpenTopData}
@@ -1000,18 +1490,59 @@ export default function App() {
         open={!!confirmAction}
         title={confirmAction?.title}
         message={confirmAction?.message}
+        confirmLabel={confirmAction?.confirmLabel}
+        cancelLabel={confirmAction?.cancelLabel}
+        variant={confirmAction?.variant}
         onConfirm={confirmAction?.onConfirm}
         onCancel={() => setConfirmAction(null)}
       />
       <ConfirmDialog
+        open={Boolean(unsavedGuard)}
+        title="¿Guardar cambios antes de continuar?"
+        message={`El proyecto «${projectSession.currentProjectName}» tiene cambios sin guardar.`}
+        confirmLabel="Guardar y continuar"
+        secondaryLabel="Descartar cambios"
+        cancelLabel="Cancelar"
+        variant="info"
+        onConfirm={() => {
+          const pending = unsavedGuard;
+          setUnsavedGuard(null);
+          if (!pending) return;
+          void (async () => {
+            const saved = await handleUnifiedSave();
+            if (saved) void pending.action();
+          })();
+        }}
+        onSecondary={() => {
+          const pending = unsavedGuard;
+          setUnsavedGuard(null);
+          if (pending) void pending.action();
+        }}
+        onCancel={() => setUnsavedGuard(null)}
+      />
+      <ConfirmDialog
         open={showConfirm}
         title="¿Salir del editor?"
-        message="Hay cambios en el editor. Si sales, podrías perderlos."
-        confirmLabel="Salir"
+        message={`«${projectSession.currentProjectName}» tiene cambios sin guardar. Si sales ahora podrías perderlos.`}
+        confirmLabel="Salir sin guardar"
         cancelLabel="Continuar editando"
         onConfirm={confirmExit}
         onCancel={cancelExit}
         variant="danger"
+      />
+      <ProjectsModal
+        open={showProjectsModal}
+        hasActiveFiles={hasFiles}
+        projects={projectsList}
+        loading={projectsLoading}
+        currentProjectId={projectSession.currentProjectId}
+        onClose={() => setShowProjectsModal(false)}
+        onOpenExternalFile={handleOpenExternalPicker}
+        onCreateNewProject={requestResetProject}
+        onOpenProject={handleOpenProjectSummary}
+        onRenameProject={handleRenameGalleryProject}
+        onDuplicateProject={handleDuplicateGalleryProject}
+        onDeleteProject={handleDeleteGalleryProject}
       />
       <Suspense fallback={null}>
         {mediaPreviewFile && (

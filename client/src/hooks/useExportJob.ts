@@ -8,9 +8,8 @@ export interface ExportJobConfigLike {
 }
 
 export type ExportPayloadFactory = () =>
-  | FormData
   | TauriExportPayload
-  | Promise<FormData | TauriExportPayload>;
+  | Promise<TauriExportPayload>;
 
 export interface ExportJobController extends ExportJobState {
   start: (prepareFormData: ExportPayloadFactory) => Promise<void>;
@@ -70,14 +69,12 @@ export default function useExportJob(
     dispatch({ type: 'downloading' });
     try {
       const filename = `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`;
-      if (backend.export.saveExport) {
-        const savedPath = await backend.export.saveExport(jobId, filename);
-        if (savedPath === null) {
-          dispatch({ type: 'reset' });
-          return;
-        }
-        onSavedRef.current?.(savedPath);
-      } else backend.export.triggerDownload(jobId, filename);
+      const savedPath = await backend.export.saveExport(jobId, filename);
+      if (savedPath === null) {
+        dispatch({ type: 'reset' });
+        return;
+      }
+      onSavedRef.current?.(savedPath);
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);
     } catch (error) {

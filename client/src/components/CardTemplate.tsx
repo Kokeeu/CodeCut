@@ -3,6 +3,11 @@ import { FONT_CSS } from '../lib/fonts.ts';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.tsx';
 import { BG_BRIGHTNESS, BG_SATURATION, type TemplateTextDef, type TransformSpec } from '../lib/projectDefaults.ts';
 import {
+  getPreviewBackgroundCss,
+  normalizeBackgroundSpec,
+  type BackgroundSpec,
+} from '../lib/colorAdjustments.ts';
+import {
   isStyledBadgeText,
   renderStyledBadgePreview,
   resolveAutoFitFontSize,
@@ -36,6 +41,7 @@ export interface CardTemplateProps {
   color?: string;
   blur?: number;
   blurEnabled?: boolean;
+  background?: Partial<BackgroundSpec> | null;
   scrimTop?: number;
   scrimBottom?: number;
   progressBar?: boolean;
@@ -75,6 +81,7 @@ export default function CardTemplate({
   color = '#ffffff',
   blur = 30,
   blurEnabled = true,
+  background = null,
   scrimTop = 0,
   scrimBottom = 0,
   progressBar = false,
@@ -117,6 +124,8 @@ export default function CardTemplate({
   const safeScrimTop = Math.max(0, Math.min(0.85, Number(scrimTop) || 0));
   const safeScrimBottom = Math.max(0, Math.min(0.85, Number(scrimBottom) || 0));
   const frameBorderCss = frameBorderColor ? hexToRgba(frameBorderColor, 0.65) : 'rgba(255,255,255,0.28)';
+  const bgSpec = normalizeBackgroundSpec(background, blurEnabled);
+  const effectivePlaceholder = bgSpec.mode === 'cover' ? 'cover' : videoPlaceholder;
 
   useEffect(() => {
     const v = videoRef.current;
@@ -144,7 +153,7 @@ export default function CardTemplate({
         boxShadow: '0 14px 36px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05)',
       }}
     >
-      {videoUrl && blurEnabled !== false && (
+      {videoUrl && bgSpec.mode === 'blur' && (
         <video
           ref={bgRef}
           src={videoUrl}
@@ -156,7 +165,7 @@ export default function CardTemplate({
           style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
-      {!videoUrl && previewImage && blurEnabled !== false && (
+      {!videoUrl && previewImage && bgSpec.mode === 'blur' && (
         <img
           src={previewImage}
           alt=""
@@ -165,21 +174,21 @@ export default function CardTemplate({
           style={{ filter: `blur(${blurPx}px) brightness(${previewBrightness}) saturate(${BG_SATURATION})` }}
         />
       )}
-      {(!videoUrl && !previewImage || blurEnabled === false) && (
+      {(bgSpec.mode === 'solid' || bgSpec.mode === 'gradient' || (!videoUrl && !previewImage && bgSpec.mode === 'blur')) && (
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            background: !videoUrl && blurEnabled !== false
-              ? 'radial-gradient(circle at 30% 22%, rgba(30, 58, 108, 0.55), rgba(8, 15, 30, 0.94) 68%)'
-              : '#000000',
+            background: bgSpec.mode === 'solid' || bgSpec.mode === 'gradient'
+              ? getPreviewBackgroundCss(bgSpec)
+              : 'radial-gradient(circle at 30% 22%, rgba(30, 58, 108, 0.55), rgba(8, 15, 30, 0.94) 68%)',
           }}
         />
       )}
 
-      {!videoUrl && videoPlaceholder && (
+      {!videoUrl && effectivePlaceholder && (
         <div
           className="absolute left-0 w-full pointer-events-none overflow-hidden"
-          style={videoPlaceholder === 'cover'
+          style={effectivePlaceholder === 'cover'
             ? {
                 top: 0,
                 height: '100%',
@@ -262,7 +271,13 @@ export default function CardTemplate({
           autoPlay={isActive}
           preload={isActive ? 'auto' : 'none'}
           className="pointer-events-none"
-          style={{
+          style={bgSpec.mode === 'cover' ? {
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+          } : {
             position: 'absolute',
             width: `${EXPORT_W * t.scale * ds}px`,
             maxWidth: 'none',

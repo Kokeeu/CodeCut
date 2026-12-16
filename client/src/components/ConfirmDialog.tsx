@@ -26,12 +26,25 @@ export interface ConfirmDialogProps {
   message?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  secondaryLabel?: string;
   onConfirm?: () => void;
+  onSecondary?: () => void;
   onCancel?: () => void;
   variant?: ConfirmDialogVariant;
 }
 
-export default function ConfirmDialog({ open, title, message, confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', onConfirm, onCancel, variant = 'danger' }: ConfirmDialogProps) {
+export default function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
+  secondaryLabel,
+  onConfirm,
+  onSecondary,
+  onCancel,
+  variant = 'danger',
+}: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -95,7 +108,7 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
             {message && <p id="confirm-dialog-desc" className="text-xs text-ink-muted leading-relaxed text-balance">{message}</p>}
           </div>
         </div>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2 pt-2 flex-wrap">
           <button
             type="button"
             onClick={onCancel}
@@ -103,6 +116,15 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = 'Co
           >
             {cancelLabel}
           </button>
+          {secondaryLabel && onSecondary && (
+            <button
+              type="button"
+              onClick={onSecondary}
+              className="px-3.5 py-2 rounded-lg bg-flare/15 border border-flare/35 hover:bg-flare/25 text-flare-soft text-xs font-medium transition-all duration-150 focus-ring"
+            >
+              {secondaryLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={onConfirm}

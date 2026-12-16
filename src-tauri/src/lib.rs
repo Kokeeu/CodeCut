@@ -8,10 +8,12 @@ pub mod android_bridge;
 pub mod commands;
 pub mod errors;
 pub mod events;
+pub mod media_cache;
 pub mod paths;
+pub mod project_library;
 pub mod state;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -28,7 +30,7 @@ use tauri_specta::{collect_commands, collect_events, Builder, Event as SpectaEve
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use events::{ExportProgress, YoutubeProgress};
+use events::{ExportProgress, OpenProjectRequested, YoutubeProgress};
 use state::AppState;
 
 const SHUTDOWN_WAIT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -130,6 +132,8 @@ pub fn run() {
         .commands(collect_commands![
             commands::health::get_health,
             commands::media::pick_native_media,
+            commands::media::pick_native_audio,
+            commands::media::pick_native_images,
             commands::media::register_media_paths,
             commands::media::scan_folder_videos,
             commands::media::probe_media,
@@ -137,6 +141,8 @@ pub fn run() {
             commands::media::extract_thumbnail,
             commands::media::release_media,
             commands::media::media_fingerprint,
+            commands::media::get_media_cache,
+            commands::media::put_media_cache,
             commands::export::begin_export_staging,
             commands::export::cancel_export_staging,
             commands::export::start_export_command,
@@ -144,25 +150,50 @@ pub fn run() {
             commands::export::get_export_job,
             commands::export::save_export,
             commands::project::save_project_file,
+            commands::project::write_project_path,
             commands::project::open_project_file,
+            commands::project::open_project_at_path,
+            commands::project::take_pending_open_project,
+            commands::project::list_projects,
+            commands::project::load_library_project,
+            commands::project::save_library_project,
+            commands::project::record_external_project,
+            commands::project::delete_library_project,
+            commands::project::duplicate_library_project,
+            commands::project::rename_library_project,
+            commands::project::save_project_cover,
+            commands::project::save_project_asset,
+            commands::project::load_project_asset,
+            commands::project::save_project_autosave,
+            commands::project::load_project_autosave,
+            commands::project::clear_project_autosave,
             commands::project::save_autosave,
             commands::project::load_autosave,
             commands::project::clear_autosave,
             commands::project::check_missing_media,
             commands::project::relink_media_file,
+            commands::project::relink_media_folder,
+            commands::prefs::read_app_pref,
+            commands::prefs::write_app_pref,
             commands::youtube::youtube_health,
             commands::youtube::start_youtube_import,
             commands::youtube::cancel_youtube_import,
             commands::youtube::get_youtube_job,
             commands::youtube::get_youtube_output
         ])
-        .events(collect_events![ExportProgress, YoutubeProgress]);
+        .events(collect_events![
+            ExportProgress,
+            YoutubeProgress,
+            OpenProjectRequested
+        ]);
     #[cfg(not(desktop))]
     let specta_builder = Builder::<tauri::Wry>::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .commands(collect_commands![
             commands::health::get_health,
             commands::media::pick_native_media,
+            commands::media::pick_native_audio,
+            commands::media::pick_native_images,
             commands::media::register_media_paths,
             commands::media::scan_folder_videos,
             commands::media::probe_media,
@@ -170,6 +201,8 @@ pub fn run() {
             commands::media::extract_thumbnail,
             commands::media::release_media,
             commands::media::media_fingerprint,
+            commands::media::get_media_cache,
+            commands::media::put_media_cache,
             commands::export::begin_export_staging,
             commands::export::cancel_export_staging,
             commands::export::start_export_command,
@@ -177,14 +210,37 @@ pub fn run() {
             commands::export::get_export_job,
             commands::export::save_export,
             commands::project::save_project_file,
+            commands::project::write_project_path,
             commands::project::open_project_file,
+            commands::project::open_project_at_path,
+            commands::project::take_pending_open_project,
+            commands::project::list_projects,
+            commands::project::load_library_project,
+            commands::project::save_library_project,
+            commands::project::record_external_project,
+            commands::project::delete_library_project,
+            commands::project::duplicate_library_project,
+            commands::project::rename_library_project,
+            commands::project::save_project_cover,
+            commands::project::save_project_asset,
+            commands::project::load_project_asset,
+            commands::project::save_project_autosave,
+            commands::project::load_project_autosave,
+            commands::project::clear_project_autosave,
             commands::project::save_autosave,
             commands::project::load_autosave,
             commands::project::clear_autosave,
             commands::project::check_missing_media,
-            commands::project::relink_media_file
+            commands::project::relink_media_file,
+            commands::project::relink_media_folder,
+            commands::prefs::read_app_pref,
+            commands::prefs::write_app_pref
         ])
-        .events(collect_events![ExportProgress, YoutubeProgress]);
+        .events(collect_events![
+            ExportProgress,
+            YoutubeProgress,
+            OpenProjectRequested
+        ]);
 
     #[cfg(all(debug_assertions, desktop))]
     {
@@ -233,6 +289,18 @@ pub fn run() {
                 clip_cache.cleanup_stale_temps();
             }
             let data_dir = paths::app_data_dir(app.handle())?;
+            let project_library = Arc::new(project_library::ProjectLibrary::new(data_dir.clone()));
+            let media_cache = paths::media_cache_root(app.handle())
+                .and_then(|root| media_cache::MediaCache::new(&root))
+                .map(|cache| {
+                    cache.cleanup_stale_temps();
+                    Arc::new(cache)
+                })
+                .map_err(|error| {
+                    tracing::warn!(error = %error, "Caché de medios no disponible");
+                    error
+                })
+                .ok();
 
             let fonts_dir = paths::resolve_fonts_dir(app.handle());
 
@@ -276,12 +344,32 @@ pub fn run() {
                 temp_root,
                 fonts_dir,
                 data_dir,
+                media_cache,
+                project_library,
+                authorized_project_paths: Mutex::new(HashSet::new()),
+                pending_open_project: Mutex::new(None),
                 #[cfg(target_os = "android")]
                 android_bridge: android_bridge_state,
                 #[cfg(target_os = "android")]
                 android_runtime: tokio::sync::OnceCell::new(),
             };
             app.manage(state);
+            #[cfg(not(target_os = "android"))]
+            if let Some(app_state) = app.try_state::<AppState>() {
+                for arg in std::env::args_os().skip(1) {
+                    let candidate = std::path::PathBuf::from(&arg);
+                    let is_project_ext = candidate
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("codecut") || ext.eq_ignore_ascii_case("json")
+                        });
+                    if is_project_ext && candidate.is_file() {
+                        app_state.set_pending_open_project(candidate);
+                        break;
+                    }
+                }
+            }
             #[cfg(target_os = "android")]
             {
                 let handle = app.handle().clone();
@@ -332,9 +420,40 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("No se pudo iniciar Codecut: {error}");
-        std::process::exit(1);
-    }
+        .build(tauri::generate_context!());
+    let app = match result {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("No se pudo iniciar Codecut: {error}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|app_handle, event| {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    let is_project_ext =
+                        path.extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| {
+                                ext.eq_ignore_ascii_case("codecut")
+                                    || ext.eq_ignore_ascii_case("json")
+                            });
+                    if is_project_ext && path.is_file() {
+                        if let Some(state) = app_handle.try_state::<AppState>() {
+                            state.set_pending_open_project(path.clone());
+                        }
+                        let _ = OpenProjectRequested {
+                            path: path.to_string_lossy().into_owned(),
+                        }
+                        .emit(app_handle);
+                        break;
+                    }
+                }
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let _ = (&app_handle, &event);
+    });
 }

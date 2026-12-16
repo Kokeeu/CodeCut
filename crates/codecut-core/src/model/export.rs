@@ -408,11 +408,63 @@ impl EncodingSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BackgroundMode {
+    #[default]
+    Blur,
+    Solid,
+    Gradient,
+    Cover,
+}
+
+impl BackgroundMode {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Blur => "blur",
+            Self::Solid => "solid",
+            Self::Gradient => "gradient",
+            Self::Cover => "cover",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackgroundSpec {
+    pub mode: Option<String>,
+    pub color: Option<String>,
+    pub gradient_from: Option<String>,
+    pub gradient_to: Option<String>,
+    pub gradient_angle: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedBackground {
+    pub mode: BackgroundMode,
+    pub color: String,
+    pub gradient_from: String,
+    pub gradient_to: String,
+    pub gradient_angle: f64,
+}
+
+fn sanitize_hex_hash(raw: Option<&str>, fallback: &str) -> String {
+    let Some(val) = raw else {
+        return fallback.to_string();
+    };
+    let trimmed = val.trim().strip_prefix('#').unwrap_or(val.trim());
+    if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        format!("#{}", trimmed.to_ascii_lowercase())
+    } else {
+        fallback.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MetaExport {
     pub blur: Option<f64>,
     pub blur_enabled: Option<bool>,
+    pub background: Option<BackgroundSpec>,
     pub scrim_top: Option<f64>,
     pub scrim_bottom: Option<f64>,
     pub progress_bar: bool,
@@ -435,5 +487,37 @@ impl MetaExport {
 
     pub fn blur_enabled_resolved(&self) -> bool {
         self.blur_enabled != Some(false)
+    }
+
+    pub fn resolved_background(&self) -> ResolvedBackground {
+        let raw = self.background.as_ref();
+        let mode = match raw.and_then(|bg| bg.mode.as_deref()) {
+            Some("blur") => BackgroundMode::Blur,
+            Some("solid") => BackgroundMode::Solid,
+            Some("gradient") => BackgroundMode::Gradient,
+            Some("cover") => BackgroundMode::Cover,
+            _ => {
+                if self.blur_enabled == Some(false) {
+                    BackgroundMode::Solid
+                } else {
+                    BackgroundMode::Blur
+                }
+            }
+        };
+        let angle = raw
+            .and_then(|bg| bg.gradient_angle)
+            .filter(|v| v.is_finite())
+            .map(|v| ((js_round(v) % 360.0) + 360.0) % 360.0)
+            .unwrap_or(180.0);
+        ResolvedBackground {
+            mode,
+            color: sanitize_hex_hash(raw.and_then(|bg| bg.color.as_deref()), "#000000"),
+            gradient_from: sanitize_hex_hash(
+                raw.and_then(|bg| bg.gradient_from.as_deref()),
+                "#0f172a",
+            ),
+            gradient_to: sanitize_hex_hash(raw.and_then(|bg| bg.gradient_to.as_deref()), "#1e293b"),
+            gradient_angle: angle,
+        }
     }
 }

@@ -2,6 +2,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createPortal } from 'react-dom';
 import SpeedPicker from './SpeedPicker.tsx';
 import AudioPanel from './AudioPanel.tsx';
+import AudioTrackInspector from './AudioTrackInspector.tsx';
+import CanvasBackgroundControls from './CanvasBackgroundControls.tsx';
+import ClipColorPanel from './ClipColorPanel.tsx';
+import ImageLayerInspector from './ImageLayerInspector.tsx';
 import PipPicker from './PipPicker.tsx';
 import ClipTrim from './ClipTrim.tsx';
 import ClipTransformControls from './ClipTransformControls.tsx';
@@ -16,6 +20,14 @@ import { getAnimationTypes, OUT_ANIMATION_TYPES } from '../lib/textAnimations.ts
 import CollaborativeRankingPanel from './CollaborativeRankingPanel.tsx';
 import RangeSlider from './RangeSlider.tsx';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.ts';
+import type { AudioTrackClip } from '../lib/audioTracks.ts';
+import {
+  CLIP_COLOR_PRESETS,
+  hasClipColorAdjustment,
+  resolveProjectBackground,
+  type ClipColor,
+} from '../lib/colorAdjustments.ts';
+import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { AudioSpec, PipSpec, TextStyleDefaults, TransformSpec } from '../lib/projectDefaults.ts';
 import type { ProjectClip, ProjectMeta, ProjectText } from '../lib/projectDocument.ts';
 import type { AddTextPresetInput, ProjectMediaFile } from '../hooks/useProjectState.ts';
@@ -43,6 +55,22 @@ export interface PropertiesPanelProps {
   onOpenQuickTexts?: () => void;
   onSpeedChange: (speed: number) => void;
   onAudioChange: (audio: AudioSpec) => void;
+  onApplyAudioNormalizeAll?: (normalize: boolean) => void;
+  onColorChange?: (color: ClipColor) => void;
+  onApplyColorAll?: (color: ClipColor) => void;
+  selectedAudioClip?: AudioTrackClip | null;
+  totalTimelineDuration?: number;
+  onUpdateAudioClip?: (clipId: string, patch: Partial<AudioTrackClip>) => void;
+  onTrimAudioClip?: (clipId: string, range: { sourceStart: number; sourceEnd: number }) => void;
+  onDeleteAudioClip?: (clipId: string) => void;
+  onClearSelectedAudio?: () => void;
+  selectedImageId?: string | null;
+  onSelectImage?: (imageId: string | null) => void;
+  onUpdateImageLayer?: (imageId: string, patch: Partial<ClipImageLayer>) => void;
+  onReorderImageLayer?: (imageId: string, direction: number) => void;
+  onDuplicateImageLayer?: (imageId: string) => void;
+  onCopyImageLayerToAll?: (imageId: string) => void;
+  onDeleteImageLayer?: (imageId: string) => void;
   onPipChange: (pip: PipSpec) => void;
   onCollaborativeRatingChange: (partial: Record<string, unknown>) => void;
   onOpenTopData?: () => void;
@@ -1227,6 +1255,22 @@ export default memo(function PropertiesPanel({
   onOpenQuickTexts,
   onSpeedChange,
   onAudioChange,
+  onApplyAudioNormalizeAll,
+  onColorChange,
+  onApplyColorAll,
+  selectedAudioClip = null,
+  totalTimelineDuration = 10,
+  onUpdateAudioClip,
+  onTrimAudioClip,
+  onDeleteAudioClip,
+  onClearSelectedAudio,
+  selectedImageId = null,
+  onSelectImage,
+  onUpdateImageLayer,
+  onReorderImageLayer,
+  onDuplicateImageLayer,
+  onCopyImageLayerToAll,
+  onDeleteImageLayer,
   onPipChange,
   onCollaborativeRatingChange,
   onOpenTopData,
@@ -1242,7 +1286,10 @@ export default memo(function PropertiesPanel({
   embedded,
 }: PropertiesPanelProps) {
   const texts = activeClip?.texts || [];
+  const imageLayers = activeClip?.imageLayers || [];
   const selectedText = texts.find((text) => text.id === selectedTextId) || null;
+  const selectedImageIndex = selectedImageId ? imageLayers.findIndex((layer) => layer.id === selectedImageId) : -1;
+  const selectedImage = selectedImageIndex >= 0 ? imageLayers[selectedImageIndex] : null;
   const clipDuration = activeClip ? Math.max(0, (activeClip.sourceEnd ?? 0) - (activeClip.sourceStart ?? 0)) : 0;
   const animationTypes = useMemo(() => getAnimationTypes(), []);
   const rankingEnabled = meta?.collaborativeRanking?.enabled === true;
@@ -1254,12 +1301,12 @@ export default memo(function PropertiesPanel({
     <aside className="w-full h-full flex flex-col studio-sidebar backdrop-blur-xl border-l border-glass-border shrink-0">
       <div className="h-14 px-3.5 flex items-center gap-3 border-b border-glass-border shrink-0">
         <div className="w-8 h-8 rounded-lg bg-gradient-accent-soft border border-accent/20 flex items-center justify-center text-signal font-mono text-[10px] font-bold">
-          {selectedText ? 'TXT' : activeClip ? String(activeClipIndex + 1).padStart(2, '0') : '--'}
+          {selectedText ? 'TXT' : selectedImage ? 'IMG' : selectedAudioClip ? 'AUD' : activeClip ? String(activeClipIndex + 1).padStart(2, '0') : '--'}
         </div>
         <div className="flex-1 min-w-0">
           <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">Inspector</div>
           <div className="text-xs font-semibold text-ink truncate">
-            {selectedText ? 'Texto seleccionado' : activeClip ? `Clip ${activeClipIndex + 1}` : 'Sin selección'}
+            {selectedText ? 'Texto seleccionado' : selectedImage ? 'Imagen / sticker' : selectedAudioClip ? 'Pista de audio' : activeClip ? `Clip ${activeClipIndex + 1}` : 'Sin selección'}
           </div>
         </div>
         {onClose && (
@@ -1293,7 +1340,33 @@ export default memo(function PropertiesPanel({
             {selectedText?.collaborativeField === 'position' && <p className="mt-2 text-[10px] text-signal">Editar este puesto activa la numeración manual. Puedes volver al modo automático en Datos del Top.</p>}
           </div>
         )}
-        {!activeClip ? (
+        {selectedAudioClip && !selectedText && !selectedImage ? (
+          <AudioTrackInspector
+            clip={selectedAudioClip}
+            file={fileById[selectedAudioClip.fileId] || null}
+            totalTimelineDuration={totalTimelineDuration}
+            onUpdate={(id, patch) => onUpdateAudioClip?.(id, patch)}
+            onTrim={(id, range) => onTrimAudioClip?.(id, range)}
+            onDelete={(id) => onDeleteAudioClip?.(id)}
+            onBack={() => onClearSelectedAudio?.()}
+          />
+        ) : selectedImage && activeClip && !selectedText ? (
+          <ImageLayerInspector
+            layer={selectedImage}
+            clipDuration={clipDuration}
+            clipsCount={clips.length}
+            layerIndex={selectedImageIndex}
+            totalLayers={imageLayers.length}
+            currentClipOffset={getPlaybackClock().clipId === activeClip.id ? getPlaybackClock().offset : 0}
+            themeId={meta?.themeId}
+            onUpdate={(patch) => onUpdateImageLayer?.(selectedImage.id, patch)}
+            onReorder={(dir) => onReorderImageLayer?.(selectedImage.id, dir)}
+            onDuplicate={() => onDuplicateImageLayer?.(selectedImage.id)}
+            onCopyToAll={onCopyImageLayerToAll ? () => onCopyImageLayerToAll(selectedImage.id) : undefined}
+            onDelete={() => onDeleteImageLayer?.(selectedImage.id)}
+            onBack={() => onSelectImage?.(null)}
+          />
+        ) : !activeClip ? (
           <div className="h-full min-h-44 flex items-center justify-center text-center px-6">
             <div>
               <div className="w-10 h-10 mx-auto rounded-xl border border-dashed border-accent/30 bg-accent/[0.06] flex items-center justify-center text-accent mb-3">◇</div>
@@ -1324,11 +1397,30 @@ export default memo(function PropertiesPanel({
           const clipSpeed = Number(activeClip.speed) || 1;
           const clipMuted = Boolean(activeClip.audio?.mute);
           const clipVol = Math.round((activeClip.audio?.volume ?? 1) * 100);
-          const audioBadge = clipMuted ? 'Silencio' : clipVol !== 100 ? `${clipVol}%` : undefined;
+          const clipNormalize = Boolean(activeClip.audio?.normalize);
+          const audioBadge = clipMuted
+            ? 'Silencio'
+            : clipNormalize
+              ? 'LUFS'
+              : clipVol !== 100
+                ? `${clipVol}%`
+                : undefined;
           const trimMinutes = Math.floor(clipDuration / 60);
           const trimSeconds = (clipDuration % 60).toFixed(1).padStart(4, '0');
           const trimBadge = `${trimMinutes}:${trimSeconds}`;
-          const canvasBadge = meta.blurEnabled === false ? 'Negro' : `Blur ${meta.blur ?? 30}`;
+          const bgSpec = resolveProjectBackground(meta);
+          const canvasBadge = bgSpec.mode === 'blur'
+            ? `Blur ${meta.blur ?? 30}`
+            : bgSpec.mode === 'solid'
+              ? 'Sólido'
+              : bgSpec.mode === 'gradient'
+                ? 'Degradado'
+                : 'Cubrir';
+          const clipColorAdjusted = hasClipColorAdjustment(activeClip.color);
+          const activeColorPreset = activeClip.color?.preset && activeClip.color.preset !== 'original'
+            ? CLIP_COLOR_PRESETS.find((item) => item.id === activeClip.color?.preset)?.label
+            : undefined;
+          const colorBadge = activeColorPreset || (clipColorAdjusted ? 'Activo' : undefined);
           const currentPhase = activeClip.templatePhase || 'main';
 
           return (
@@ -1375,8 +1467,24 @@ export default memo(function PropertiesPanel({
                 <ClipTransformControls transform={activeClip.transform || { x: 0, y: 0, scale: 1 }} onTransformChange={onTransformChange} />
               </InspectorSection>
 
+              {onColorChange && (
+                <InspectorSection title="Color y apariencia" badge={colorBadge}>
+                  <ClipColorPanel
+                    color={activeClip.color}
+                    onChange={onColorChange}
+                    onApplyAll={onApplyColorAll}
+                    canApplyAll={clips.length > 1}
+                  />
+                </InspectorSection>
+              )}
+
               <InspectorSection title="Audio" badge={audioBadge} defaultOpen>
-                <AudioPanel audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 }} onChange={onAudioChange} />
+                <AudioPanel
+                  audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0, normalize: false }}
+                  onChange={onAudioChange}
+                  onApplyNormalizeAll={onApplyAudioNormalizeAll}
+                  canApplyAll={clips.length > 1}
+                />
               </InspectorSection>
 
               <InspectorSection title="Velocidad" badge={clipSpeed !== 1 ? `${clipSpeed}×` : undefined}>
@@ -1412,17 +1520,17 @@ export default memo(function PropertiesPanel({
                 <p className="text-[10px] text-ink-muted mb-2 leading-snug">
                   Afecta a todos los clips. También disponible en la herramienta <strong className="text-ink">Lienzo</strong> del rail izquierdo.
                 </p>
-                <label className="toggle-row">
-                  <input type="checkbox" checked={meta.blurEnabled !== false} onChange={(event) => updateBlur('blurEnabled', event.target.checked)} />
-                  Fondo desenfocado
-                </label>
-                {meta.blurEnabled !== false && (
-                  <div className="flex items-center gap-2 mt-2.5">
-                    <span className="control-label w-14 shrink-0">Intensidad</span>
-                    <RangeSlider min="0" max="120" step="5" value={meta.blur ?? 30} onChange={(event) => updateBlur('blur', Number(event.target.value))} className="flex-1 min-w-0" aria-label="Intensidad del desenfoque" />
-                    <span className="control-value">{meta.blur ?? 30}</span>
-                  </div>
-                )}
+                <CanvasBackgroundControls
+                  meta={meta}
+                  onChangeBackground={(background, extra) => {
+                    onMetaChange((prev) => ({
+                      ...prev,
+                      background,
+                      ...(extra?.blurEnabled !== undefined ? { blurEnabled: extra.blurEnabled } : {}),
+                    }));
+                  }}
+                  onChangeBlur={(blur) => updateBlur('blur', blur)}
+                />
                 <div className="mt-3 pt-2.5 border-t border-glass-border/60 space-y-2">
                   <div className="flex items-center gap-2">
                     <span className="control-label w-14 shrink-0">Sombra sup.</span>
@@ -1452,7 +1560,7 @@ export default memo(function PropertiesPanel({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <label className="toggle-row">
-                      <input type="checkbox" checked={Boolean(meta.frameBorder)} onChange={(event) => updateBlur('frameBorder', event.target.checked)} />
+                      <input type="checkbox" checked={Boolean(meta.frameBorder)} disabled={bgSpec.mode === 'cover'} onChange={(event) => updateBlur('frameBorder', event.target.checked)} />
                       Marco editorial 16:9
                     </label>
                     {meta.frameBorder && (

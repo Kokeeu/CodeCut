@@ -23,3 +23,9 @@ pub struct YoutubeProgress {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_name: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenProjectRequested {
+    pub path: String,
+}

@@ -1,5 +1,20 @@
+import { hydrateOrMigrateJsonPref, writeAppPref } from './prefsStorage.ts';
+
 export const DEFAULT_THEME_ID = 'default';
 const CUSTOM_THEMES_STORAGE_KEY = 'codecut-custom-themes-v1';
+
+let cachedCustomThemes: ActiveTemplateTheme[] = [];
+const customThemesListeners = new Set<() => void>();
+
+function notifyCustomThemesListeners(): void {
+  customThemesListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore
+    }
+  });
+}
 
 export type ThemeBadgeStyle = 'editorial' | 'doodle' | 'manga' | 'cyber';
 export type ThemeHeroStyle = 'glow' | 'stroke' | 'soft-shadow' | 'hard-shadow';
@@ -829,29 +844,44 @@ function isStoredCustomTheme(item: unknown): item is ActiveTemplateTheme {
   return Boolean(record.id && record.name && record.colors && record.fonts);
 }
 
+function parseCustomThemesList(raw: unknown): ActiveTemplateTheme[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter(isStoredCustomTheme).map(normalizeCustomTheme);
+}
+
+export async function hydrateCustomThemes(): Promise<ActiveTemplateTheme[]> {
+  const loaded = await hydrateOrMigrateJsonPref<ActiveTemplateTheme[]>({
+    key: 'custom-themes',
+    legacyStorageKey: CUSTOM_THEMES_STORAGE_KEY,
+    parse: parseCustomThemesList,
+    fallback: [],
+  });
+  cachedCustomThemes = loaded;
+  notifyCustomThemesListeners();
+  return [...cachedCustomThemes];
+}
+
+export function subscribeCustomThemes(listener: () => void): () => void {
+  customThemesListeners.add(listener);
+  return () => {
+    customThemesListeners.delete(listener);
+  };
+}
+
 export function loadCustomThemes(): ActiveTemplateTheme[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(isStoredCustomTheme)
-      .map(normalizeCustomTheme);
-  } catch {
-    return [];
-  }
+  return [...cachedCustomThemes];
 }
 
 export function saveCustomThemes(themes: TemplateTheme[]): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    window.localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, JSON.stringify(themes));
-    return true;
-  } catch {
-    return false;
-  }
+  const safe = Array.isArray(themes)
+    ? themes.filter(isStoredCustomTheme).map(normalizeCustomTheme)
+    : [];
+  cachedCustomThemes = safe;
+  notifyCustomThemesListeners();
+  void writeAppPref('custom-themes', JSON.stringify(safe)).catch((error) => {
+    console.warn('[prefs] No se pudieron guardar los temas personalizados:', error);
+  });
+  return true;
 }
 
 export function createCustomTheme({

@@ -84,6 +84,8 @@ pub fn mime_for_path(path: &std::path::Path) -> &'static str {
         Some("m4a") => "audio/mp4",
         Some("aac") => "audio/aac",
         Some("ogg") => "audio/ogg",
+        Some("flac") => "audio/flac",
+        Some("opus") => "audio/opus",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",

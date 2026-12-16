@@ -10,6 +10,7 @@ import {
   requestTimelineFrame,
   type TimelineTileSlot,
 } from '../lib/timelineThumbnails.ts';
+import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { ProjectClip, ProjectText } from '../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 
@@ -20,10 +21,13 @@ export interface ClipBlockProps {
   file?: ProjectMediaFile | null;
   isActive: boolean;
   selectedTextId?: string | null;
+  selectedImageId?: string | null;
   canDelete: boolean;
   onSelect: (clipId: string) => void;
   onSelectText?: (clipId: string, textId: string) => void;
   onUpdateTextRange?: (clipId: string, textId: string, partial: { startOffset?: number; endOffset?: number }) => void;
+  onSelectImage?: (clipId: string, imageId: string) => void;
+  onUpdateImageRange?: (clipId: string, imageId: string, partial: { startOffset?: number; endOffset?: number }) => void;
   onDelete: (clipId: string) => void;
   onDuplicate?: (clipId: string) => void;
   onTrim?: (clipId: string, range: { sourceStart: number; sourceEnd: number }) => void;
@@ -98,10 +102,13 @@ const ClipBlock = memo(function ClipBlock({
   file,
   isActive,
   selectedTextId,
+  selectedImageId,
   canDelete,
   onSelect,
   onSelectText,
   onUpdateTextRange,
+  onSelectImage,
+  onUpdateImageRange,
   onDelete,
   onDuplicate,
   onTrim,
@@ -130,6 +137,7 @@ const ClipBlock = memo(function ClipBlock({
   const fileUrl = file?.url || null;
   const fileDuration = file?.duration || 0;
   const texts = clip.texts || [];
+  const imageLayers: ClipImageLayer[] = clip.imageLayers || [];
   const isIntro = clip.templatePhase === 'intro' || clip.videoLayout === 'cover';
   const isOutro = clip.templatePhase === 'outro';
   const isMuted = Boolean(clip.audio?.mute);
@@ -317,16 +325,23 @@ const ClipBlock = memo(function ClipBlock({
     window.addEventListener('pointercancel', onUp);
   };
 
-  const startTextRangeDrag = (text: ProjectText, edge: 'start' | 'end') => (event: ReactPointerEvent<HTMLSpanElement>) => {
-    if (!onUpdateTextRange || width <= 20) return;
+  const startLayerRangeDrag = (
+    kind: 'text' | 'image',
+    layerId: string,
+    rawStart: number | undefined,
+    rawEnd: number | null | undefined,
+    edge: 'start' | 'end',
+  ) => (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const updater = kind === 'text' ? onUpdateTextRange : onUpdateImageRange;
+    if (!updater || width <= 20) return;
     event.stopPropagation();
     event.preventDefault();
     trimCleanupRef.current?.();
     const handle = event.currentTarget;
     handle.setPointerCapture?.(event.pointerId);
     const startX = event.clientX;
-    const initStart = Math.max(0, Number(text.startOffset) || 0);
-    const initEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Math.max(initStart + 0.1, Number(text.endOffset)));
+    const initStart = Math.max(0, Number(rawStart) || 0);
+    const initEnd = rawEnd == null ? sourceDuration : Math.min(sourceDuration, Math.max(initStart + 0.1, Number(rawEnd)));
     justTrimmedRef.current = true;
     let rafId: number | null = null;
     let latestClientX = startX;
@@ -336,10 +351,10 @@ const ClipBlock = memo(function ClipBlock({
       const deltaSource = (dx / Math.max(1, width)) * sourceDuration;
       if (edge === 'start') {
         const nextStart = Math.max(0, Math.min(initEnd - 0.1, Math.round((initStart + deltaSource) * 10) / 10));
-        onUpdateTextRange(clip.id, text.id, { startOffset: nextStart });
+        updater(clip.id, layerId, { startOffset: nextStart });
       } else {
         const nextEnd = Math.max(initStart + 0.1, Math.min(sourceDuration, Math.round((initEnd + deltaSource) * 10) / 10));
-        onUpdateTextRange(clip.id, text.id, { endOffset: nextEnd });
+        updater(clip.id, layerId, { endOffset: nextEnd });
       }
     };
 
@@ -491,6 +506,11 @@ const ClipBlock = memo(function ClipBlock({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {showDetails && imageLayers.length > 0 && (
+            <span className="inline-flex items-center gap-0.5 px-1.5 h-4 rounded bg-emerald-500/25 border border-emerald-400/50 text-[9px] font-mono font-semibold text-emerald-200 backdrop-blur-sm" title={`${imageLayers.length} imágenes/stickers`}>
+              {imageLayers.length} img
+            </span>
+          )}
           {showDetails && texts.length > 0 && (
             <span className="inline-flex items-center gap-0.5 px-1.5 h-4 rounded bg-accent/35 border border-accent/50 text-[9px] font-mono font-semibold text-white backdrop-blur-sm">
               <svg width="7" height="7" viewBox="0 0 8 8" fill="none">
@@ -541,47 +561,77 @@ const ClipBlock = memo(function ClipBlock({
         </div>
       </div>
 
-      {/* Subcarril escalonado interactivo de rangos de texto */}
-      {texts.length > 0 && width >= 40 && (() => {
-        const visibleTexts = texts.filter((item) => !item.hidden);
-        if (visibleTexts.length === 0) return null;
+      {/* Subcarril escalonado interactivo de rangos de textos e imágenes */}
+      {(texts.length > 0 || imageLayers.length > 0) && width >= 40 && (() => {
+        type LaneItem = {
+          kind: 'text' | 'image';
+          id: string;
+          startOffset?: number;
+          endOffset?: number | null;
+          label: string;
+          canUpdateRange: boolean;
+          selected: boolean;
+        };
+        const items: LaneItem[] = [
+          ...texts.filter((t) => !t.hidden).map((t) => ({
+            kind: 'text' as const,
+            id: t.id,
+            startOffset: t.startOffset,
+            endOffset: t.endOffset,
+            label: String(t.text || '').replace(/\s+/g, ' ').trim() || 'Texto',
+            canUpdateRange: Boolean(onUpdateTextRange),
+            selected: isActive && t.id === selectedTextId,
+          })),
+          ...imageLayers.filter((img) => !img.hidden).map((img) => ({
+            kind: 'image' as const,
+            id: img.id,
+            startOffset: img.startOffset,
+            endOffset: img.endOffset,
+            label: img.name || 'Imagen',
+            canUpdateRange: Boolean(onUpdateImageRange),
+            selected: isActive && img.id === selectedImageId,
+          })),
+        ];
+        if (items.length === 0) return null;
         const maxLanes = 4;
-        const selectedItem = isActive ? visibleTexts.find((item) => item.id === selectedTextId) : null;
+        const selectedItem = items.find((item) => item.selected) || null;
         const laneItems = selectedItem
-          ? [selectedItem, ...visibleTexts.filter((item) => item.id !== selectedItem.id)].slice(0, maxLanes)
-          : visibleTexts.slice(0, maxLanes);
+          ? [selectedItem, ...items.filter((item) => !(item.id === selectedItem.id && item.kind === selectedItem.kind))].slice(0, maxLanes)
+          : items.slice(0, maxLanes);
         return (
           <div className="absolute top-[25px] left-1.5 right-1.5 z-[11]" style={{ height: `${laneItems.length * 8 + 2}px` }}>
-            {laneItems.map((text, laneIdx) => {
-              const tStart = Math.max(0, Number(text.startOffset) || 0);
-              const tEnd = text.endOffset == null ? sourceDuration : Math.min(sourceDuration, Number(text.endOffset));
+            {laneItems.map((item, laneIdx) => {
+              const tStart = Math.max(0, Number(item.startOffset) || 0);
+              const tEnd = item.endOffset == null ? sourceDuration : Math.min(sourceDuration, Number(item.endOffset));
               const startFrac = Math.max(0, Math.min(1, tStart / sourceDuration));
               const endFrac = Math.max(startFrac, Math.min(1, tEnd / sourceDuration));
-              const isSel = text.id === selectedTextId && isActive;
-              const previewLabel = String(text.text || '').replace(/\s+/g, ' ').trim() || 'Texto';
+              const isSel = item.selected;
+              const selectFn = item.kind === 'text' ? onSelectText : onSelectImage;
               return (
                 <div
-                  key={text.id}
+                  key={`${item.kind}-${item.id}`}
                   role="button"
                   tabIndex={0}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSelectText?.(clip.id, text.id);
+                    selectFn?.(clip.id, item.id);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       e.stopPropagation();
-                      onSelectText?.(clip.id, text.id);
+                      selectFn?.(clip.id, item.id);
                     }
                   }}
-                  title={`${previewLabel} (${tStart.toFixed(1)}s – ${tEnd.toFixed(1)}s)`}
+                  title={`${item.label} (${tStart.toFixed(1)}s – ${tEnd.toFixed(1)}s)`}
                   className={[
                     'absolute rounded-full transition-colors cursor-pointer focus-ring',
                     isSel
                       ? 'h-[6px] bg-signal shadow-[0_0_8px_rgba(34,211,238,0.95)] z-20'
-                      : 'h-[5px] bg-accent/70 hover:bg-signal/85 z-10',
+                      : item.kind === 'image'
+                        ? 'h-[5px] bg-emerald-400/75 hover:bg-signal/85 z-10'
+                        : 'h-[5px] bg-accent/70 hover:bg-signal/85 z-10',
                   ].join(' ')}
                   style={{
                     top: `${laneIdx * 8}px`,
@@ -589,18 +639,18 @@ const ClipBlock = memo(function ClipBlock({
                     width: `${Math.max(4, (endFrac - startFrac) * 100)}%`,
                   }}
                 >
-                  {isSel && onUpdateTextRange && (
+                  {isSel && item.canUpdateRange && (
                     <>
                       <span
-                        onPointerDown={startTextRangeDrag(text, 'start')}
+                        onPointerDown={startLayerRangeDrag(item.kind, item.id, item.startOffset, item.endOffset, 'start')}
                         onClick={(e) => e.stopPropagation()}
-                        title="Arrastra para mover el inicio del texto"
+                        title="Arrastra para mover el inicio"
                         className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 max-md:w-4 max-md:h-5 rounded-sm bg-white border border-signal cursor-ew-resize touch-none"
                       />
                       <span
-                        onPointerDown={startTextRangeDrag(text, 'end')}
+                        onPointerDown={startLayerRangeDrag(item.kind, item.id, item.startOffset, item.endOffset, 'end')}
                         onClick={(e) => e.stopPropagation()}
-                        title="Arrastra para mover el final del texto"
+                        title="Arrastra para mover el final"
                         className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-3.5 max-md:w-4 max-md:h-5 rounded-sm bg-white border border-signal cursor-ew-resize touch-none"
                       />
                     </>

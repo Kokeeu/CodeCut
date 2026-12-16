@@ -1,5 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -16,17 +16,19 @@ pub type PlatformEngine = codecut_engine_cli::CliEngine;
 pub type PlatformEngine = codecut_engine_android::AndroidEngine;
 
 const MAX_PENDING_EXPORT_STAGINGS: usize = 16;
-const MAX_PENDING_STAGING_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_PENDING_STAGING_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OverlayKind {
     Rating,
+    Image,
     Text,
 }
 
 pub struct PendingExportStaging {
     pub temp_dir: Arc<ManagedTempDir>,
     pub rating_overlays: BTreeMap<usize, PathBuf>,
+    pub image_overlays: BTreeMap<usize, PathBuf>,
     pub text_overlays: BTreeMap<usize, PathBuf>,
     pub overlay_sizes: HashMap<(OverlayKind, usize), u64>,
     pub total_bytes: u64,
@@ -46,6 +48,10 @@ pub struct AppState {
     pub temp_root: PathBuf,
     pub fonts_dir: PathBuf,
     pub data_dir: PathBuf,
+    pub media_cache: Option<Arc<crate::media_cache::MediaCache>>,
+    pub project_library: Arc<crate::project_library::ProjectLibrary>,
+    pub authorized_project_paths: Mutex<HashSet<PathBuf>>,
+    pub pending_open_project: Mutex<Option<PathBuf>>,
     #[cfg(target_os = "android")]
     pub android_bridge: Option<Arc<crate::android_bridge::AndroidBridge>>,
     #[cfg(target_os = "android")]
@@ -187,6 +193,7 @@ impl AppState {
             PendingExportStaging {
                 temp_dir,
                 rating_overlays: BTreeMap::new(),
+                image_overlays: BTreeMap::new(),
                 text_overlays: BTreeMap::new(),
                 overlay_sizes: HashMap::new(),
                 total_bytes: 0,
@@ -261,6 +268,9 @@ impl AppState {
         match kind {
             OverlayKind::Rating => {
                 entry.rating_overlays.insert(index, path);
+            }
+            OverlayKind::Image => {
+                entry.image_overlays.insert(index, path);
             }
             OverlayKind::Text => {
                 entry.text_overlays.insert(index, path);
@@ -338,6 +348,60 @@ impl AppState {
             server.shutdown();
         }
     }
+
+    pub fn authorize_project_path(&self, path: &Path) {
+        let Some(normalized) = normalize_project_path(path) else {
+            return;
+        };
+        match self.authorized_project_paths.lock() {
+            Ok(mut guard) => {
+                guard.insert(normalized);
+            }
+            Err(poisoned) => {
+                poisoned.into_inner().insert(normalized);
+            }
+        }
+    }
+
+    pub fn resolve_authorized_project_path(&self, path: &Path) -> Option<PathBuf> {
+        let normalized = normalize_project_path(path)?;
+        let authorized = match self.authorized_project_paths.lock() {
+            Ok(guard) => guard.contains(&normalized),
+            Err(poisoned) => poisoned.into_inner().contains(&normalized),
+        };
+        if authorized {
+            Some(normalized)
+        } else {
+            None
+        }
+    }
+
+    pub fn set_pending_open_project(&self, path: PathBuf) {
+        self.authorize_project_path(&path);
+        match self.pending_open_project.lock() {
+            Ok(mut guard) => *guard = Some(path),
+            Err(poisoned) => *poisoned.into_inner() = Some(path),
+        }
+    }
+
+    pub fn take_pending_open_project(&self) -> Option<PathBuf> {
+        match self.pending_open_project.lock() {
+            Ok(mut guard) => guard.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        }
+    }
+}
+
+fn normalize_project_path(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(codecut_core::temp::strip_windows_verbatim_prefix(
+            &canonical,
+        ));
+    }
+    let parent = path.parent()?;
+    let file_name = path.file_name()?;
+    let canonical_parent = std::fs::canonicalize(parent).ok()?;
+    Some(codecut_core::temp::strip_windows_verbatim_prefix(&canonical_parent).join(file_name))
 }
 
 fn drain_expired_stagings(

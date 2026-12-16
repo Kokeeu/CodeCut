@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod content_uri;
+pub mod loudness;
 pub mod mediacodec;
 pub mod probe;
 pub mod process;
@@ -22,8 +23,8 @@ use codecut_core::error::CoreError;
 use codecut_core::model::export::VideoEncoder;
 use codecut_core::temp::UserMediaPath;
 use codecut_core::traits::{
-    BinaryResolver, CancellationFlag, JsRuntimeInfo, LogCallback, MediaEngine, MediaProbeInfo,
-    ProgressCallback,
+    BinaryResolver, CancellationFlag, JsRuntimeInfo, LogCallback, LoudnessMeasurement, MediaEngine,
+    MediaProbeInfo, ProgressCallback,
 };
 
 use mediacodec::MediaCodecCache;
@@ -288,6 +289,25 @@ impl MediaEngine for AndroidEngine {
             path,
             cancel,
             on_progress,
+        )
+        .await
+    }
+
+    async fn analyze_loudness(
+        &self,
+        path: &UserMediaPath,
+        source_start: f64,
+        source_end: f64,
+        speed: f64,
+        cancel: &CancellationFlag,
+    ) -> Result<LoudnessMeasurement, CoreError> {
+        loudness::analyze_loudness_impl(
+            &self.resolver,
+            path,
+            source_start,
+            source_end,
+            speed,
+            cancel,
         )
         .await
     }

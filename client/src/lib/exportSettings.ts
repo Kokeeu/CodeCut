@@ -98,6 +98,36 @@ export interface ExportEncodingSummary extends ResolutionOption {
   maxMegabytesPerMinute: number;
 }
 
+export function sanitizeExportConfig(
+  raw: unknown,
+  defaultHardwareAcceleration = false,
+): ExportConfig {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Partial<ExportConfig>;
+  const resolution = RESOLUTIONS.some((option) => option.value === String(source.resolution))
+    ? String(source.resolution)
+    : DEFAULT_EXPORT_CONFIG.resolution;
+  const fps = FPS_OPTIONS.some((option) => option.value === Number(source.fps))
+    ? Number(source.fps)
+    : DEFAULT_EXPORT_CONFIG.fps;
+  const quality = typeof source.quality === 'string' && QUALITY_DETAILS[source.quality]
+    ? source.quality
+    : DEFAULT_EXPORT_CONFIG.quality;
+  const platform = typeof source.platform === 'string' && PLATFORM_PRESETS[source.platform]
+    ? source.platform
+    : DEFAULT_EXPORT_CONFIG.platform;
+  const hardwareAcceleration = typeof source.hardwareAcceleration === 'boolean'
+    ? source.hardwareAcceleration
+    : defaultHardwareAcceleration;
+
+  return {
+    resolution,
+    fps,
+    quality,
+    platform,
+    hardwareAcceleration,
+  };
+}
+
 export function getExportEncodingSummary(config: Partial<ExportConfig> = DEFAULT_EXPORT_CONFIG): ExportEncodingSummary {
   const resolution = RESOLUTIONS.find((option) => option.value === String(config.resolution)) || RESOLUTIONS[1];
   const fps = FPS_OPTIONS.some((option) => option.value === Number(config.fps)) ? Number(config.fps) : 30;

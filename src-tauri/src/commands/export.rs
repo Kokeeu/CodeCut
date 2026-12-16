@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use codecut_core::constants::{
-    MAX_OVERLAY_FILE_MB, MAX_RATING_OVERLAY_FILES, MAX_TEXT_OVERLAY_FILES, MAX_VIDEO_FILES,
-    PNG_SIGNATURE,
+    MAX_EXPORT_MEDIA_FILES, MAX_IMAGE_OVERLAY_FILES, MAX_OVERLAY_FILE_MB, MAX_RATING_OVERLAY_FILES,
+    MAX_TEXT_OVERLAY_FILES, PNG_SIGNATURE,
 };
 use codecut_core::export_service::{start_export, ExportInputs};
 use codecut_core::jobs::{now_ms, JobId, JobRecord, PublicJobRecord};
+use codecut_core::model::audio::AudioTrackClipExport;
 use codecut_core::model::clip::ClipExport;
 use codecut_core::model::export::{ExportConfigRaw, MetaExport};
 use codecut_core::model::transition::TransitionSpec;
@@ -33,6 +34,8 @@ pub struct ExportStagingDto {
 pub struct StartExportRequest {
     pub media_ids: Vec<String>,
     pub clips: Vec<ClipExport>,
+    #[serde(default)]
+    pub audio_track: Vec<AudioTrackClipExport>,
     pub transitions: BTreeMap<String, TransitionSpec>,
     pub meta: MetaExport,
     pub export_config: ExportConfigRaw,
@@ -214,6 +217,12 @@ fn resolve_overlay_meta(
             MAX_RATING_OVERLAY_FILES,
             "rating-overlay",
         )),
+        "image" => Ok((
+            OverlayKind::Image,
+            "de imagen",
+            MAX_IMAGE_OVERLAY_FILES,
+            "image-overlay",
+        )),
         "text" => Ok((
             OverlayKind::Text,
             "de texto",
@@ -353,9 +362,9 @@ pub async fn start_export_command(
     request: StartExportRequest,
 ) -> Result<StartedExportDto, String> {
     state.ensure_android_runtime().await;
-    if request.media_ids.len() > MAX_VIDEO_FILES {
+    if request.media_ids.len() > MAX_EXPORT_MEDIA_FILES {
         return Err(format!(
-            "Hay demasiados archivos de video. El máximo es {MAX_VIDEO_FILES}."
+            "Hay demasiados archivos multimedia. El máximo es {MAX_EXPORT_MEDIA_FILES}."
         ));
     }
 
@@ -368,13 +377,14 @@ pub async fn start_export_command(
         _ => None,
     };
 
-    let (staging_dir, rating_paths, text_paths) = match staged {
+    let (staging_dir, rating_paths, image_paths, text_paths) = match staged {
         Some(entry) => {
             let rating_paths = collect_contiguous_overlays("de ranking", &entry.rating_overlays)?;
+            let image_paths = collect_contiguous_overlays("de imagen", &entry.image_overlays)?;
             let text_paths = collect_contiguous_overlays("de texto", &entry.text_overlays)?;
-            (Some(entry.temp_dir), rating_paths, text_paths)
+            (Some(entry.temp_dir), rating_paths, image_paths, text_paths)
         }
-        None => (None, Vec::new(), Vec::new()),
+        None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
 
     let mut media: Vec<UserMediaPath> = Vec::with_capacity(request.media_ids.len());
@@ -385,12 +395,14 @@ pub async fn start_export_command(
     let validated = validate_export_request(
         &ExportRequestRaw {
             clips: request.clips,
+            audio_track: request.audio_track,
             transitions: request.transitions,
             meta: request.meta,
             export_config: request.export_config,
         },
         media.len(),
         rating_paths.len(),
+        image_paths.len(),
         text_paths.len(),
     )
     .map_err(crate::errors::core_error)?;
@@ -400,6 +412,7 @@ pub async fn start_export_command(
     let inputs = ExportInputs {
         media,
         rating_overlays: rating_paths,
+        image_overlays: image_paths,
         text_overlays: text_paths,
     };
 

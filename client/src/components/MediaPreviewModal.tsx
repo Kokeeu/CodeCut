@@ -50,16 +50,30 @@ export default function MediaPreviewModal({ file, onClose }: MediaPreviewModalPr
             </svg>
           </button>
         </div>
-        <video
-          ref={videoRef}
-          src={file.url ?? undefined}
-          controls
-          playsInline
-          preload="metadata"
-          aria-label={`Vista previa de ${file.name}`}
-          onError={() => setFailed(true)}
-          className="block max-h-[70dvh] w-full rounded-xl bg-black object-contain focus-ring"
-        />
+        {file.mediaType === 'audio' ? (
+          <div className="rounded-xl bg-black/40 border border-glass-border p-6 flex flex-col items-center gap-4">
+            <audio
+              ref={videoRef as unknown as React.RefObject<HTMLAudioElement>}
+              src={file.url ?? undefined}
+              controls
+              preload="metadata"
+              aria-label={`Vista previa de ${file.name}`}
+              onError={() => setFailed(true)}
+              className="w-full focus-ring"
+            />
+          </div>
+        ) : (
+          <video
+            ref={videoRef}
+            src={file.url ?? undefined}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={`Vista previa de ${file.name}`}
+            onError={() => setFailed(true)}
+            className="block max-h-[70dvh] w-full rounded-xl bg-black object-contain focus-ring"
+          />
+        )}
         {failed && (
           <p role="alert" className="mt-3 text-sm text-flare">
             No se pudo reproducir este video. Comprueba que el archivo esté disponible y que su formato sea compatible con el navegador.

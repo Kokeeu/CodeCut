@@ -194,6 +194,30 @@ impl<R: Runtime> AndroidBridge<R> {
         Ok(response.uris)
     }
 
+    pub async fn pick_audio_uris(&self, multiple: bool) -> Result<Vec<String>, String> {
+        let response: PickVideoResponse = self
+            .handle
+            .run_mobile_plugin_async("pickAudio", PickVideoArgs { multiple })
+            .await
+            .map_err(crate::errors::public_error)?;
+        if response.cancelled {
+            return Ok(Vec::new());
+        }
+        Ok(response.uris)
+    }
+
+    pub async fn pick_image_uris(&self, multiple: bool) -> Result<Vec<String>, String> {
+        let response: PickVideoResponse = self
+            .handle
+            .run_mobile_plugin_async("pickImage", PickVideoArgs { multiple })
+            .await
+            .map_err(crate::errors::public_error)?;
+        if response.cancelled {
+            return Ok(Vec::new());
+        }
+        Ok(response.uris)
+    }
+
     pub async fn pick_video_uri(&self) -> Result<Option<String>, String> {
         let uris = self.pick_video_uris(false).await?;
         Ok(uris.into_iter().next())

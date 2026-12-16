@@ -13,6 +13,7 @@ import useThrottledCallback from '../hooks/useThrottledCallback.ts';
 import { normalizeCrop } from '../lib/crop.ts';
 import { getPreviewTransitionStyles } from '../lib/transitions.ts';
 import ClipMedia from './preview/ClipMedia.tsx';
+import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { AudioSpec, TransformSpec } from '../lib/projectDefaults.ts';
 import type { ProjectClip, ProjectMeta, ProjectText } from '../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
@@ -54,6 +55,12 @@ export interface VideoPreviewProps {
   onUpdateText?: (id: string, partial: Record<string, unknown>) => void;
   onDuplicateText?: (textId: string) => void;
   onDeleteText?: (textId: string) => void;
+  selectedImageId?: string | null;
+  onSelectImage?: (imageId: string | null) => void;
+  onUpdateImage?: (imageId: string, patch: Partial<ClipImageLayer>) => void;
+  onDuplicateImage?: (imageId: string) => void;
+  onDeleteImage?: (imageId: string) => void;
+  onReorderImage?: (imageId: string, direction: number) => void;
   currentOffset: number;
   files?: ProjectMediaFile[];
   showGuides?: boolean;
@@ -133,12 +140,44 @@ type DragState =
       startAngle: number;
       baseRotation: number;
       lastRot?: number;
+    }
+  | {
+      kind: 'image';
+      imageId: string;
+      startX: number;
+      startY: number;
+      baseX: number;
+      baseY: number;
+      snapXTargets: number[];
+      snapYTargets: number[];
+      lastX?: number;
+      lastY?: number;
+    }
+  | {
+      kind: 'image-resize';
+      imageId: string;
+      centerX: number;
+      centerY: number;
+      startWidth: number;
+      startHeight: number;
+      startDist: number;
+      lastWidth?: number;
+      lastHeight?: number;
+    }
+  | {
+      kind: 'image-rotate';
+      imageId: string;
+      center: Point;
+      startAngle: number;
+      baseRotation: number;
+      lastRot?: number;
     };
 
 interface PendingDragEvent {
   clientX: number;
   clientY: number;
   altKey: boolean;
+  shiftKey: boolean;
 }
 
 const EXPORT_W = 1080;
@@ -218,6 +257,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   {
     clip, fileUrl, nextClip, isPlaying, onTimeUpdate, onClipEnded, onPlayStateChange,
     meta, onTransformChange, selectedTextId, onSelectText, onUpdateText, onDuplicateText, onDeleteText,
+    selectedImageId, onSelectImage, onUpdateImage, onDuplicateImage, onDeleteImage, onReorderImage,
     currentOffset, files, showGuides, showSafeZone = false, incoming,
   },
   ref
@@ -233,6 +273,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const textRefs = useRef<Record<string, HTMLDivElement>>({});
+  const imageRefs = useRef<Record<string, HTMLDivElement>>({});
   const endedRef = useRef(false);
   const isEndingRef = useRef(false);
   const isPlayingRef = useRef(isPlaying);
@@ -519,7 +560,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const v = videoRef.current;
     if (!v || !clip) return;
     paintBackgroundFrame(bgCanvasRef.current, v, clip);
-  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled, activeSlot]);
+  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled, meta?.background?.mode, activeSlot]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -778,6 +819,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     nextClip?.clip?.pip?.fileId,
     nextClip?.fileUrl,
     meta?.blurEnabled,
+    meta?.background?.mode,
     activeSlot,
   ]);
 
@@ -815,7 +857,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       const activeClip = clipRef.current;
       if (!activeClip || !onTransformChange) return;
       const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest('[data-text-item]') || target?.closest('[data-text-handle]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-inline-editor]')) return;
+      if (target?.closest('[data-text-item]') || target?.closest('[data-image-item]') || target?.closest('[data-text-handle]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-inline-editor]')) return;
       e.preventDefault();
       const cur = activeClip.transform || { x: 0, y: 0, scale: 1 };
       const factor = Math.exp(-e.deltaY * 0.0015);
@@ -878,18 +920,20 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     };
   }, [onTransformChange]);
 
+  const imageLayers: ClipImageLayer[] = clip?.imageLayers || [];
+
   useLayoutEffect(() => {
-    if (!selectedTextId) {
-      setHandles(null);
-      return;
-    }
-    const el = textRefs.current[selectedTextId];
+    const activeTargetEl = selectedTextId
+      ? textRefs.current[selectedTextId]
+      : selectedImageId
+        ? imageRefs.current[selectedImageId]
+        : null;
     const card = cardRef.current;
-    if (!el || !card) {
+    if (!activeTargetEl || !card) {
       setHandles(null);
       return;
     }
-    const r = el.getBoundingClientRect();
+    const r = activeTargetEl.getBoundingClientRect();
     const c = card.getBoundingClientRect();
     const next = {
       nw: { x: r.left - c.left, y: r.top - c.top },
@@ -907,19 +951,40 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       }
       return next;
     });
-  }, [selectedTextId, texts, cardH, clip?.id, fontsTick, meta?.themeId]);
+  }, [selectedTextId, selectedImageId, texts, imageLayers, cardH, clip?.id, fontsTick, meta?.themeId]);
 
   const startVideoDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || pinchRef.current.active) return;
     const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest('[data-inline-editor]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-text-handle]')) return;
+    if (target?.closest('[data-inline-editor]') || target?.closest('[data-text-toolbar]') || target?.closest('[data-text-handle]') || target?.closest('[data-image-item]')) return;
     setEditingTextId(null);
     onSelectText?.(null);
+    onSelectImage?.(null);
     if (!clip || !onTransformChange) return;
     e.preventDefault();
     stageBoxRef.current?.setPointerCapture(e.pointerId);
     const cur = clip.transform || { x: 0, y: 0, scale: 1 };
     dragRef.current = { kind: 'video', startX: e.clientX, startY: e.clientY, baseX: cur.x, baseY: cur.y, cur };
+  };
+
+  const startImageDrag = (e: ReactPointerEvent<HTMLDivElement>, imageId: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setEditingTextId(null);
+    onSelectImage?.(imageId);
+    const layer = imageLayers.find((x) => x.id === imageId);
+    if (!layer) return;
+    stageBoxRef.current?.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: 'image',
+      imageId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: Number(layer.x) || 540,
+      baseY: Number(layer.y) || 960,
+      snapXTargets: [540, 120, 960],
+      snapYTargets: [960, 360, 1580],
+    };
   };
 
   const startTextDrag = (e: ReactPointerEvent<HTMLDivElement>, textId: string) => {
@@ -947,6 +1012,25 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const startResize = (e: ReactPointerEvent<HTMLDivElement>, corner: CornerKey) => {
     e.stopPropagation();
     e.preventDefault();
+    if (selectedImageId && !selectedTextId) {
+      const layer = imageLayers.find((x) => x.id === selectedImageId);
+      const el = imageRefs.current[selectedImageId];
+      if (!layer || !el) return;
+      const r = el.getBoundingClientRect();
+      const centerX = (r.left + r.right) / 2;
+      const centerY = (r.top + r.bottom) / 2;
+      stageBoxRef.current?.setPointerCapture(e.pointerId);
+      dragRef.current = {
+        kind: 'image-resize',
+        imageId: selectedImageId,
+        centerX,
+        centerY,
+        startWidth: layer.width,
+        startHeight: layer.height,
+        startDist: Math.max(8, Math.hypot(e.clientX - centerX, e.clientY - centerY)),
+      };
+      return;
+    }
     if (!selectedTextId) return;
     const text = texts.find((x) => x.id === selectedTextId);
     const el = textRefs.current[selectedTextId];
@@ -971,6 +1055,23 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const startRotate = (e: ReactPointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     e.preventDefault();
+    if (selectedImageId && !selectedTextId) {
+      const layer = imageLayers.find((x) => x.id === selectedImageId);
+      const el = imageRefs.current[selectedImageId];
+      if (!layer || !el) return;
+      const r = el.getBoundingClientRect();
+      const center = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+      const startAngle = Math.atan2(e.clientY - center.y, e.clientX - center.x) * (180 / Math.PI);
+      stageBoxRef.current?.setPointerCapture(e.pointerId);
+      dragRef.current = {
+        kind: 'image-rotate',
+        imageId: selectedImageId,
+        center,
+        startAngle,
+        baseRotation: Number(layer.rotation) || 0,
+      };
+      return;
+    }
     if (!selectedTextId) return;
     const text = texts.find((x) => x.id === selectedTextId);
     const el = textRefs.current[selectedTextId];
@@ -1015,7 +1116,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     }
   }, []);
 
-  const applyDragPointer = (clientX: number, clientY: number, disableSnap: boolean) => {
+  const applyDragPointer = (clientX: number, clientY: number, disableSnap: boolean, freeAspect = false) => {
     const d = dragRef.current;
     if (!d) return;
     if (d.kind === 'video') {
@@ -1040,6 +1141,51 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         y: sy.snappedTo === 0 ? 360 : null,
         label: `X ${nextX} · Y ${nextY}`,
       });
+    } else if (d.kind === 'image') {
+      const dx = (clientX - d.startX) / DISPLAY_SCALE;
+      const dy = (clientY - d.startY) / DISPLAY_SCALE;
+      const rawX = clamp(d.baseX + dx, -2000, 3000);
+      const rawY = clamp(d.baseY + dy, -3000, 4000);
+      const sx = disableSnap ? { value: rawX, snappedTo: null } : snapValue(rawX, d.snapXTargets);
+      const sy = disableSnap ? { value: rawY, snappedTo: null } : snapValue(rawY, d.snapYTargets);
+      const finalX = Math.round(sx.value);
+      const finalY = Math.round(sy.value);
+      if (d.lastX === finalX && d.lastY === finalY) return;
+      d.lastX = finalX;
+      d.lastY = finalY;
+      onUpdateImage?.(d.imageId, { x: finalX, y: finalY });
+      setSnapGuides({
+        x: sx.snappedTo,
+        y: sy.snappedTo,
+        label: `X ${finalX} · Y ${finalY}`,
+      });
+    } else if (d.kind === 'image-resize') {
+      const nextDist = Math.hypot(clientX - d.centerX, clientY - d.centerY);
+      const factor = nextDist / d.startDist;
+      const nextWidth = Math.round(clamp(d.startWidth * factor, 24, 2160));
+      let nextHeight = Math.round(clamp(d.startHeight * factor, 24, 3840));
+      if (freeAspect) {
+        const dyFactor = Math.max(0.15, (Math.abs(clientY - d.centerY) * 2) / Math.max(16, d.startHeight * DISPLAY_SCALE));
+        nextHeight = Math.round(clamp(d.startHeight * dyFactor, 24, 3840));
+      }
+      if (d.lastWidth === nextWidth && d.lastHeight === nextHeight) return;
+      d.lastWidth = nextWidth;
+      d.lastHeight = nextHeight;
+      onUpdateImage?.(d.imageId, { width: nextWidth, height: nextHeight });
+      setSnapGuides({ x: null, y: null, label: `${nextWidth} × ${nextHeight}` });
+    } else if (d.kind === 'image-rotate') {
+      const curAngle = Math.atan2(clientY - d.center.y, clientX - d.center.x) * (180 / Math.PI);
+      let deg = d.baseRotation + (curAngle - d.startAngle);
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
+      const snapped = disableSnap
+        ? { value: deg, snappedTo: null }
+        : snapValue(deg, [-180, -135, -90, -45, 0, 45, 90, 135, 180], 5);
+      const nextRot = Math.round(snapped.value);
+      if (d.lastRot === nextRot) return;
+      d.lastRot = nextRot;
+      onUpdateImage?.(d.imageId, { rotation: nextRot });
+      setSnapGuides({ x: null, y: null, label: `${nextRot}°` });
     } else if (d.kind === 'text') {
       const dx = (clientX - d.startX) / DISPLAY_SCALE;
       const dy = (clientY - d.startY) / DISPLAY_SCALE;
@@ -1084,12 +1230,12 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (pinchRef.current.active || !dragRef.current) return;
-    pendingDragEventRef.current = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey };
+    pendingDragEventRef.current = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, shiftKey: e.shiftKey };
     if (dragRafRef.current) return;
     dragRafRef.current = requestAnimationFrame(() => {
       dragRafRef.current = null;
       const pending = pendingDragEventRef.current;
-      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey);
+      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey, pending.shiftKey);
     });
   };
 
@@ -1098,7 +1244,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
       const pending = pendingDragEventRef.current;
-      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey);
+      if (pending) applyDragPointer(pending.clientX, pending.clientY, pending.altKey, pending.shiftKey);
     }
     pendingDragEventRef.current = null;
     dragRef.current = null;
@@ -1198,6 +1344,10 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
                       onEditTextInline={isActive ? setEditingTextId : undefined}
                       startTextDrag={isActive ? startTextDrag : undefined}
                       textRefs={isActive ? textRefs : undefined}
+                      selectedImageId={isActive ? selectedImageId : null}
+                      onSelectImage={isActive ? onSelectImage : undefined}
+                      startImageDrag={isActive ? startImageDrag : undefined}
+                      imageRefs={isActive ? imageRefs : undefined}
                       onPlay={isActive ? () => onPlayStateChange?.(true) : undefined}
                       onPause={isActive ? () => {
                         if (isEndingRef.current || isPlayingRef.current || seekTargetRef.current !== null) {
@@ -1347,8 +1497,8 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         )}
       </div>
 
-      {/* Controles de texto fuera del overflow-hidden del video para evitar recortes */}
-      {handles && selectedTextId && !editingText && (
+      {/* Controles de texto o imagen fuera del overflow-hidden del video para evitar recortes */}
+      {handles && ((selectedTextId && !editingText) || selectedImageId) && (
         <div className="absolute inset-0 pointer-events-none z-[60]">
           {CORNERS.map((corner) => (
             <div
@@ -1445,51 +1595,113 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
                     transform: 'translateX(-50%)',
                   }}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setEditingTextId(selectedTextId)}
-                    title="Editar contenido"
-                    aria-label="Editar texto"
-                    className="h-6 px-2 rounded text-[10px] font-semibold text-ink hover:bg-accent/20 hover:text-signal transition-colors focus-ring"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateText?.(selectedTextId, { x: 540, align: 'center' })}
-                    title="Centrar horizontalmente"
-                    aria-label="Centrar texto horizontalmente"
-                    className="h-6 px-2 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
-                  >
-                    Centrar
-                  </button>
-                  {onDuplicateText && (
-                    <button
-                      type="button"
-                      onClick={() => onDuplicateText(selectedTextId)}
-                      title="Duplicar texto (Ctrl+D)"
-                      aria-label="Duplicar texto"
-                      className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
-                    >
-                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                        <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
-                        <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
-                      </svg>
-                    </button>
-                  )}
-                  {onDeleteText && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteText(selectedTextId)}
-                      title="Eliminar texto (Supr)"
-                      aria-label="Eliminar texto"
-                      className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
-                    >
-                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                        <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                  )}
+                  {selectedTextId ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTextId(selectedTextId)}
+                        title="Editar contenido"
+                        aria-label="Editar texto"
+                        className="h-6 px-2 rounded text-[10px] font-semibold text-ink hover:bg-accent/20 hover:text-signal transition-colors focus-ring"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateText?.(selectedTextId, { x: 540, align: 'center' })}
+                        title="Centrar horizontalmente"
+                        aria-label="Centrar texto horizontalmente"
+                        className="h-6 px-2 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                      >
+                        Centrar
+                      </button>
+                      {onDuplicateText && (
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateText(selectedTextId)}
+                          title="Duplicar texto (Ctrl+D)"
+                          aria-label="Duplicar texto"
+                          className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+                            <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
+                          </svg>
+                        </button>
+                      )}
+                      {onDeleteText && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteText(selectedTextId)}
+                          title="Eliminar texto (Supr)"
+                          aria-label="Eliminar texto"
+                          className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                      )}
+                    </>
+                  ) : selectedImageId ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateImage?.(selectedImageId, { x: 540 })}
+                        title="Centrar horizontalmente"
+                        className="h-6 px-2 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                      >
+                        Centrar
+                      </button>
+                      {onReorderImage && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onReorderImage(selectedImageId, 1)}
+                            title="Traer al frente"
+                            className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                          >
+                            Frente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onReorderImage(selectedImageId, -1)}
+                            title="Enviar atrás"
+                            className="h-6 px-1.5 rounded text-[10px] font-semibold text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                          >
+                            Atrás
+                          </button>
+                        </>
+                      )}
+                      {onDuplicateImage && (
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateImage(selectedImageId)}
+                          title="Duplicar imagen (Ctrl+D)"
+                          aria-label="Duplicar imagen"
+                          className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-white/10 hover:text-ink transition-colors focus-ring"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <rect x="4" y="4" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+                            <path d="M8 4V2.8A0.8 0.8 0 0 0 7.2 2H2.8A0.8 0.8 0 0 0 2 2.8v4.4c0 .44.36.8.8.8H4" stroke="currentColor" strokeWidth="1.2" />
+                          </svg>
+                        </button>
+                      )}
+                      {onDeleteImage && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteImage(selectedImageId)}
+                          title="Eliminar imagen (Supr)"
+                          aria-label="Eliminar imagen"
+                          className="h-6 w-6 rounded flex items-center justify-center text-ink-muted hover:bg-flare/20 hover:text-flare-soft transition-colors focus-ring"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path d="M2 3h8M4.5 3V2a1 1 0 011-1h1a1 1 0 011 1v1M3 3l.5 7a1 1 0 001 1h3a1 1 0 001-1L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                      )}
+                    </>
+                  ) : null}
                 </div>
               </>
             );

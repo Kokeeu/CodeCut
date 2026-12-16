@@ -4,22 +4,18 @@ import {
   useImperativeHandle,
   useRef,
   useState,
-  type ChangeEvent,
-  type DragEvent,
-  type InputHTMLAttributes,
 } from 'react';
 import {
-  MAX_MEDIA_FILE_MB,
+  ANDROID_SAF_BUDGET_BYTES,
+  ANDROID_SAF_SOFT_WARN_BYTES,
   MAX_MEDIA_FILES,
 } from '../lib/mediaImport.ts';
 import { backend } from '../lib/backend/index.ts';
 import type { MediaFileMeta } from '../lib/backend/adapter.ts';
 import type { AddedMediaMeta } from '../hooks/useProjectState.ts';
 import FullscreenLoader from './FullscreenLoader.tsx';
-import { collectDroppedFiles, selectFolderVideos } from '../lib/mediaDrop.ts';
 
 export interface VideoUploaderHandle {
-  handleDropEvent: (e: DragEvent<HTMLElement>) => void;
   openFilePicker: () => void;
 }
 
@@ -27,11 +23,8 @@ export interface VideoUploaderProps {
   onFilesAdded: (metas: AddedMediaMeta[]) => { added: number; rejected: number } | void;
   compact?: boolean;
   remainingSlots?: number;
+  totalMediaBytes?: number;
 }
-
-const FOLDER_INPUT_ATTRS: InputHTMLAttributes<HTMLInputElement> = {
-  webkitdirectory: '',
-} as InputHTMLAttributes<HTMLInputElement> & { webkitdirectory?: string };
 
 function getErrorMessage(err: unknown): string | null {
   if (err instanceof Error && err.message) return err.message;
@@ -41,74 +34,25 @@ function getErrorMessage(err: unknown): string | null {
   return null;
 }
 
+function formatGigabytes(bytes: number): string {
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2);
+}
+
 const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(function VideoUploader(
-  { onFilesAdded, compact, remainingSlots = MAX_MEDIA_FILES },
+  { onFilesAdded, compact, remainingSlots = MAX_MEDIA_FILES, totalMediaBytes = 0 },
   ref,
 ) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const folderInputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
-  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const handleFiles = useCallback(async (readFiles: () => File[] | Promise<File[]>) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setError(null);
-    setBusy(true);
-    try {
-      if (remainingSlots <= 0) {
-        setError(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
-        return;
-      }
-      const list = Array.from(await readFiles());
-      if (list.length === 0) {
-        setError('No se encontraron videos. Prueba con otra carpeta o selecciona los archivos.');
-        return;
-      }
-      if (list.length > remainingSlots) {
-        setError(`Se encontraron ${list.length} videos. Solo puedes añadir ${remainingSlots} video${remainingSlots === 1 ? '' : 's'} más. Selecciona menos archivos o una carpeta más pequeña.`);
-        return;
-      }
-      for (const file of list) {
-        const err = backend.media.validateFile(file);
-        if (err) {
-          setError(err);
-          return;
-        }
-      }
-      const results = await Promise.all(list.map((file) => backend.media.extractMetadata(file)));
-      const metas = results.filter((item): item is MediaFileMeta => Boolean(item));
-      if (metas.length !== list.length) {
-        metas.forEach(({ url }) => URL.revokeObjectURL(url));
-        const failedNames = list.filter((_, index) => !results[index]).map((file) => file.name);
-        setError(`No se pudo importar el lote. Comprueba el formato de: ${failedNames.join(', ')}.`);
-        return;
-      }
-      if (metas.length > 0) {
-        const result = onFilesAdded(metas);
-        if (typeof result === 'object' && result !== null && result.rejected > 0) {
-          setError(`No se ${result.rejected === 1 ? 'pudo añadir' : 'pudieron añadir'} ${result.rejected} video${result.rejected === 1 ? '' : 's'} porque la biblioteca está llena.`);
-        }
-      }
-    } catch {
-      setError('No se pudieron leer los archivos o la carpeta. Prueba con Seleccionar carpeta o elige los videos directamente.');
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, [onFilesAdded, remainingSlots]);
-
-  const onDrop = useCallback((e: DragEvent<HTMLElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    handleFiles(() => collectDroppedFiles(e.dataTransfer));
-  }, [handleFiles]);
+  const isAndroid = backend.capabilities.platform === 'android';
+  const showAndroidSafWarning = isAndroid && totalMediaBytes >= ANDROID_SAF_SOFT_WARN_BYTES;
+  const androidSafPercent = Math.min(999, Math.round((totalMediaBytes / ANDROID_SAF_BUDGET_BYTES) * 100));
 
   const releaseMetas = useCallback((metas: MediaFileMeta[] | null | undefined) => {
     (metas || []).forEach((meta) => {
-      if (meta?.mediaId && backend.media.releaseNativeMedia) {
+      if (meta?.mediaId) {
         void backend.media.releaseNativeMedia(meta.mediaId).catch(() => {});
       }
     });
@@ -130,21 +74,19 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
   }, [onFilesAdded, remainingSlots, releaseMetas]);
 
   const openNativePicker = useCallback(async () => {
-    if (!backend.media.pickNativeMedia || busyRef.current) return false;
+    if (busyRef.current) return;
     busyRef.current = true;
     setError(null);
     setBusy(true);
     try {
       if (remainingSlots <= 0) {
         setError(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
-        return true;
+        return;
       }
       const metas = await backend.media.pickNativeMedia({ remainingSlots });
       handleNativeMetas(metas);
-      return true;
     } catch (err) {
       setError(getErrorMessage(err) || 'No se pudieron leer los archivos seleccionados.');
-      return true;
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -152,72 +94,47 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
   }, [handleNativeMetas, remainingSlots]);
 
   const openNativeFolder = useCallback(async () => {
-    if (!backend.media.pickNativeFolder || busyRef.current) return false;
+    if (!backend.media.pickNativeFolder || busyRef.current) return;
     busyRef.current = true;
     setError(null);
     setBusy(true);
     try {
       if (remainingSlots <= 0) {
         setError(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
-        return true;
+        return;
       }
       const metas = await backend.media.pickNativeFolder({ remainingSlots });
       if (metas && metas.length > 0) handleNativeMetas(metas);
-      return true;
     } catch (err) {
       setError(getErrorMessage(err) || 'No se pudo leer la carpeta seleccionada.');
-      return true;
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }, [handleNativeMetas, remainingSlots]);
 
-  const openFolderPicker = useCallback(() => {
-    if (busyRef.current) return;
-    if (backend.media.pickNativeFolder) void openNativeFolder();
-    else folderInputRef.current?.click();
-  }, [openNativeFolder]);
-
   useImperativeHandle(ref, () => ({
-    handleDropEvent: onDrop,
     openFilePicker: () => {
-      if (busyRef.current) return;
-      if (backend.media.pickNativeMedia) void openNativePicker();
-      else inputRef.current?.click();
+      void openNativePicker();
     },
-  }), [onDrop, openNativePicker]);
+  }), [openNativePicker]);
 
-  const onChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (files.length > 0) handleFiles(() => files);
-  };
-
-  const onFolderChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (files.length > 0) handleFiles(() => selectFolderVideos(files));
-  };
-
-  const folderImportEnabled = backend.capabilities.folderImportEnabled;
+  const folderImportEnabled = backend.capabilities.folderImportEnabled && Boolean(backend.media.pickNativeFolder);
   const dragDropEnabled = backend.capabilities.dragDropEnabled;
+
+  const safWarningBanner = showAndroidSafWarning ? (
+    <p role="status" className="mt-1.5 text-[11px] text-amber-300/90 px-1 leading-snug">
+      Caché temporal de Android al {androidSafPercent}% ({formatGigabytes(totalMediaBytes)} GB / 2.00 GB). Si superas 2 GB, los archivos más antiguos se re-copiarán al usarlos.
+    </p>
+  ) : null;
 
   if (compact) {
     return (
-      <div
-        className={[
-          'relative rounded-xl transition-colors',
-          isDragging ? 'ring-1 ring-accent bg-accent/10 p-1' : '',
-        ].join(' ')}
-        onDrop={dragDropEnabled ? onDrop : undefined}
-        onDragOver={dragDropEnabled ? (e) => { e.preventDefault(); setIsDragging(true); } : undefined}
-        onDragLeave={dragDropEnabled ? () => setIsDragging(false) : undefined}
-      >
+      <div className="relative rounded-xl">
         <div className={folderImportEnabled ? 'grid grid-cols-[1fr_auto] gap-1.5' : 'grid grid-cols-1'}>
           <button
             type="button"
-            onClick={() => { if (backend.media.pickNativeMedia) void openNativePicker(); else inputRef.current?.click(); }}
+            onClick={() => { void openNativePicker(); }}
             disabled={busy || remainingSlots <= 0}
             className="group inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border border-dashed border-glass-border hover:border-accent/50 hover:bg-accent/5 text-xs text-ink disabled:opacity-50 transition-all duration-150 focus-ring"
           >
@@ -229,7 +146,7 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
           {folderImportEnabled && (
             <button
               type="button"
-              onClick={openFolderPicker}
+              onClick={() => { void openNativeFolder(); }}
               disabled={busy || remainingSlots <= 0}
               title="Seleccionar carpeta con videos"
               aria-label="Seleccionar carpeta"
@@ -241,10 +158,7 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             </button>
           )}
         </div>
-        <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
-        {folderImportEnabled && (
-          <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
-        )}
+        {safWarningBanner}
         {error && (
           <p role="alert" className="mt-1.5 text-[11px] text-flare-soft px-1 leading-snug">{error}</p>
         )}
@@ -260,28 +174,14 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
         tabIndex={busy ? -1 : 0}
         aria-label={dragDropEnabled ? 'Seleccionar videos o arrastrar una carpeta' : 'Seleccionar videos de tu galería'}
         aria-disabled={busy}
-        onClick={() => {
-          if (busyRef.current) return;
-          if (backend.media.pickNativeMedia) void openNativePicker();
-          else inputRef.current?.click();
-        }}
+        onClick={() => { void openNativePicker(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            if (busyRef.current) return;
-            if (backend.media.pickNativeMedia) void openNativePicker();
-            else inputRef.current?.click();
+            void openNativePicker();
           }
         }}
-        onDrop={dragDropEnabled ? onDrop : undefined}
-        onDragOver={dragDropEnabled ? (e) => { e.preventDefault(); setIsDragging(true); } : undefined}
-        onDragLeave={dragDropEnabled ? () => setIsDragging(false) : undefined}
-        className={[
-          'group relative cursor-pointer rounded-2xl border-2 border-dashed p-10 sm:p-12 text-center transition-all duration-200 overflow-hidden focus-ring',
-          isDragging
-            ? 'border-accent bg-accent/10 shadow-glow-accent'
-            : 'border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-glass-strong',
-        ].join(' ')}
+        className="group relative cursor-pointer rounded-2xl border-2 border-dashed p-10 sm:p-12 text-center transition-all duration-200 overflow-hidden focus-ring border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-glass-strong"
       >
         <div className="absolute inset-0 bg-gradient-radial from-accent/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
         <div className="relative">
@@ -310,25 +210,30 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">WebM</span>
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">MKV</span>
             <span className="mx-1 text-neutral-700">·</span>
-            <span>hasta {MAX_MEDIA_FILES} archivos · {MAX_MEDIA_FILE_MB} MB por archivo</span>
+            <span>
+              {isAndroid
+                ? `hasta ${MAX_MEDIA_FILES} archivos · caché máx. 2 GB`
+                : `hasta ${MAX_MEDIA_FILES} archivos · lectura directa`}
+            </span>
           </div>
         </div>
       </div>
-      <input ref={inputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi,.mpg,.mpeg,.ogv,.3gp,.mts,.m2ts" multiple onChange={onChange} className="hidden" />
       {folderImportEnabled && (
-        <>
-          <input ref={folderInputRef} type="file" {...FOLDER_INPUT_ATTRS} multiple onChange={onFolderChange} className="hidden" />
-          <div className="mt-3 text-center">
-            <button
-              type="button"
-              disabled={busy || remainingSlots <= 0}
-              onClick={openFolderPicker}
-              className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
-            >
-              Seleccionar carpeta
-            </button>
-          </div>
-        </>
+        <div className="mt-3 text-center">
+          <button
+            type="button"
+            disabled={busy || remainingSlots <= 0}
+            onClick={() => { void openNativeFolder(); }}
+            className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
+          >
+            Seleccionar carpeta
+          </button>
+        </div>
+      )}
+      {showAndroidSafWarning && (
+        <p role="status" className="mt-3 text-xs text-amber-300/90 text-center">
+          Caché temporal de Android al {androidSafPercent}% ({formatGigabytes(totalMediaBytes)} GB / 2.00 GB).
+        </p>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-flare text-center">{error}</p>}
       {busy && <FullscreenLoader message="Procesando videos…" />}

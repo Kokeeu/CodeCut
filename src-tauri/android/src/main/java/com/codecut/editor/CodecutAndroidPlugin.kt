@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
 class ResolveContentUriArgs {
     lateinit var uri: String
     lateinit var cacheDir: String
-    var maxBytes: Long = 1024L * 1024L * 1024L
+    var maxBytes: Long = 2L * 1024L * 1024L * 1024L
 }
 
 @InvokeArg
@@ -460,6 +460,40 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
             startActivityForResult(invoke, intent, "pickVideoResult")
         } catch (ex: Exception) {
             invoke.reject(ex.message ?: "No se pudo abrir el selector de videos.")
+        }
+    }
+
+    @Command
+    fun pickAudio(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(PickVideoArgs::class.java)
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "audio/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, args.multiple)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(invoke, intent, "pickVideoResult")
+        } catch (ex: Exception) {
+            invoke.reject(ex.message ?: "No se pudo abrir el selector de audio.")
+        }
+    }
+
+    @Command
+    fun pickImage(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(PickVideoArgs::class.java)
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, args.multiple)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(invoke, intent, "pickVideoResult")
+        } catch (ex: Exception) {
+            invoke.reject(ex.message ?: "No se pudo abrir el selector de imágenes.")
         }
     }
 

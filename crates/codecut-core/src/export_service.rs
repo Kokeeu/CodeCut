@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::error::CoreError;
 use crate::jobs::{JobId, JobKind, JobManager, JobRecord, JobStatus};
+use crate::model::audio::AudioTrackClipExport;
 use crate::model::clip::ClipExport;
 use crate::model::export::{EncodingSettings, MetaExport, VideoEncoder};
 use crate::model::transition::TransitionSpec;
@@ -15,6 +16,7 @@ use crate::pipeline::clip_cache::{
     MAX_NEW_CACHED_CLIPS_PER_EXPORT,
 };
 use crate::pipeline::hw_filters::HardwareFilterPlan;
+use crate::pipeline::loudness_cache::{compute_loudness_cache_key, LoudnessDiskCache};
 use crate::pipeline::{
     available_parallelism_count, build_clip_input_options, build_filter_graph, collect_pip_inputs,
     ffmpeg_inputs, plan_text_files, resolved_total_duration, total_frames, FilterGraphInput,
@@ -28,6 +30,7 @@ use crate::validation::{validate_clips_against_probes, ValidatedExportRequest};
 pub struct ExportInputs {
     pub media: Vec<UserMediaPath>,
     pub rating_overlays: Vec<PathBuf>,
+    pub image_overlays: Vec<PathBuf>,
     pub text_overlays: Vec<PathBuf>,
 }
 
@@ -35,7 +38,9 @@ pub struct ExportInputs {
 pub struct PipelineInputs {
     pub input_paths: Vec<PathBuf>,
     pub pip_input_index_by_clip: Vec<Option<usize>>,
+    pub audio_input_indices: Vec<Option<usize>>,
     pub rating_overlay_input_index_by_clip: Vec<Option<usize>>,
+    pub image_overlay_input_index_by_key: BTreeMap<String, usize>,
     pub text_overlay_input_index_by_key: BTreeMap<String, usize>,
 }
 
@@ -56,8 +61,10 @@ fn valid_index(value: Option<f64>, count: usize) -> Option<usize> {
 
 pub fn build_pipeline_inputs(
     clips: &[ClipExport],
+    audio_track: &[AudioTrackClipExport],
     files: &[PathBuf],
     rating_overlay_files: &[PathBuf],
+    image_overlay_files: &[PathBuf],
     text_overlay_files: &[PathBuf],
 ) -> PipelineInputs {
     let clip_paths: Vec<PathBuf> = clips
@@ -71,6 +78,8 @@ pub fn build_pipeline_inputs(
 
     let mut rating_overlay_input_index_by_clip: Vec<Option<usize>> = vec![None; clips.len()];
     let mut rating_overlay_paths: Vec<PathBuf> = Vec::new();
+    let mut image_overlay_input_index_by_key: BTreeMap<String, usize> = BTreeMap::new();
+    let mut image_overlay_paths: Vec<PathBuf> = Vec::new();
     let mut text_overlay_input_index_by_key: BTreeMap<String, usize> = BTreeMap::new();
     let mut text_overlay_paths: Vec<PathBuf> = Vec::new();
     let mut next_input_index = clip_paths.len() + extra_paths.len();
@@ -90,6 +99,23 @@ pub fn build_pipeline_inputs(
     }
 
     for (clip_index, clip) in clips.iter().enumerate() {
+        for (image_index, image) in clip.image_layers_slice().iter().enumerate() {
+            let Some(overlay_index) =
+                valid_index(image.overlay_file_index, image_overlay_files.len())
+            else {
+                continue;
+            };
+            let Some(overlay) = image_overlay_files.get(overlay_index) else {
+                continue;
+            };
+            image_overlay_input_index_by_key
+                .insert(format!("{clip_index}:{image_index}"), next_input_index);
+            image_overlay_paths.push(overlay.clone());
+            next_input_index += 1;
+        }
+    }
+
+    for (clip_index, clip) in clips.iter().enumerate() {
         for (text_index, text) in clip.texts_slice().iter().enumerate() {
             let Some(overlay_index) =
                 valid_index(text.overlay_file_index, text_overlay_files.len())
@@ -106,15 +132,36 @@ pub fn build_pipeline_inputs(
         }
     }
 
+    let mut audio_input_indices: Vec<Option<usize>> = vec![None; audio_track.len()];
+    let mut audio_track_paths: Vec<PathBuf> = Vec::new();
+    for (idx, audio_clip) in audio_track.iter().enumerate() {
+        if audio_clip.mute || audio_clip.has_audio == Some(false) {
+            continue;
+        }
+        let Some(file_index) = valid_index(audio_clip.file_index, files.len()) else {
+            continue;
+        };
+        let Some(path) = files.get(file_index) else {
+            continue;
+        };
+        audio_input_indices[idx] = Some(next_input_index);
+        audio_track_paths.push(path.clone());
+        next_input_index += 1;
+    }
+
     let mut input_paths = clip_paths;
     input_paths.extend(extra_paths);
     input_paths.extend(rating_overlay_paths);
+    input_paths.extend(image_overlay_paths);
     input_paths.extend(text_overlay_paths);
+    input_paths.extend(audio_track_paths);
 
     PipelineInputs {
         input_paths,
         pip_input_index_by_clip,
+        audio_input_indices,
         rating_overlay_input_index_by_clip,
+        image_overlay_input_index_by_key,
         text_overlay_input_index_by_key,
     }
 }
@@ -166,9 +213,11 @@ async fn run_attempt<E: MediaEngine>(
     temp_dir: &ManagedTempDir,
     fonts_dir: &Path,
     clips: &[ClipExport],
+    audio_track: &[AudioTrackClipExport],
     transitions: &BTreeMap<String, TransitionSpec>,
     meta: &MetaExport,
     pipeline_inputs: &PipelineInputs,
+    normalized_gain_db_by_clip: &[Option<f64>],
     encoding: &EncodingSettings,
     output_path: &Path,
     cache_plan: &AttemptCachePlan,
@@ -210,20 +259,27 @@ async fn run_attempt<E: MediaEngine>(
     let hw_plan = HardwareFilterPlan::for_encoder(encoding.encoder());
     let input_options = build_clip_input_options(
         clips,
+        audio_track,
         effective_input_paths.len(),
         &pipeline_inputs.pip_input_index_by_clip,
+        &pipeline_inputs.audio_input_indices,
         &cached_clip_indices,
         hw_plan.input_hwaccel(),
     );
     let filter_graph = build_filter_graph(&FilterGraphInput {
         clips,
+        audio_track,
         transitions,
         meta,
         encoding,
         text_files: &text_files,
         pip_input_index_by_clip: &pipeline_inputs.pip_input_index_by_clip,
+        audio_input_indices: &pipeline_inputs.audio_input_indices,
         rating_overlay_input_index_by_clip: &pipeline_inputs.rating_overlay_input_index_by_clip,
         input_seek_offsets: &input_options.seek_offsets,
+        audio_seek_offsets: &input_options.audio_seek_offsets,
+        normalized_gain_db_by_clip,
+        image_overlay_input_index_by_key: &pipeline_inputs.image_overlay_input_index_by_key,
         text_overlay_input_index_by_key: &pipeline_inputs.text_overlay_input_index_by_key,
         fonts_dir,
         cached_clip_indices: &cached_clip_indices,
@@ -275,6 +331,7 @@ struct QueuedExport<'a, E> {
     temp_dir: &'a ManagedTempDir,
     fonts_dir: &'a Path,
     clips: &'a [ClipExport],
+    audio_track: &'a [AudioTrackClipExport],
     transitions: &'a BTreeMap<String, TransitionSpec>,
     meta: &'a MetaExport,
     pipeline_inputs: &'a PipelineInputs,
@@ -298,9 +355,66 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             || matches!(error, Some(CoreError::Cancelled))
     }
 
+    async fn resolve_clip_loudness(&self) -> Result<Vec<Option<f64>>, CoreError> {
+        let mut gains = vec![None; self.clips.len()];
+        let disk_cache = LoudnessDiskCache::new(self.temp_root).ok();
+        for (i, clip) in self.clips.iter().enumerate() {
+            let audio = clip.audio.unwrap_or_default();
+            if !audio.normalize || audio.mute || clip.has_audio == Some(false) {
+                continue;
+            }
+            let Some(source_path) = self.pipeline_inputs.input_paths.get(i) else {
+                continue;
+            };
+            if !source_path.is_file() {
+                continue;
+            }
+            let source_start = clip.source_start.unwrap_or(0.0).max(0.0);
+            let source_end = clip.source_end.unwrap_or(source_start).max(source_start);
+            let speed = clip.speed_value();
+            let cache_key =
+                compute_loudness_cache_key(source_path, source_start, source_end, speed);
+            if let (Some(cache), Some(key)) = (&disk_cache, &cache_key) {
+                if let Some(hit) = cache.get(key) {
+                    gains[i] = Some(hit.gain_db);
+                    continue;
+                }
+            }
+            match self
+                .engine
+                .analyze_loudness(
+                    &UserMediaPath::new(source_path.clone()),
+                    source_start,
+                    source_end,
+                    speed,
+                    self.cancel,
+                )
+                .await
+            {
+                Ok(measurement) => {
+                    gains[i] = Some(measurement.gain_db);
+                    if let (Some(cache), Some(key)) = (&disk_cache, &cache_key) {
+                        cache.put(key, measurement);
+                    }
+                }
+                Err(error) if matches!(error, CoreError::Cancelled) => return Err(error),
+                Err(error) => {
+                    tracing::warn!(
+                        job_id = %self.job_id,
+                        clip_index = i,
+                        error = %error,
+                        "Loudness analysis failed, skipping normalization for clip"
+                    );
+                }
+            }
+        }
+        Ok(gains)
+    }
+
     fn prepare_cache_plan(
         &self,
         clip_cache: Option<&ClipBaseCache>,
+        normalized_gain_db_by_clip: &[Option<f64>],
     ) -> (AttemptCachePlan, Vec<Option<String>>) {
         let Some(cache) = clip_cache else {
             return (AttemptCachePlan::empty(), vec![None; self.clips.len()]);
@@ -313,8 +427,10 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
 
         for (i, clip) in self.clips.iter().enumerate() {
             let source_path = self.pipeline_inputs.input_paths.get(i);
-            let hash = source_path
-                .and_then(|path| compute_clip_base_hash(clip, path, self.meta, self.encoding));
+            let normalized_gain = normalized_gain_db_by_clip.get(i).copied().flatten();
+            let hash = source_path.and_then(|path| {
+                compute_clip_base_hash(clip, path, self.meta, self.encoding, normalized_gain)
+            });
             if let Some(ref key) = hash {
                 if let Some(hit_path) = cache.get(key) {
                     cached_clip_paths.insert(i, hit_path);
@@ -400,12 +516,14 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             .set_status(self.job_id, JobStatus::Processing)
             .await;
 
+        let normalized_gain_db_by_clip = self.resolve_clip_loudness().await?;
         let clip_cache = if !self.engine.prefers_mobile_profile() {
             ClipBaseCache::new(self.temp_root).ok()
         } else {
             None
         };
-        let (cache_plan, clip_hashes) = self.prepare_cache_plan(clip_cache.as_ref());
+        let (cache_plan, clip_hashes) =
+            self.prepare_cache_plan(clip_cache.as_ref(), &normalized_gain_db_by_clip);
 
         let gpu = if self.encoding.hardware_acceleration {
             self.detected_gpu
@@ -419,7 +537,10 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
         match gpu {
             Some(gpu_encoder) => {
                 let encoding = self.encoding.with_encoder(gpu_encoder);
-                match self.run_once(&encoding, &cache_plan).await {
+                match self
+                    .run_once(&encoding, &cache_plan, &normalized_gain_db_by_clip)
+                    .await
+                {
                     Ok(()) => {
                         committed_plan = Some(&cache_plan);
                     }
@@ -443,7 +564,11 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                             let _ = self.temp_dir.remove_file(self.output_name);
                             self.jobs.reset_progress(self.job_id).await;
                             let empty_plan = AttemptCachePlan::empty();
-                            if self.run_once(&encoding, &empty_plan).await.is_ok() {
+                            if self
+                                .run_once(&encoding, &empty_plan, &normalized_gain_db_by_clip)
+                                .await
+                                .is_ok()
+                            {
                                 self.jobs
                                     .complete_ready(
                                         self.job_id,
@@ -468,13 +593,17 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                         self.jobs.reset_progress(self.job_id).await;
                         let fallback = self.resolve_cpu_encoding();
                         let empty_plan = AttemptCachePlan::empty();
-                        self.run_once(&fallback, &empty_plan).await?;
+                        self.run_once(&fallback, &empty_plan, &normalized_gain_db_by_clip)
+                            .await?;
                     }
                 }
             }
             None => {
                 let encoding = self.resolve_cpu_encoding();
-                match self.run_once(&encoding, &cache_plan).await {
+                match self
+                    .run_once(&encoding, &cache_plan, &normalized_gain_db_by_clip)
+                    .await
+                {
                     Ok(()) => {
                         committed_plan = Some(&cache_plan);
                     }
@@ -497,7 +626,8 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                             let _ = self.temp_dir.remove_file(self.output_name);
                             self.jobs.reset_progress(self.job_id).await;
                             let empty_plan = AttemptCachePlan::empty();
-                            self.run_once(&encoding, &empty_plan).await?;
+                            self.run_once(&encoding, &empty_plan, &normalized_gain_db_by_clip)
+                                .await?;
                         } else {
                             return Err(error);
                         }
@@ -534,15 +664,18 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
         &self,
         encoding: &EncodingSettings,
         cache_plan: &AttemptCachePlan,
+        normalized_gain_db_by_clip: &[Option<f64>],
     ) -> Result<(), CoreError> {
         run_attempt(
             self.engine,
             self.temp_dir,
             self.fonts_dir,
             self.clips,
+            self.audio_track,
             self.transitions,
             self.meta,
             self.pipeline_inputs,
+            normalized_gain_db_by_clip,
             encoding,
             self.output_path,
             cache_plan,
@@ -588,6 +721,13 @@ pub async fn start_export<E: MediaEngine + 'static>(
             }
         }
     }
+    for audio_clip in &request.audio_track {
+        if let Some(index) = valid_index(audio_clip.file_index, media_paths.len()) {
+            if let Some(path) = media_paths.get(index) {
+                paths_to_probe.insert(path.clone());
+            }
+        }
+    }
 
     let mut probes: HashMap<PathBuf, Result<crate::traits::MediaProbeInfo, String>> =
         HashMap::new();
@@ -600,8 +740,9 @@ pub async fn start_export<E: MediaEngine + 'static>(
         probes.insert(path.clone(), result);
     }
 
-    let validation = validate_clips_against_probes(&request.clips, &media_paths, &probes)
-        .map_err(|errors| CoreError::validation(errors.join("; ")))?;
+    let validation =
+        validate_clips_against_probes(&request.clips, &request.audio_track, &media_paths, &probes)
+            .map_err(|errors| CoreError::validation(errors.join("; ")))?;
 
     let mut clips = request.clips.clone();
     for clip in &mut clips {
@@ -616,10 +757,25 @@ pub async fn start_export<E: MediaEngine + 'static>(
         clip.has_audio = Some(has_audio);
     }
 
+    let mut audio_track = request.audio_track.clone();
+    for audio_clip in &mut audio_track {
+        let has_audio = match valid_index(audio_clip.file_index, media_paths.len()) {
+            Some(index) => validation
+                .info_by_file_index
+                .get(&index)
+                .map(|info| info.has_audio)
+                .unwrap_or(false),
+            None => false,
+        };
+        audio_clip.has_audio = Some(has_audio);
+    }
+
     let pipeline_inputs = build_pipeline_inputs(
         &clips,
+        &audio_track,
         &media_paths,
         &inputs.rating_overlays,
+        &inputs.image_overlays,
         &inputs.text_overlays,
     );
 
@@ -682,6 +838,7 @@ pub async fn start_export<E: MediaEngine + 'static>(
             temp_dir: task_temp_dir.as_ref(),
             fonts_dir: &fonts_dir_owned,
             clips: &clips,
+            audio_track: &audio_track,
             transitions: &transitions,
             meta: &meta,
             pipeline_inputs: &pipeline_inputs,

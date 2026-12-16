@@ -1,4 +1,5 @@
 import { DEFAULT_CROP, type Crop } from './crop.ts';
+import type { BackgroundSpec, ClipColor } from './colorAdjustments.ts';
 import type { TransitionSpec } from './transitions.ts';
 
 export { DEFAULT_CROP };
@@ -15,6 +16,7 @@ export interface AudioSpec {
   mute: boolean;
   fadeIn: number;
   fadeOut: number;
+  normalize?: boolean;
 }
 
 export interface PipSpec {
@@ -31,6 +33,7 @@ export interface PipSpec {
 export interface ProjectMetaDefaults {
   blur: number;
   blurEnabled: boolean;
+  background?: BackgroundSpec;
   scrimTop: number;
   scrimBottom: number;
   progressBar: boolean;
@@ -126,6 +129,7 @@ export interface TemplateDef {
   color?: string;
   blur?: number;
   blurEnabled?: boolean;
+  background?: BackgroundSpec;
   scrimTop?: number;
   scrimBottom?: number;
   progressBar?: boolean;
@@ -150,6 +154,7 @@ export interface ClipRecord {
   speed: number;
   transform: TransformSpec;
   crop: Crop;
+  color?: ClipColor;
   audio: AudioSpec;
   pip: PipSpec;
   texts: Array<{ id: string; [key: string]: unknown }>;
@@ -158,7 +163,7 @@ export interface ClipRecord {
 
 export const DEFAULT_TRANSITION: TransitionSpec = { type: 'none', durationSec: 0 };
 export const DEFAULT_TRANSFORM: TransformSpec = { x: 0, y: 0, scale: 1 };
-export const DEFAULT_AUDIO: AudioSpec = { volume: 1, mute: false, fadeIn: 0, fadeOut: 0 };
+export const DEFAULT_AUDIO: AudioSpec = { volume: 1, mute: false, fadeIn: 0, fadeOut: 0, normalize: false };
 export const DEFAULT_PIP: PipSpec = {
   enabled: false,
   fileId: null,
@@ -172,6 +177,13 @@ export const DEFAULT_PIP: PipSpec = {
 export const DEFAULT_META: ProjectMetaDefaults = {
   blur: 30,
   blurEnabled: true,
+  background: {
+    mode: 'blur',
+    color: '#000000',
+    gradientFrom: '#0f172a',
+    gradientTo: '#1e293b',
+    gradientAngle: 180,
+  },
   scrimTop: 0,
   scrimBottom: 0,
   progressBar: false,
@@ -216,7 +228,7 @@ export const DEFAULT_TEXT_STYLE: TextStyleDefaults = {
   karaokeBgColor: null,
   outAnimation: null,
 };
-export const PROJECT_VERSION = '0.18';
+export const PROJECT_VERSION = '0.22';
 
 export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
   { id: 'all', label: 'Todas' },

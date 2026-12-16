@@ -12,6 +12,7 @@ import {
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import ClipBlock from './ClipBlock.tsx';
 import TransitionPicker from './TransitionPicker.tsx';
+import AudioTrackLane from './AudioTrackLane.tsx';
 import {
   getEffectivePxPerSec,
   getPlayheadLeft,
@@ -19,6 +20,7 @@ import {
 } from '../lib/timelineScale.ts';
 import {
   clipOutputDuration,
+  getTotalDuration,
   globalTimeFromClipOffset,
   resolvePlayback,
   resolveTransitionDurations,
@@ -26,17 +28,27 @@ import {
 } from '../lib/transitions.ts';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.ts';
 import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.ts';
+import type { AudioTrackClip } from '../lib/audioTracks.ts';
 import type { ProjectClip } from '../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 
 export interface ClipTrackProps {
   clips: ProjectClip[];
+  audioTrack?: AudioTrackClip[];
   activeClipId: string | null;
   selectedTextId: string | null;
+  selectedImageId?: string | null;
+  selectedAudioClipId?: string | null;
   transitions: TransitionSpec[];
   fileById: Record<string, ProjectMediaFile | undefined>;
   onSelect: (clipId: string) => void;
   onSelectText?: (clipId: string, textId: string) => void;
+  onSelectImage?: (clipId: string, imageId: string) => void;
+  onUpdateImageRange?: (clipId: string, imageId: string, partial: { startOffset?: number; endOffset?: number }) => void;
+  onSelectAudioClip?: (clipId: string) => void;
+  onMoveAudioClip?: (clipId: string, timelineStart: number) => void;
+  onTrimAudioClip?: (clipId: string, range: { sourceStart: number; sourceEnd: number }) => void;
+  onImportAudio?: () => void;
   onUpdateTextRange?: (clipId: string, textId: string, partial: { startOffset?: number; endOffset?: number }) => void;
   onDelete: (clipId: string) => void;
   onDuplicate?: (clipId: string) => void;
@@ -117,12 +129,21 @@ const ClipSeam = memo(function ClipSeam({
 const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
   {
     clips,
+    audioTrack = [],
     activeClipId,
     selectedTextId,
+    selectedImageId = null,
+    selectedAudioClipId = null,
     transitions,
     fileById,
     onSelect,
     onSelectText,
+    onSelectImage,
+    onUpdateImageRange,
+    onSelectAudioClip,
+    onMoveAudioClip,
+    onTrimAudioClip,
+    onImportAudio,
     onUpdateTextRange,
     onDelete,
     onDuplicate,
@@ -404,7 +425,8 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
               backgroundSize: '24px 24px',
             }}
           >
-            <div className="relative inline-flex items-center min-w-full pr-12">
+            <div className="relative flex flex-col justify-center min-w-full pr-12">
+              <div className="inline-flex items-center">
               {leadingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${leadingOffsetPx}px` }} aria-hidden="true" />
               )}
@@ -432,10 +454,13 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                       file={clip.fileId ? fileById[clip.fileId] : undefined}
                       isActive={clip.id === activeClipId || clip.id === incomingClipId}
                       selectedTextId={clip.id === activeClipId ? selectedTextId : null}
+                      selectedImageId={clip.id === activeClipId ? selectedImageId : null}
                       canDelete={clips.length > 1}
                       onSelect={onSelect}
                       onSelectText={onSelectText}
                       onUpdateTextRange={onUpdateTextRange}
+                      onSelectImage={onSelectImage}
+                      onUpdateImageRange={onUpdateImageRange}
                       onDelete={onDelete}
                       onDuplicate={onDuplicate}
                       onTrim={onTrimClip}
@@ -470,8 +495,23 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
               {trailingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${trailingOffsetPx}px` }} aria-hidden="true" />
               )}
+              </div>
 
-              {/* Cabezal vertical continuo sobre los clips */}
+              {(onSelectAudioClip || audioTrack.length > 0 || onImportAudio) && (
+                <AudioTrackLane
+                  audioTrack={audioTrack}
+                  fileById={fileById}
+                  selectedAudioClipId={selectedAudioClipId}
+                  effectivePxPerSec={effectivePxPerSec}
+                  totalDuration={getTotalDuration(clips, transitions)}
+                  onSelectAudioClip={(id) => onSelectAudioClip?.(id)}
+                  onMoveAudioClip={(id, start) => onMoveAudioClip?.(id, start)}
+                  onTrimAudioClip={(id, range) => onTrimAudioClip?.(id, range)}
+                  onImportAudio={onImportAudio}
+                />
+              )}
+
+              {/* Cabezal vertical continuo sobre los clips y la pista de audio */}
               <TrackPlayhead
                 clips={clips}
                 transitions={transitions}

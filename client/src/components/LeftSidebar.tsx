@@ -5,7 +5,9 @@ import VideoUploader, { type VideoUploaderHandle } from './VideoUploader.tsx';
 import YouTubeImporter from './YouTubeImporter.tsx';
 import RangeSlider from './RangeSlider.tsx';
 import ColorField from './ColorField.tsx';
+import CanvasBackgroundControls from './CanvasBackgroundControls.tsx';
 import { DEFAULT_META, type TemplateDef } from '../lib/projectDefaults.ts';
+import { DEFAULT_BACKGROUND, resolveProjectBackground } from '../lib/colorAdjustments.ts';
 import { MAX_MEDIA_FILES } from '../lib/mediaImport.ts';
 import { TEXT_PRESETS } from '../lib/textPresets.ts';
 import { FONT_CSS } from '../lib/fonts.ts';
@@ -13,16 +15,25 @@ import { parseTimedLyrics, type LyricsMode } from '../lib/lyricsParser.ts';
 import { getPlaybackClock } from '../lib/playbackClock.ts';
 import { backend } from '../lib/backend/index.ts';
 import useToast from '../hooks/useToast.ts';
+import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { ProjectClip, ProjectMeta, ProjectText } from '../lib/projectDocument.ts';
 import type { TransitionSpec } from '../lib/transitions.ts';
-import type { AddedMediaMeta, AddTextPresetInput, ApplyTemplateOptions, ProjectMediaFile } from '../hooks/useProjectState.ts';
+import type {
+  AddedMediaMeta,
+  AddTextPresetInput,
+  ApplyTemplateOptions,
+  ProjectImageAssetSummary,
+  ProjectMediaFile,
+} from '../hooks/useProjectState.ts';
 import type { StateUpdater } from '../hooks/useUndoableState.ts';
 
-export type LeftSidebarTab = 'media' | 'text' | 'templates' | 'canvas';
+export type LeftSidebarTab = 'media' | 'text' | 'images' | 'templates' | 'canvas';
 
 export interface LeftSidebarProps {
   files: ProjectMediaFile[];
   onAddClip?: (fileId: string) => void;
+  onAddAudioClip?: (fileId: string) => void;
+  onImportAudioFiles?: () => void;
   onFilesAdded: (metas: AddedMediaMeta[]) => { added: number; rejected: number };
   onPreviewFile?: (fileId: string) => void;
   templates: TemplateDef[];
@@ -47,6 +58,16 @@ export interface LeftSidebarProps {
   selectedTextId?: string | null;
   onSelectText?: (textId: string | null) => void;
   onReorderText?: (textId: string, direction: number) => void;
+  projectImageAssets?: ProjectImageAssetSummary[];
+  selectedImageId?: string | null;
+  onSelectImage?: (imageId: string | null) => void;
+  onImportImageLayers?: () => Promise<{ added: number }> | void;
+  onAddImageFromAsset?: (asset: ProjectImageAssetSummary) => void;
+  onUpdateImageLayer?: (imageId: string, patch: Partial<ClipImageLayer>) => void;
+  onReorderImageLayer?: (imageId: string, direction: number) => void;
+  onDuplicateImageLayer?: (imageId: string) => void;
+  onCopyImageLayerToAll?: (imageId: string) => void;
+  onDeleteImageLayer?: (imageId: string) => void;
   previewPoster?: string | null;
   onDeleteFile?: (fileId: string) => void | boolean;
   fileUsage?: Record<string, FileUsageCounts>;
@@ -65,6 +86,7 @@ interface TapSyncState {
 const TABS: Array<{ id: LeftSidebarTab; label: string }> = [
   { id: 'media', label: 'Medios' },
   { id: 'text', label: 'Texto' },
+  { id: 'images', label: 'Imágenes' },
   { id: 'templates', label: 'Plantillas' },
   { id: 'canvas', label: 'Lienzo' },
 ];
@@ -83,6 +105,16 @@ function TextIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
       <path d="M3 4h12M3 9h12M3 14h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ImageTabIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="2.2" y="3" width="13.6" height="12" rx="2" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="6.4" cy="6.8" r="1.2" fill="currentColor" />
+      <path d="M3 12.8l3.8-3.2 2.5 2 2.8-2.8 3.7 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -138,17 +170,19 @@ function LayerArrow({ direction }: { direction: number }) {
 }
 
 export default memo(function LeftSidebar({
-  files, onAddClip, onFilesAdded, onPreviewFile, templates, onApplyTemplate, onApplyTemplateToClip,
+  files, onAddClip, onAddAudioClip, onImportAudioFiles, onFilesAdded, onPreviewFile, templates, onApplyTemplate, onApplyTemplateToClip,
   onApplyTheme, activeThemeId,
   hasClips, clips, transitions, meta, onMetaChange, onAddText, onAddTextsBatch, onUpdateText, onAutoStackTexts, onOpenQuickTexts,
   onPlayStateChange, activeClip, onToggleCollapse, embedded,
-  selectedTextId, onSelectText, onReorderText, previewPoster,
+  selectedTextId, onSelectText, onReorderText,
+  projectImageAssets = [], selectedImageId, onSelectImage, onImportImageLayers, onAddImageFromAsset,
+  onUpdateImageLayer, onReorderImageLayer, onDuplicateImageLayer, onCopyImageLayerToAll, onDeleteImageLayer,
+  previewPoster,
   onDeleteFile, fileUsage, onRelinkFile,
   activeTab = 'media', onTabChange, showTabs = true,
 }: LeftSidebarProps) {
   const uploaderRef = useRef<VideoUploaderHandle>(null);
   const lyricsFileRef = useRef<HTMLInputElement>(null);
-  const [mediaDragging, setMediaDragging] = useState(false);
   const [showLyricsImport, setShowLyricsImport] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
   const [lyricsMode, setLyricsMode] = useState<LyricsMode>('karaoke');
@@ -157,11 +191,14 @@ export default memo(function LeftSidebar({
   const tabIcons: Record<string, ComponentType> = {
     media: MediaIcon,
     text: TextIcon,
+    images: ImageTabIcon,
     templates: TemplateIcon,
     canvas: CanvasIcon,
   };
   const ActiveTabIcon = tabIcons[activeTab];
   const activeTexts = activeClip?.texts || [];
+  const activeImages: ClipImageLayer[] = activeClip?.imageLayers || [];
+  const stackedImages = activeImages.map((layer, index) => ({ layer, index })).reverse();
   const quickDataTexts = activeTexts.filter((t) => Boolean(t.dataKey) && !t.autoRank && !t.autoLabel);
   const stackedTexts = activeTexts.map((text, index) => ({ text, index })).reverse();
 
@@ -257,6 +294,7 @@ export default memo(function LeftSidebar({
       ...(prev || DEFAULT_META),
       blur: DEFAULT_META.blur,
       blurEnabled: DEFAULT_META.blurEnabled,
+      background: { ...DEFAULT_BACKGROUND },
       scrimTop: DEFAULT_META.scrimTop,
       scrimBottom: DEFAULT_META.scrimBottom,
       progressBar: DEFAULT_META.progressBar,
@@ -326,24 +364,30 @@ export default memo(function LeftSidebar({
 
       <div className="flex-1 overflow-y-auto p-2 scrollbar-thin">
         {activeTab === 'media' && (
-          <div
-            onDragOver={backend.capabilities.dragDropEnabled ? (e) => { e.preventDefault(); setMediaDragging(true); } : undefined}
-            onDragLeave={backend.capabilities.dragDropEnabled ? (e) => {
-              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
-                setMediaDragging(false);
-              }
-            } : undefined}
-            onDrop={backend.capabilities.dragDropEnabled ? (e) => {
-              setMediaDragging(false);
-              uploaderRef.current?.handleDropEvent(e);
-            } : undefined}
-            className={[
-              'flex flex-col gap-2 animate-fade-in rounded-xl transition-colors min-h-full',
-              mediaDragging && backend.capabilities.dragDropEnabled ? 'ring-2 ring-dashed ring-accent bg-accent/10 p-1.5' : '',
-            ].join(' ')}
-          >
+          <div className="flex flex-col gap-2 animate-fade-in rounded-xl transition-colors min-h-full">
             <div className="sticky top-0 z-10 flex flex-col gap-1.5 pb-2 border-b border-glass-border/70 bg-editor-panel/95 backdrop-blur-md -mx-2 px-2 pt-0.5">
-              <VideoUploader ref={uploaderRef} onFilesAdded={onFilesAdded} remainingSlots={MAX_MEDIA_FILES - files.length} compact />
+              <VideoUploader
+                ref={uploaderRef}
+                onFilesAdded={onFilesAdded}
+                remainingSlots={MAX_MEDIA_FILES - files.filter((f) => f.mediaType !== 'audio').length}
+                totalMediaBytes={files.reduce((sum, file) => sum + (file.mediaFingerprint?.size || 0), 0)}
+                compact
+              />
+              {onImportAudioFiles && (
+                <button
+                  type="button"
+                  onClick={onImportAudioFiles}
+                  className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-xl border border-glass-border bg-glass-panel hover:border-signal/40 hover:bg-signal/10 text-[11px] font-medium text-ink-muted hover:text-signal transition-colors focus-ring"
+                  title="Importar música, efectos o voz en off (.mp3, .wav, .m4a, .ogg, .flac)"
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                    <path d="M4.5 9.2V3.2l5-1v6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx="3.3" cy="9.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
+                    <circle cx="8.3" cy="8.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
+                  </svg>
+                  Añadir audio (BGM / SFX)
+                </button>
+              )}
               {backend.capabilities.youtubeEnabled && (
                 <YouTubeImporter onFilesAdded={onFilesAdded} currentFileCount={files.length} compact />
               )}
@@ -351,10 +395,11 @@ export default memo(function LeftSidebar({
             <FilePool
               files={files}
               onAddClip={onAddClip}
+              onAddAudioClip={onAddAudioClip}
               onPreviewFile={onPreviewFile}
               onDeleteFile={onDeleteFile}
               onRequestRelink={(file) => {
-                if (backend.project?.relinkMediaFile && onRelinkFile) {
+                if (onRelinkFile) {
                   void onRelinkFile(file);
                 } else {
                   uploaderRef.current?.openFilePicker();
@@ -677,6 +722,153 @@ export default memo(function LeftSidebar({
           </div>
         )}
 
+        {activeTab === 'images' && (
+          <div className="flex flex-col gap-2.5 animate-fade-in">
+            <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Imágenes y stickers</div>
+              <button
+                type="button"
+                disabled={!activeClip || !onImportImageLayers}
+                onClick={() => { void onImportImageLayers?.(); }}
+                className="w-full h-9 px-3 rounded-xl border border-dashed border-accent/45 bg-accent/10 hover:bg-accent/20 text-xs font-semibold text-signal disabled:opacity-45 transition-colors focus-ring inline-flex items-center justify-center gap-1.5"
+                title="Importar PNG, JPG o WebP (máx. 15 MB)"
+              >
+                <PlusIcon />
+                Añadir imagen / sticker
+              </button>
+              <p className="text-[10px] text-ink-muted leading-snug">
+                PNG transparente, portadas o logos (máx. 15 MB). Arrastra o redimensiona directo en el lienzo.
+              </p>
+            </div>
+
+            {projectImageAssets.length > 0 && activeClip && onAddImageFromAsset && (
+              <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2">
+                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Usadas en el proyecto</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {projectImageAssets.map((asset) => (
+                    <button
+                      key={asset.assetId}
+                      type="button"
+                      onClick={() => onAddImageFromAsset(asset)}
+                      title={`Añadir «${asset.name}» al clip activo`}
+                      className="group relative aspect-square rounded-lg overflow-hidden bg-black/35 border border-glass-border hover:border-signal/60 transition-colors focus-ring"
+                    >
+                      <img src={asset.src} alt={asset.name} className="w-full h-full object-contain p-1" />
+                      <span className="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-black/75 text-[9px] text-ink truncate opacity-0 group-hover:opacity-100 transition-opacity">
+                        {asset.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeClip && stackedImages.length > 0 && (
+              <div className="rounded-xl bg-glass-panel border border-glass-border overflow-hidden">
+                <div className="flex items-center justify-between px-2.5 py-2 border-b border-glass-border bg-black/15">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Capas de imagen</span>
+                  <span className="text-[10px] font-mono text-ink-subtle">{stackedImages.length}</span>
+                </div>
+                <div className="p-1.5 flex flex-col gap-1">
+                  {stackedImages.map(({ layer, index }) => {
+                    const selected = layer.id === selectedImageId;
+                    return (
+                      <div
+                        key={layer.id}
+                        className={[
+                          'flex items-center gap-1.5 rounded-lg border px-1.5 py-1 transition-colors',
+                          selected ? 'bg-accent/15 border-accent/40' : 'bg-black/15 border-glass-border/70',
+                        ].join(' ')}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectImage?.(layer.id)}
+                          aria-pressed={selected}
+                          className="flex-1 min-w-0 flex items-center gap-1.5 text-left focus-ring rounded"
+                        >
+                          <img src={layer.src} alt="" className="w-6 h-6 rounded object-cover bg-black/40 shrink-0" />
+                          <span className={[
+                            'truncate text-[11px] font-medium',
+                            layer.hidden ? 'line-through text-ink-subtle' : (selected ? 'text-signal' : 'text-ink'),
+                          ].join(' ')}>
+                            {layer.name}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateImageLayer?.(layer.id, { hidden: !layer.hidden })}
+                          title={layer.hidden ? 'Mostrar imagen' : 'Ocultar imagen'}
+                          aria-label={layer.hidden ? 'Mostrar imagen' : 'Ocultar imagen'}
+                          className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 focus-ring text-[10px]"
+                        >
+                          {layer.hidden ? '○' : '●'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onReorderImageLayer?.(layer.id, 1)}
+                          disabled={index === activeImages.length - 1}
+                          title="Subir capa"
+                          aria-label="Subir capa"
+                          className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-ink disabled:opacity-25 focus-ring"
+                        >
+                          <LayerArrow direction={1} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onReorderImageLayer?.(layer.id, -1)}
+                          disabled={index === 0}
+                          title="Bajar capa"
+                          aria-label="Bajar capa"
+                          className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-ink disabled:opacity-25 focus-ring"
+                        >
+                          <LayerArrow direction={-1} />
+                        </button>
+                        {clips && clips.length > 1 && onCopyImageLayerToAll && (
+                          <button
+                            type="button"
+                            onClick={() => onCopyImageLayerToAll(layer.id)}
+                            title="Copiar a todos los clips"
+                            aria-label="Copiar imagen a todos los clips"
+                            className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-signal hover:bg-white/5 focus-ring text-[10px]"
+                          >
+                            ⧉
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateImageLayer?.(layer.id)}
+                          title="Duplicar"
+                          aria-label="Duplicar imagen"
+                          className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 focus-ring text-[10px]"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteImageLayer?.(layer.id)}
+                          title="Eliminar"
+                          aria-label="Eliminar imagen"
+                          className="w-6 h-6 rounded flex items-center justify-center text-ink-muted hover:text-flare-soft hover:bg-flare/15 focus-ring text-[11px]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeClip && activeImages.length === 0 && (
+              <div className="p-3 rounded-xl bg-glass-panel border border-dashed border-glass-border">
+                <p className="text-[11px] text-ink-muted text-center leading-relaxed">
+                  Este clip aún no tiene imágenes ni stickers.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'templates' && (
           <TemplatesPanel
             templates={templates}
@@ -714,29 +906,17 @@ export default memo(function LeftSidebar({
               </div>
 
               <div className="pt-2 border-t border-glass-border/70 flex flex-col gap-2">
-                <label className="toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={meta?.blurEnabled !== false}
-                    onChange={(event) => updateCanvasMeta('blurEnabled', event.target.checked)}
-                  />
-                  Fondo desenfocado
-                </label>
-                {meta?.blurEnabled !== false && (
-                  <div className="flex items-center gap-2">
-                    <span className="control-label w-16 shrink-0">Intensidad</span>
-                    <RangeSlider
-                      min="0"
-                      max="120"
-                      step="5"
-                      value={meta?.blur ?? 30}
-                      onChange={(event) => updateCanvasMeta('blur', Number(event.target.value))}
-                      className="flex-1 min-w-0"
-                      aria-label="Intensidad del desenfoque global"
-                    />
-                    <span className="control-value">{meta?.blur ?? 30}</span>
-                  </div>
-                )}
+                <CanvasBackgroundControls
+                  meta={meta}
+                  onChangeBackground={(background, extra) => {
+                    onMetaChange?.((prev) => ({
+                      ...(prev || DEFAULT_META),
+                      background,
+                      ...(extra?.blurEnabled !== undefined ? { blurEnabled: extra.blurEnabled } : {}),
+                    }));
+                  }}
+                  onChangeBlur={(blur) => updateCanvasMeta('blur', blur)}
+                />
               </div>
 
               <div className="pt-2 border-t border-glass-border/70 flex flex-col gap-2">
@@ -788,10 +968,11 @@ export default memo(function LeftSidebar({
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <label className="toggle-row">
+                  <label className="toggle-row opacity-100">
                     <input
                       type="checkbox"
                       checked={Boolean(meta?.frameBorder)}
+                      disabled={resolveProjectBackground(meta).mode === 'cover'}
                       onChange={(event) => updateCanvasMeta('frameBorder', event.target.checked)}
                     />
                     Marco editorial 16:9

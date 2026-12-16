@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react';
 
-export type ToolRailId = 'media' | 'text' | 'templates' | 'canvas';
+export type ToolRailId = 'media' | 'text' | 'images' | 'templates' | 'canvas';
 
 export interface ToolRailProps {
   activeTool: string;
@@ -32,6 +32,17 @@ const TOOLS: ReadonlyArray<ToolRailItem> = [
     icon: (
       <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
         <path d="M4 4.5h12M10 4.5v11M7.5 15.5h5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    id: 'images',
+    label: 'Imágenes',
+    icon: (
+      <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+        <rect x="2.5" y="3.5" width="15" height="13" rx="2.2" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="7" cy="7.5" r="1.4" fill="currentColor" />
+        <path d="M3.5 14l4.2-3.5 2.8 2.2 3-3 4 4.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     ),
   },

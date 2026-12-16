@@ -1,22 +1,38 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
 import type {
+  AppPrefKey,
   BackendAdapter,
   ExportProgressUpdate,
   HealthInfo,
+  MediaCacheEntry,
+  MediaCacheKeyInput,
+  MediaCachePatch,
   MediaFileMeta,
   NativeDropHandlers,
   NativeMediaQuota,
+  PickedImageAsset,
+  ProjectFilePayload,
+  ProjectStorageKind,
+  ProjectSummary,
+  RecordExternalProjectInput,
+  RelinkedFolderMatch,
+  SaveLibraryProjectInput,
   TauriExportPayload,
   Unsubscribe,
   YoutubeHealth,
   YoutubeJob,
   YoutubeProgressUpdate,
 } from './adapter.ts';
+import { MAX_AUDIO_TRACK_CLIPS } from '../audioTracks.ts';
 import { commands, events } from './bindings.ts';
-import { extractMediaMetadata, validateMediaFile } from '../mediaImport.ts';
+import { MAX_MEDIA_FILES } from '../mediaImport.ts';
+
+const MAX_EXPORT_MEDIA_FILES = MAX_MEDIA_FILES + MAX_AUDIO_TRACK_CLIPS;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
 
 function asError(error: unknown): Error {
   if (error instanceof Error) return error;
@@ -59,6 +75,20 @@ async function callCommand<T>(names: string | string[], ...args: unknown[]): Pro
   return unwrapSpectaResult(await (fn as (...a: unknown[]) => Promise<T>)(...args));
 }
 
+async function callOptionalCommand<T>(
+  spectaName: string,
+  tauriCmd: string,
+  invokeArgs: Record<string, unknown>,
+  argList: unknown[],
+): Promise<T> {
+  const table = commands as unknown as Record<string, AnyCommand | undefined>;
+  const bound = table[spectaName];
+  if (typeof bound === 'function') {
+    return unwrapSpectaResult(await (bound as (...a: unknown[]) => Promise<T>)(...argList));
+  }
+  return unwrapSpectaResult(await invoke<T>(tauriCmd, invokeArgs));
+}
+
 function isAndroidTauriRuntime(): boolean {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
@@ -95,9 +125,9 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-const MAX_VIDEO_FILES = 10;
-const MAX_RATING_OVERLAY_FILES = 60;
-const MAX_TEXT_OVERLAY_FILES = 180;
+const MAX_RATING_OVERLAY_FILES = 120;
+const MAX_IMAGE_OVERLAY_FILES = 360;
+const MAX_TEXT_OVERLAY_FILES = 360;
 const MAX_OVERLAY_FILE_BYTES = 20 * 1024 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -115,11 +145,17 @@ function validateOverlayQuotas(kind: string, overlays: Uint8Array[], maxCount: n
   });
 }
 
-function validateExportQuotas(payload: TauriExportPayload, rating: Uint8Array[], text: Uint8Array[]): void {
-  if (payload.mediaIds.length > MAX_VIDEO_FILES) {
-    throw new Error(`Hay demasiados archivos de video. El máximo es ${MAX_VIDEO_FILES}.`);
+function validateExportQuotas(
+  payload: TauriExportPayload,
+  rating: Uint8Array[],
+  image: Uint8Array[],
+  text: Uint8Array[],
+): void {
+  if (payload.mediaIds.length > MAX_EXPORT_MEDIA_FILES) {
+    throw new Error(`Hay demasiados archivos multimedia. El máximo es ${MAX_EXPORT_MEDIA_FILES}.`);
   }
   validateOverlayQuotas('de ranking', rating, MAX_RATING_OVERLAY_FILES);
+  validateOverlayQuotas('de imagen', image, MAX_IMAGE_OVERLAY_FILES);
   validateOverlayQuotas('de texto', text, MAX_TEXT_OVERLAY_FILES);
 }
 
@@ -133,10 +169,6 @@ function eventJobId(payload: Record<string, unknown>): string {
   return String(payload.jobId ?? payload.job_id ?? '');
 }
 
-function isTauriExportPayload(value: FormData | TauriExportPayload): value is TauriExportPayload {
-  return !(value instanceof FormData) && Array.isArray((value as TauriExportPayload).mediaIds);
-}
-
 function basenameOf(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
@@ -148,9 +180,18 @@ function createAbortError(): Error {
   return err;
 }
 
-async function probeNativeMedia(mediaId: string): Promise<{ duration: number } | null> {
+async function probeNativeMedia(
+  mediaId: string,
+): Promise<{ duration: number; hasAudio?: boolean; width?: number; height?: number } | null> {
   const probe = await callCommand<Awaited<ReturnType<typeof commands.probeMedia>>>('probeMedia', mediaId).catch(() => null);
-  return probe ? { duration: probe.duration || 0 } : null;
+  return probe
+    ? {
+        duration: probe.duration || 0,
+        hasAudio: Boolean(probe.hasAudio),
+        width: probe.width || 0,
+        height: probe.height || 0,
+      }
+    : null;
 }
 
 async function extractNativeWaveform(mediaId: string, numPeaks = 200): Promise<number[] | null> {
@@ -161,6 +202,46 @@ async function getNativeFingerprint(mediaId: string): Promise<{ size: number; mt
   const fingerprint = await callCommand<Awaited<ReturnType<typeof commands.mediaFingerprint>>>('mediaFingerprint', mediaId).catch(() => null);
   if (!fingerprint) return null;
   return { size: fingerprint.size, mtimeMs: fingerprint.mtimeMs ?? undefined };
+}
+
+function normalizeCacheKey(key: MediaCacheKeyInput) {
+  return {
+    name: key.name ?? null,
+    sourcePath: key.sourcePath ?? null,
+    sourceUri: key.sourceUri ?? null,
+    size: key.size,
+    mtimeMs: key.mtimeMs ?? null,
+  };
+}
+
+async function getMediaCache(key: MediaCacheKeyInput): Promise<MediaCacheEntry | null> {
+  if (!key || !Number.isFinite(key.size) || key.size <= 0) return null;
+  const payload = normalizeCacheKey(key);
+  const raw = await callOptionalCommand<MediaCacheEntry | null>(
+    'getMediaCache',
+    'get_media_cache',
+    { key: payload },
+    [payload],
+  ).catch(() => null);
+  if (!raw || typeof raw !== 'object') return null;
+  return raw;
+}
+
+async function putMediaCache(key: MediaCacheKeyInput, patch: MediaCachePatch): Promise<void> {
+  if (!key || !Number.isFinite(key.size) || key.size <= 0) return;
+  const keyPayload = normalizeCacheKey(key);
+  const patchPayload = {
+    duration: patch.duration ?? null,
+    thumbnail: patch.thumbnail ?? null,
+    waveform: patch.waveform ?? null,
+    frames: patch.frames ?? {},
+  };
+  await callOptionalCommand<null>(
+    'putMediaCache',
+    'put_media_cache',
+    { key: keyPayload, patch: patchPayload },
+    [keyPayload, patchPayload],
+  ).catch(() => {});
 }
 
 async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Promise<MediaFileMeta[]> {
@@ -200,7 +281,7 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
       : candidatePaths.length;
     if (newAdditionsCount > remainingSlots) {
       if (remainingSlots <= 0) {
-        throw new Error(`La biblioteca ya contiene el máximo de ${MAX_VIDEO_FILES} archivos.`);
+        throw new Error(`La biblioteca ya contiene el máximo de ${MAX_MEDIA_FILES} archivos.`);
       }
       throw new Error(
         `Se encontraron ${candidatePaths.length} videos. Solo puedes añadir ${remainingSlots} video${remainingSlots === 1 ? '' : 's'} más. Selecciona menos archivos o una carpeta más pequeña.`,
@@ -211,18 +292,48 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
   const registered = await callCommand<NativeRegisteredMediaItem[]>('registerMediaPaths', candidatePaths);
   const metas: MediaFileMeta[] = [];
   for (const item of registered) {
-    const [probe, waveform, fingerprint] = await Promise.all([
-      probeNativeMedia(item.mediaId),
-      extractNativeWaveform(item.mediaId, 200),
-      getNativeFingerprint(item.mediaId),
+    const fingerprint = await getNativeFingerprint(item.mediaId);
+    const cacheKey: MediaCacheKeyInput | null = fingerprint
+      ? {
+          name: item.name,
+          sourcePath: item.sourcePath,
+          sourceUri: item.sourceUri ?? undefined,
+          size: fingerprint.size,
+          mtimeMs: fingerprint.mtimeMs,
+        }
+      : null;
+    const cached = cacheKey ? await getMediaCache(cacheKey) : null;
+    const hasCachedDuration = typeof cached?.duration === 'number' && cached.duration > 0;
+    const hasCachedWaveform = Array.isArray(cached?.waveform) && cached.waveform.length > 0;
+
+    const isLikelyAudio = AUDIO_EXT_RE.test(item.name || item.sourcePath || '');
+    const [probe, waveform] = await Promise.all([
+      hasCachedDuration
+        ? Promise.resolve<{ duration: number; hasAudio?: boolean; width?: number; height?: number }>({
+            duration: cached?.duration as number,
+            ...(isLikelyAudio ? { hasAudio: true, width: 0, height: 0 } : {}),
+          })
+        : probeNativeMedia(item.mediaId),
+      hasCachedWaveform
+        ? Promise.resolve(cached?.waveform as number[])
+        : extractNativeWaveform(item.mediaId, 200),
     ]);
+    const duration = probe?.duration || 0;
+    const isAudioOnly = isLikelyAudio || ((probe?.width ?? 0) === 0 && (probe?.height ?? 0) === 0 && Boolean(probe?.hasAudio));
+    if (cacheKey && ((!hasCachedDuration && duration > 0) || (!hasCachedWaveform && waveform && waveform.length > 0))) {
+      void putMediaCache(cacheKey, {
+        ...(!hasCachedDuration && duration > 0 ? { duration } : {}),
+        ...(!hasCachedWaveform && waveform && waveform.length > 0 ? { waveform } : {}),
+      });
+    }
     metas.push({
-      file: null,
       url: item.url,
-      duration: probe?.duration || 0,
-      thumbnail: null,
+      duration,
+      thumbnail: cached?.thumbnail || null,
       waveform,
-      filmstrip: null,
+      ...(cached?.frames && Object.keys(cached.frames).length > 0 ? { cachedFrames: cached.frames } : {}),
+      mediaType: isAudioOnly ? 'audio' : 'video',
+      hasAudio: probe?.hasAudio ?? true,
       name: item.name,
       mediaId: item.mediaId,
       sourcePath: item.sourcePath,
@@ -234,24 +345,20 @@ async function expandAndRegister(paths: string[], quota?: NativeMediaQuota): Pro
 }
 
 async function createExportJob(
-  payload: FormData | TauriExportPayload,
+  payload: TauriExportPayload,
   signal: AbortSignal | null,
   onUploadProgress?: (fraction: number) => void,
 ): Promise<string> {
-  if (!isTauriExportPayload(payload)) {
-    throw new Error(IS_ANDROID
-      ? 'Importa los videos desde el selector de la galería para exportarlos sin subir copias.'
-      : 'En la app de escritorio importa los videos con el diálogo nativo o arrastrándolos a la ventana para exportar sin subirlos.');
-  }
   if (signal?.aborted) throw createAbortError();
 
-  const [ratingOverlays, textOverlays] = await Promise.all([
+  const [ratingOverlays, imageOverlays, textOverlays] = await Promise.all([
     Promise.all(payload.ratingOverlays.map(blobToRawBytes)),
+    Promise.all((payload.imageOverlays || []).map(blobToRawBytes)),
     Promise.all(payload.textOverlays.map(blobToRawBytes)),
   ]);
-  validateExportQuotas(payload, ratingOverlays, textOverlays);
+  validateExportQuotas(payload, ratingOverlays, imageOverlays, textOverlays);
 
-  const totalOverlays = ratingOverlays.length + textOverlays.length;
+  const totalOverlays = ratingOverlays.length + imageOverlays.length + textOverlays.length;
   let stagingId: string | null = null;
 
   try {
@@ -265,7 +372,7 @@ async function createExportJob(
       stagingId = resolvedStagingId;
       let uploaded = 0;
 
-      const uploadOverlay = async (kind: 'rating' | 'text', index: number, bytes: Uint8Array) => {
+      const uploadOverlay = async (kind: 'rating' | 'image' | 'text', index: number, bytes: Uint8Array) => {
         if (signal?.aborted) throw createAbortError();
         if (IS_ANDROID) {
           // Android WebView no expone cuerpos POST al custom protocol IPC y cae a postMessage JSON.
@@ -291,6 +398,9 @@ async function createExportJob(
       for (let index = 0; index < ratingOverlays.length; index += 1) {
         await uploadOverlay('rating', index, ratingOverlays[index]);
       }
+      for (let index = 0; index < imageOverlays.length; index += 1) {
+        await uploadOverlay('image', index, imageOverlays[index]);
+      }
       for (let index = 0; index < textOverlays.length; index += 1) {
         await uploadOverlay('text', index, textOverlays[index]);
       }
@@ -303,6 +413,7 @@ async function createExportJob(
     const started = await callCommand<{ jobId: string }>(['startExportCommand', 'startExport'], {
       mediaIds: payload.mediaIds,
       clips: payload.clips,
+      audioTrack: payload.audioTrack,
       transitions: payload.transitions,
       meta: payload.meta,
       exportConfig: payload.exportConfig,
@@ -436,7 +547,6 @@ async function fetchYoutubeFile(jobId: string, signal?: AbortSignal) {
   const url = typeof raw.url === 'string' ? raw.url : undefined;
   const sourcePath = typeof raw.sourcePath === 'string' ? raw.sourcePath : (typeof raw.source_path === 'string' ? raw.source_path : (typeof raw.path === 'string' ? raw.path : undefined));
   return {
-    blob: null,
     name,
     mediaId,
     url,
@@ -444,17 +554,6 @@ async function fetchYoutubeFile(jobId: string, signal?: AbortSignal) {
     mimeType: typeof raw.mimeType === 'string' ? raw.mimeType : (typeof raw.mime_type === 'string' ? raw.mime_type : undefined),
     size: typeof raw.size === 'number' ? raw.size : undefined,
   };
-}
-
-function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function extractNativeThumbnail(
@@ -481,8 +580,6 @@ export const tauriBackend: BackendAdapter = {
   },
   health: fetchHealth,
   media: {
-    validateFile: (file) => validateMediaFile(file),
-    extractMetadata: (file) => extractMediaMetadata(file),
     registerNativePaths: (paths, quota) => expandAndRegister(paths, quota),
     pickNativeMedia: async (quota) => {
       if (IS_ANDROID) {
@@ -499,6 +596,42 @@ export const tauriBackend: BackendAdapter = {
       if (!selected) return [];
       const paths = Array.isArray(selected) ? selected : [selected];
       return expandAndRegister(paths, quota);
+    },
+    pickNativeAudio: async (quota) => {
+      if (IS_ANDROID) {
+        const uris = await callOptionalCommand<string[]>(
+          'pickNativeAudio',
+          'pick_native_audio',
+          {},
+          [],
+        );
+        if (!Array.isArray(uris) || uris.length === 0) return [];
+        return expandAndRegister(uris, quota);
+      }
+      const selected = await openDialog({
+        multiple: true,
+        directory: false,
+        filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus'] }],
+      });
+      if (!selected) return [];
+      const paths = Array.isArray(selected) ? selected : [selected];
+      return expandAndRegister(paths, quota);
+    },
+    pickNativeImages: async () => {
+      const list = await callOptionalCommand<Array<Record<string, unknown>>>(
+        'pickNativeImages',
+        'pick_native_images',
+        {},
+        [],
+      );
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((item) => item && typeof item.dataUrl === 'string')
+        .map((item): PickedImageAsset => ({
+          name: typeof item.name === 'string' && item.name ? item.name : 'imagen.png',
+          dataUrl: String(item.dataUrl),
+          size: typeof item.size === 'number' ? item.size : 0,
+        }));
     },
     ...(IS_ANDROID ? {} : {
       pickNativeFolder: async (quota: NativeMediaQuota | undefined) => {
@@ -538,22 +671,15 @@ export const tauriBackend: BackendAdapter = {
     ...(IS_ANDROID ? {} : { extractNativeThumbnail }),
     getNativeFingerprint,
     releaseNativeMedia: async (mediaId) => { await callCommand('releaseMedia', mediaId); },
+    getMediaCache,
+    putMediaCache,
   },
   export: {
     createJob: createExportJob,
     getJob: getExportJob,
     subscribe: subscribeToExport,
     cancel: async (jobId) => { await callCommand('cancelExport', jobId); },
-    download: async () => {
-      throw new Error(IS_ANDROID
-        ? 'En Android el video se guarda directamente en Movies/Codecut.'
-        : 'En la app de escritorio el video se guarda con «Guardar como…», sin descargarlo al navegador.');
-    },
-    triggerDownload: (jobId, filename) => {
-      void callCommand<string | null>('saveExport', jobId, filename).catch(() => {});
-    },
     saveExport: (jobId, filename) => callCommand<string | null>('saveExport', jobId, filename),
-    saveBlob,
   },
   youtube: {
     health: async (): Promise<YoutubeHealth> => {
@@ -588,7 +714,149 @@ export const tauriBackend: BackendAdapter = {
   },
   project: {
     saveProjectFile: (suggestedName, contents) => callCommand<string | null>('saveProjectFile', suggestedName, contents),
-    openProjectFile: () => callCommand<Awaited<ReturnType<typeof commands.openProjectFile>>>('openProjectFile'),
+    writeProjectPath: async (path, contents) => {
+      await callOptionalCommand<null>('writeProjectPath', 'write_project_path', { path, contents }, [path, contents]);
+    },
+    openProjectFile: async () => {
+      const opened = await callCommand<{ name: string; contents: string; path?: string | null } | null>('openProjectFile');
+      if (!opened) return null;
+      return {
+        name: opened.name,
+        contents: opened.contents,
+        ...(opened.path ? { path: opened.path } : {}),
+      };
+    },
+    openProjectAtPath: async (path) => {
+      const opened = await callOptionalCommand<{ name: string; contents: string; path?: string | null }>(
+        'openProjectAtPath',
+        'open_project_at_path',
+        { path },
+        [path],
+      );
+      return {
+        name: opened.name,
+        contents: opened.contents,
+        ...(opened.path ? { path: opened.path } : {}),
+      };
+    },
+    takePendingOpenProject: async () => {
+      const pending = await callOptionalCommand<{ name: string; contents: string; path?: string | null } | null>(
+        'takePendingOpenProject',
+        'take_pending_open_project',
+        {},
+        [],
+      ).catch(() => null);
+      if (!pending) return null;
+      return {
+        name: pending.name,
+        contents: pending.contents,
+        ...(pending.path ? { path: pending.path } : {}),
+      } satisfies ProjectFilePayload;
+    },
+    onOpenProjectRequested: (onOpen) => {
+      let unlisten: (() => void) | null = null;
+      let closed = false;
+      const startListening = () => {
+        try {
+          return pickEvent('openProjectRequested').listen((event: unknown) => {
+            const payload = normalizeEvent<{ path?: string }>(event);
+            if (typeof payload.path === 'string' && payload.path) onOpen(payload.path);
+          });
+        } catch {
+          return listen<{ path?: string }>('open-project-requested', (event) => {
+            if (typeof event.payload?.path === 'string' && event.payload.path) {
+              onOpen(event.payload.path);
+            }
+          });
+        }
+      };
+      startListening()
+        .then((fn) => {
+          if (closed) fn();
+          else unlisten = fn;
+        })
+        .catch(() => {});
+      return () => {
+        closed = true;
+        unlisten?.();
+      };
+    },
+    listProjects: () => callOptionalCommand<ProjectSummary[]>('listProjects', 'list_projects', {}, []),
+    loadLibraryProject: (projectId) => callOptionalCommand<string>(
+      'loadLibraryProject',
+      'load_library_project',
+      { projectId },
+      [projectId],
+    ),
+    saveLibraryProject: (input: SaveLibraryProjectInput) => callOptionalCommand<ProjectSummary>(
+      'saveLibraryProject',
+      'save_library_project',
+      { input },
+      [input],
+    ),
+    recordExternalProject: (input: RecordExternalProjectInput) => callOptionalCommand<ProjectSummary>(
+      'recordExternalProject',
+      'record_external_project',
+      { input },
+      [input],
+    ),
+    deleteLibraryProject: (projectId: string, kind: ProjectStorageKind) => callOptionalCommand<boolean>(
+      'deleteLibraryProject',
+      'delete_library_project',
+      { projectId, kind },
+      [projectId, kind],
+    ),
+    duplicateLibraryProject: (projectId: string, newId: string, newName: string) => callOptionalCommand<ProjectSummary>(
+      'duplicateLibraryProject',
+      'duplicate_library_project',
+      { projectId, newId, newName },
+      [projectId, newId, newName],
+    ),
+    renameLibraryProject: (projectId: string, newName: string) => callOptionalCommand<ProjectSummary | null>(
+      'renameLibraryProject',
+      'rename_library_project',
+      { projectId, newName },
+      [projectId, newName],
+    ),
+    saveProjectCover: async (projectId: string, dataUrl: string) => {
+      await callOptionalCommand<null>('saveProjectCover', 'save_project_cover', { projectId, dataUrl }, [projectId, dataUrl]);
+    },
+    saveProjectAsset: async (projectId: string, assetId: string, dataUrl: string) => {
+      await callOptionalCommand<null>(
+        'saveProjectAsset',
+        'save_project_asset',
+        { projectId, assetId, dataUrl },
+        [projectId, assetId, dataUrl],
+      );
+    },
+    loadProjectAsset: (projectId: string, assetId: string) => callOptionalCommand<string | null>(
+      'loadProjectAsset',
+      'load_project_asset',
+      { projectId, assetId },
+      [projectId, assetId],
+    ),
+    saveProjectAutosave: async (projectId: string, contents: string) => {
+      await callOptionalCommand<null>(
+        'saveProjectAutosave',
+        'save_project_autosave',
+        { projectId, contents },
+        [projectId, contents],
+      );
+    },
+    loadProjectAutosave: (projectId: string) => callOptionalCommand<string | null>(
+      'loadProjectAutosave',
+      'load_project_autosave',
+      { projectId },
+      [projectId],
+    ),
+    clearProjectAutosave: async (projectId: string) => {
+      await callOptionalCommand<null>(
+        'clearProjectAutosave',
+        'clear_project_autosave',
+        { projectId },
+        [projectId],
+      );
+    },
     saveAutosave: async (contents) => { await callCommand('saveAutosave', contents); },
     loadAutosave: () => callCommand<string | null>('loadAutosave'),
     clearAutosave: async () => { await callCommand('clearAutosave'); },
@@ -610,6 +878,35 @@ export const tauriBackend: BackendAdapter = {
         sourcePath: registered.sourcePath,
         sourceUri: registered.sourceUri ?? undefined,
       };
+    },
+    ...(IS_ANDROID ? {} : {
+      relinkMediaFolder: async (entries) => {
+        const payload = entries.map((entry) => ({
+          fileId: entry.fileId,
+          name: entry.name,
+          expectedSize: entry.expectedSize ?? null,
+        }));
+        const matches = await callOptionalCommand<Array<{
+          fileId: string;
+          media: NativeRegisteredMediaItem;
+        }>>('relinkMediaFolder', 'relink_media_folder', { missingEntries: payload }, [payload]);
+        return matches.map((item) => ({
+          fileId: item.fileId,
+          media: {
+            mediaId: item.media.mediaId,
+            url: item.media.url,
+            name: item.media.name,
+            sourcePath: item.media.sourcePath,
+            sourceUri: item.media.sourceUri ?? undefined,
+          },
+        })) satisfies RelinkedFolderMatch[];
+      },
+    }),
+  },
+  prefs: {
+    readPref: (key: AppPrefKey) => callOptionalCommand<string | null>('readAppPref', 'read_app_pref', { key }, [key]),
+    writePref: async (key: AppPrefKey, contents: string) => {
+      await callOptionalCommand<null>('writeAppPref', 'write_app_pref', { key, contents }, [key, contents]);
     },
   },
 };

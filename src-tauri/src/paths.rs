@@ -79,6 +79,39 @@ pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+pub fn media_cache_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().app_cache_dir().map_err(|error| {
+        tracing::error!(error = %error, "No se pudo resolver la carpeta de caché");
+        "No se pudo preparar la carpeta de caché de medios.".to_string()
+    })?;
+    let root = base.join("media-cache");
+    std::fs::create_dir_all(&root).map_err(|error| {
+        tracing::error!(error = %error, "No se pudo crear la carpeta de caché de medios");
+        "No se pudo preparar la carpeta de caché de medios.".to_string()
+    })?;
+    Ok(root)
+}
+
+pub fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    let Some(parent) = target.parent() else {
+        return Err("La ruta de destino no es válida.".to_string());
+    };
+    let Some(file_name) = target.file_name().and_then(|value| value.to_str()) else {
+        return Err("El nombre del archivo de destino no es válido.".to_string());
+    };
+    std::fs::create_dir_all(parent).map_err(crate::errors::public_error)?;
+    let temp = parent.join(format!("{file_name}.{}.tmp", uuid::Uuid::new_v4()));
+    if let Err(error) = std::fs::write(&temp, bytes) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(crate::errors::public_error(error));
+    }
+    if let Err(error) = std::fs::rename(&temp, target) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(crate::errors::public_error(error));
+    }
+    Ok(())
+}
+
 pub fn cleanup_orphan_temp_dirs(root: &Path) {
     let Ok(canonical_root) = std::fs::canonicalize(root) else {
         return;

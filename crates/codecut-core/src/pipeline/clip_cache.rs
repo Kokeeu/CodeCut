@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::CoreError;
-use crate::model::clip::{normalize_crop, normalize_transform, ClipExport};
+use crate::model::clip::{normalize_clip_color, normalize_crop, normalize_transform, ClipExport};
 use crate::model::export::{EncodingSettings, MetaExport};
 use crate::pipeline::text_graph::color_to_hex;
 use crate::temp::strip_windows_verbatim_prefix;
@@ -18,9 +18,9 @@ use crate::temp::strip_windows_verbatim_prefix;
 pub const CLIP_CACHE_DIR_NAME: &str = "clip-cache";
 pub const DEFAULT_CLIP_CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_NEW_CACHED_CLIPS_PER_EXPORT: usize = 4;
-const CLIP_CACHE_SCHEMA_VERSION: &str = "clip-base-v1";
+const CLIP_CACHE_SCHEMA_VERSION: &str = "clip-base-v3";
 
-fn sha256_hex(input: &[u8]) -> String {
+pub fn sha256_hex(input: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a_2f98,
         0x7137_4491,
@@ -193,6 +193,7 @@ pub fn compute_clip_base_hash(
     source_path: &Path,
     meta: &MetaExport,
     encoding: &EncodingSettings,
+    normalized_gain_db: Option<f64>,
 ) -> Option<String> {
     let metadata = fs::metadata(source_path).ok()?;
     if !metadata.is_file() {
@@ -210,6 +211,8 @@ pub fn compute_clip_base_hash(
 
     let crop = normalize_crop(clip.crop.as_ref());
     let transform = normalize_transform(clip.transform.as_ref());
+    let color = normalize_clip_color(clip.color.as_ref());
+    let background = meta.resolved_background();
     let audio = clip.audio.unwrap_or_default();
     let safe_volume = match audio.volume {
         Some(value) if value.is_finite() => value.clamp(0.0, 2.0),
@@ -244,8 +247,11 @@ pub fn compute_clip_base_hash(
     let speed = clip.speed_value();
     let has_audio = clip.has_audio.unwrap_or(true);
 
+    let safe_gain_db = normalized_gain_db
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0);
     let payload = format!(
-        "{CLIP_CACHE_SCHEMA_VERSION}\0{}\0{}\0{mtime_ms}\0{}x{}@{}\0{source_start:.6}:{source_end:.6}:{speed:.6}\0{:.6},{:.6},{:.6},{:.6}\0{:.6},{:.6},{:.6}\0{layout}\0{intro_end}\0{has_audio}:{}:{safe_volume:.6}:{fade_in:.6}:{fade_out:.6}\0{}:{blur_sigma:.6}:{}:{frame_border_color}",
+        "{CLIP_CACHE_SCHEMA_VERSION}\0{}\0{}\0{mtime_ms}\0{}x{}@{}\0{source_start:.6}:{source_end:.6}:{speed:.6}\0{:.6},{:.6},{:.6},{:.6}\0{:.6},{:.6},{:.6}\0{:.3},{:.3},{:.3},{:.3}\0{layout}\0{intro_end}\0{has_audio}:{}:{}:{safe_gain_db:.3}:{safe_volume:.6}:{fade_in:.6}:{fade_out:.6}\0{}:{blur_sigma:.6}:{}:{}:{}:{:.1}:{}:{frame_border_color}",
         canonical_source.to_string_lossy(),
         metadata.len(),
         encoding.width,
@@ -258,8 +264,17 @@ pub fn compute_clip_base_hash(
         transform.x,
         transform.y,
         transform.scale,
+        color.brightness,
+        color.contrast,
+        color.saturation,
+        color.vignette,
         audio.mute,
-        meta.blur_enabled_resolved(),
+        audio.normalize,
+        background.mode.key(),
+        background.color,
+        background.gradient_from,
+        background.gradient_to,
+        background.gradient_angle,
         meta.frame_border,
     );
     Some(sha256_hex(payload.as_bytes()))

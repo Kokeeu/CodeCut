@@ -7,6 +7,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod gpu;
+pub mod loudness;
 pub mod probe;
 pub mod process;
 pub mod runner;
@@ -23,7 +24,7 @@ use codecut_core::model::export::VideoEncoder;
 use codecut_core::temp::UserMediaPath;
 use codecut_core::traits::{
     BinaryResolver, CancellationFlag, DownloaderEngine, JsRuntimeInfo, JsRuntimeKind, LogCallback,
-    MediaEngine, MediaProbeInfo, ProgressCallback, YoutubeHealthInfo,
+    LoudnessMeasurement, MediaEngine, MediaProbeInfo, ProgressCallback, YoutubeHealthInfo,
 };
 
 use gpu::GpuCache;
@@ -348,6 +349,25 @@ impl MediaEngine for CliEngine {
         )
         .await?;
         Ok(Some(bytes))
+    }
+
+    async fn analyze_loudness(
+        &self,
+        path: &UserMediaPath,
+        source_start: f64,
+        source_end: f64,
+        speed: f64,
+        cancel: &CancellationFlag,
+    ) -> Result<LoudnessMeasurement, CoreError> {
+        loudness::analyze_loudness_impl(
+            &self.resolver,
+            path,
+            source_start,
+            source_end,
+            speed,
+            cancel,
+        )
+        .await
     }
 }
 

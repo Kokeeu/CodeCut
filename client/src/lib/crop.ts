@@ -131,6 +131,7 @@ interface CroppedCoverStyleArgs {
   crop: unknown;
   naturalWidth?: number;
   naturalHeight?: number;
+  transform?: TransformLike | null;
   displayScale: number;
   outputWidth?: number;
   outputHeight?: number;
@@ -140,6 +141,7 @@ export function getCroppedCoverStyle({
   crop,
   naturalWidth,
   naturalHeight,
+  transform,
   displayScale,
   outputWidth = 1080,
   outputHeight = 1920,
@@ -154,9 +156,13 @@ export function getCroppedCoverStyle({
   const cropW = natW * visWFrac;
   const cropH = natH * visHFrac;
 
+  const scale = Math.max(0.1, Math.min(10, Number(transform?.scale) || 1));
+  const tx = (Number(transform?.x) || 0) * displayScale;
+  const ty = (Number(transform?.y) || 0) * displayScale;
+
   const cardW = outputWidth * displayScale;
   const cardH = outputHeight * displayScale;
-  const s = Math.max(cardW / cropW, cardH / cropH);
+  const s = Math.max(cardW / cropW, cardH / cropH) * scale;
   const cx = (c.left / 100 + visWFrac / 2) * natW;
   const cy = (c.top / 100 + visHFrac / 2) * natH;
 
@@ -165,8 +171,8 @@ export function getCroppedCoverStyle({
     width: `${natW * s}px`,
     height: `${natH * s}px`,
     maxWidth: 'none',
-    left: `${cardW / 2 - cx * s}px`,
-    top: `${cardH / 2 - cy * s}px`,
+    left: `${cardW / 2 - cx * s + tx}px`,
+    top: `${cardH / 2 - cy * s + ty}px`,
     objectFit: 'fill',
   };
 }
