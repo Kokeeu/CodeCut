@@ -1,0 +1,106 @@
+use std::path::{Path, PathBuf};
+
+use tauri::{AppHandle, Manager};
+
+pub fn fonts_dir_candidates(app: &AppHandle) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        candidates.push(data_dir.join("fonts"));
+    }
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        candidates.push(resource_dir.join("assets").join("fonts"));
+        candidates.push(resource_dir.join("_up_").join("assets").join("fonts"));
+        candidates.push(resource_dir.join("fonts"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            candidates.push(parent.join("assets").join("fonts"));
+            candidates.push(parent.join("fonts"));
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest_dir.join("..").join("assets").join("fonts"));
+    candidates.push(manifest_dir.join("assets").join("fonts"));
+    candidates
+}
+
+pub fn resolve_fonts_dir(app: &AppHandle) -> PathBuf {
+    for candidate in fonts_dir_candidates(app) {
+        if candidate.join("Inter-Bold.ttf").is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("assets")
+        .join("fonts")
+}
+
+pub fn sidecar_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        dirs.push(resource_dir.clone());
+        dirs.push(resource_dir.join("binaries"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.to_path_buf());
+            dirs.push(parent.join("binaries"));
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    dirs.push(manifest_dir.join("binaries"));
+    dirs.push(manifest_dir.clone());
+    dirs
+}
+
+pub fn temp_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().app_cache_dir().map_err(|error| {
+        tracing::error!(error = %error, "No se pudo resolver la carpeta temporal");
+        "No se pudo preparar la carpeta temporal.".to_string()
+    })?;
+    let root = base.join("codecut-temp");
+    std::fs::create_dir_all(&root).map_err(|error| {
+        tracing::error!(error = %error, "No se pudo crear la carpeta temporal");
+        "No se pudo preparar la carpeta temporal.".to_string()
+    })?;
+    Ok(root)
+}
+
+pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|error| {
+        tracing::error!(error = %error, "No se pudo resolver la carpeta de datos");
+        "No se pudo preparar la carpeta de datos de la aplicación.".to_string()
+    })?;
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        tracing::error!(error = %error, "No se pudo crear la carpeta de datos");
+        "No se pudo preparar la carpeta de datos de la aplicación.".to_string()
+    })?;
+    Ok(dir)
+}
+
+pub fn cleanup_orphan_temp_dirs(root: &Path) {
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&canonical_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+        if !is_dir {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("job-") {
+            continue;
+        }
+        let Ok(canonical) = std::fs::canonicalize(&path) else {
+            continue;
+        };
+        if canonical.starts_with(&canonical_root) && canonical != canonical_root {
+            let _ = std::fs::remove_dir_all(&canonical);
+        }
+    }
+}

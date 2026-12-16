@@ -1,0 +1,223 @@
+name: Android APK (ARM64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Modo del APK (debug se instala directo en el teléfono; release requiere firma)"
+        type: choice
+        default: debug
+        options:
+          - debug
+          - release
+      include_ffmpeg:
+        description: "Compilar y empaquetar libffmpeg.so + libffprobe.so ARM64 (necesario para exportar)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Compilar APK ARM64 (${{ inputs.build_mode || 'debug' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+
+      - name: Configurar Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Configurar Rust stable + target aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Caché de Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar Tauri CLI v2
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-tauri@2
+
+      - name: Configurar Android SDK y NDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "No se encontró sdkmanager en $SDKMANAGER" >&2
+            exit 1
+          fi
+
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
+            NDK_DIR="$SDK_ROOT/ndk/27.2.12479018"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "SDK: $SDK_ROOT"
+          echo "NDK: $NDK_DIR"
+
+      - name: Caché de FFmpeg/FFprobe ARM64
+        id: ffmpeg-cache
+        if: ${{ inputs.include_ffmpeg != false }}
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/android/arm64-v8a
+          key: ffmpeg-android-arm64-7.1.1-api29-v1-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
+
+      - name: Instalar herramientas para compilar FFmpeg ARM64
+        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build cmake pkg-config nasm curl xz-utils file
+
+      - name: Compilar FFmpeg y FFprobe ARM64 (API 29)
+        if: ${{ inputs.include_ffmpeg != false && steps.ffmpeg-cache.outputs.cache-hit != 'true' }}
+        run: bash scripts/build-ffmpeg-android.sh
+
+      - name: Instalar dependencias del cliente y verificar TypeScript
+        run: |
+          npm --prefix client ci
+          npm --prefix client run typecheck
+
+      - name: Inicializar proyecto Android y aplicar puente nativo
+        run: |
+          cargo tauri android init --skip-targets-install --ci
+          node scripts/setup-android.mjs
+
+      - name: Compilar APK ARM64
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'debug' }}
+        run: |
+          set -euo pipefail
+          if [ "$BUILD_MODE" = "release" ]; then
+            cargo tauri android build --apk --target aarch64
+          else
+            cargo tauri android build --apk --debug --target aarch64
+          fi
+
+      - name: Preparar, firmar (opcional en release) y verificar APK
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'debug' }}
+          INCLUDE_FFMPEG: ${{ inputs.include_ffmpeg != false }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK_OUT_DIR="$RUNNER_TEMP/codecut-apk"
+          mkdir -p "$APK_OUT_DIR"
+
+          mapfile -t FOUND_APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+          if [ "${#FOUND_APKS[@]}" -eq 0 ]; then
+            echo "No se generó ningún APK en src-tauri/gen/android/app/build/outputs/apk." >&2
+            exit 1
+          fi
+
+          SOURCE_APK="${FOUND_APKS[0]}"
+          echo "APK encontrado: $SOURCE_APK"
+
+          if [ "$BUILD_MODE" = "release" ]; then
+            if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+              KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+              echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+              BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+              ALIGNED_APK="$RUNNER_TEMP/codecut-aligned.apk"
+              FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-release-signed.apk"
+
+              "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$SOURCE_APK" "$ALIGNED_APK"
+              "$BUILD_TOOLS_DIR/apksigner" sign \
+                --ks "$KEYSTORE_PATH" \
+                --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+                --key-pass env:ANDROID_KEY_PASSWORD \
+                --ks-key-alias "$ANDROID_KEY_ALIAS" \
+                --out "$FINAL_APK" \
+                "$ALIGNED_APK"
+              "$BUILD_TOOLS_DIR/apksigner" verify "$FINAL_APK"
+              rm -f "$KEYSTORE_PATH" "$ALIGNED_APK"
+              SIGN_NOTE="Firmado con keystore configurado en Secrets (listo para instalar)."
+            else
+              FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-release-unsigned.apk"
+              cp "$SOURCE_APK" "$FINAL_APK"
+              SIGN_NOTE="Sin firma (Android exige firmar un APK release con apksigner o usar el modo debug para instalar directo)."
+              echo "::notice::$SIGN_NOTE"
+            fi
+          else
+            FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-debug.apk"
+            cp "$SOURCE_APK" "$FINAL_APK"
+            SIGN_NOTE="Firmado con clave debug de Android (listo para instalar directo en tu teléfono)."
+          fi
+
+          echo "==> Verificando contenido del APK: $(basename "$FINAL_APK")"
+          APK_LISTING="$(unzip -l "$FINAL_APK")"
+          echo "$APK_LISTING" | grep -E 'lib/arm64-v8a/|assets/fonts/' || true
+
+          echo "$APK_LISTING" | grep -q 'lib/arm64-v8a/libcodecut_lib.so' || {
+            echo "Error: falta lib/arm64-v8a/libcodecut_lib.so dentro del APK." >&2
+            exit 1
+          }
+          echo "$APK_LISTING" | grep -q 'assets/fonts/Inter-Bold.ttf' || {
+            echo "Error: faltan las fuentes TTF en assets/fonts/ dentro del APK." >&2
+            exit 1
+          }
+          if [ "$INCLUDE_FFMPEG" = "true" ]; then
+            echo "$APK_LISTING" | grep -q 'lib/arm64-v8a/libffmpeg.so' || {
+              echo "Error: falta lib/arm64-v8a/libffmpeg.so dentro del APK." >&2
+              exit 1
+            }
+            echo "$APK_LISTING" | grep -q 'lib/arm64-v8a/libffprobe.so' || {
+              echo "Error: falta lib/arm64-v8a/libffprobe.so dentro del APK." >&2
+              exit 1
+            }
+          fi
+
+          APK_SIZE="$(du -h "$FINAL_APK" | cut -f1)"
+          {
+            echo "## Codecut Android APK (ARM64)"
+            echo ""
+            echo "- **Archivo:** \`$(basename "$FINAL_APK")\` ($APK_SIZE)"
+            echo "- **Modo:** \`$BUILD_MODE\`"
+            echo "- **FFmpeg/FFprobe ARM64 empaquetado:** \`$INCLUDE_FFMPEG\`"
+            echo "- **Firma:** $SIGN_NOTE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir APK como Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codecut-android-arm64-${{ inputs.build_mode || 'debug' }}
+          path: ${{ runner.temp }}/codecut-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14

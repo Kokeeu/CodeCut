@@ -1,0 +1,16 @@
+[package]
+name = "codecut-media-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Micro-servidor loopback 127.0.0.1 con Range para preview de medios en Codecut"
+
+[dependencies]
+codecut-core = { path = "../codecut-core" }
+uuid.workspace = true
+rand = "0.8"
+tracing.workspace = true
+
+[lints]
+workspace = true
