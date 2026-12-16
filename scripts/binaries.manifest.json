@@ -1,0 +1,83 @@
+{
+  "win32-x64": {
+    "targetTriple": "x86_64-pc-windows-msvc",
+    "binaries": {
+      "ffmpeg": {
+        "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip",
+        "sha256": "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4",
+        "archive": "zip",
+        "entry": "ffmpeg-7.1.1-essentials_build/bin/ffmpeg.exe"
+      },
+      "ffprobe": {
+        "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip",
+        "sha256": "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4",
+        "archive": "zip",
+        "entry": "ffmpeg-7.1.1-essentials_build/bin/ffprobe.exe"
+      },
+      "yt-dlp": {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+        "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
+      },
+      "deno": {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+        "sha256": "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+        "archive": "zip",
+        "entry": "deno.exe"
+      }
+    }
+  },
+  "darwin-arm64": {
+    "targetTriple": "aarch64-apple-darwin",
+    "binaries": {
+      "ffmpeg": {
+        "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1741000090_7.1.1/ffmpeg.zip",
+        "sha256": "e18c39a330ad783c33d6d7b47784e82a42f8acdbb497a1f73550f1bc0e830d44",
+        "archive": "zip",
+        "entry": "ffmpeg"
+      },
+      "ffprobe": {
+        "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1741000090_7.1.1/ffprobe.zip",
+        "sha256": "4eeb4644703bed221eec72107fbe2cc1e1180a3605c53136866cf43886d0499a",
+        "archive": "zip",
+        "entry": "ffprobe"
+      },
+      "yt-dlp": {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos",
+        "sha256": "1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619"
+      },
+      "deno": {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-apple-darwin.zip",
+        "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f",
+        "archive": "zip",
+        "entry": "deno"
+      }
+    }
+  },
+  "linux-x64": {
+    "targetTriple": "x86_64-unknown-linux-gnu",
+    "binaries": {
+      "ffmpeg": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1.tar.xz",
+        "sha256": "c1e6caf48923dd8e6bc5e54d51ba70c321175b8162ae9c414c392990e72f0e79",
+        "archive": "tar.xz",
+        "entry": "ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1/bin/ffmpeg"
+      },
+      "ffprobe": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1.tar.xz",
+        "sha256": "c1e6caf48923dd8e6bc5e54d51ba70c321175b8162ae9c414c392990e72f0e79",
+        "archive": "tar.xz",
+        "entry": "ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1/bin/ffprobe"
+      },
+      "yt-dlp": {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+        "sha256": "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a"
+      },
+      "deno": {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip",
+        "sha256": "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909",
+        "archive": "zip",
+        "entry": "deno"
+      }
+    }
+  }
+}

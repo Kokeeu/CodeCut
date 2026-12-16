@@ -41,7 +41,7 @@ Guía reproducible para preparar el toolchain, descargar sidecars verificados po
   > Los plugins de GStreamer (`good`, `bad`, `libav`) son necesarios para que WebKitGTK decodifique MP4/H.264/AAC en `<video>`.
 
 ### Sidecars de escritorio (sin commitear binarios)
-1. Crea `scripts/binaries.manifest.json` fijando URLs `https://` oficiales y sus hashes `sha256` (64 caracteres hex) para `ffmpeg`, `ffprobe`, `yt-dlp` y `deno`.
+1. El repositorio incluye `scripts/binaries.manifest.json` con URLs `https://` inmutables y hashes `sha256` verificados para `win32-x64`, `darwin-arm64` y `linux-x64` (`ffmpeg`, `ffprobe`, `yt-dlp` y `deno`; soporta binarios directos y extracción verificada desde `archive: "zip" | "tar.xz"` + `entry`).
 2. Descarga y verifica los binarios en `src-tauri/binaries/` (ignorado por `.gitignore`):
    ```bash
    node scripts/fetch-binaries.mjs --platform win32-x64
@@ -179,7 +179,7 @@ El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.git
   - `rust-android-clippy`: `cargo clippy` de las librerías Android (`codecut-core`, `codecut-engine-android`, `codecut-media-server`) para `aarch64-linux-android`.
 - **Releases multiplataforma ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):** se dispara en tags `v*` o manualmente con `workflow_dispatch`:
   - Matriz: `windows-latest` (`win32-x64`, `.msi`/`.exe`), `macos-latest` (`darwin-arm64`, `.dmg`), `ubuntu-22.04` (`linux-x64`, `.AppImage`/`.deb`/`.rpm`) y `android-arm64` (APK con FFmpeg 7.1.1 + MediaCodec).
-  - **Sidecars desktop en CI:** define el Secret `CODECUT_BINARIES_MANIFEST_JSON` (con el mismo formato JSON de `scripts/binaries.manifest.json`, incluyendo URLs `https://` oficiales y sus hashes `sha256` por plataforma) o incluye `scripts/binaries.manifest.json`. Sin hashes fijados el job falla a propósito.
+  - **Sidecars desktop en CI:** utiliza directamente `scripts/binaries.manifest.json` del repositorio (o el Secret opcional `CODECUT_BINARIES_MANIFEST_JSON` si se sustituye). Sin hashes fijados el job falla a propósito.
   - **Firma Android en CI:** opcionalmente define `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en Secrets.
   - **Publicación:** consolida `SHA256SUMS.txt` y crea o actualiza un borrador en GitHub Releases con los avisos GPLv3.
 

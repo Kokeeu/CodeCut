@@ -89,7 +89,8 @@ jobs:
             build-essential \
             curl \
             wget \
-            file
+            file \
+            xz-utils
 
       - name: Instalar Tauri CLI v2
         shell: bash
@@ -186,9 +187,9 @@ jobs:
           (
             cd "$OUT_DIR"
             if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum ./* | sed 's| \./| |' > "$SUM_TMP"
+              sha256sum ./* | sed -E 's| ([ *])\./| \1|' > "$SUM_TMP"
             else
-              shasum -a 256 ./* | sed 's| \./| |' > "$SUM_TMP"
+              shasum -a 256 ./* | sed -E 's| ([ *])\./| \1|' > "$SUM_TMP"
             fi
           )
           mv "$SUM_TMP" "$OUT_DIR/SHA256SUMS-${PLATFORM}.txt"
