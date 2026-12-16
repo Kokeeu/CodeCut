@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -122,46 +123,176 @@ pub async fn cancel_export_staging(
     Ok(false)
 }
 
-// Canal binario crudo (Uint8Array como cuerpo raíz + cabeceras) sin serialización JSON.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonOverlayUpload {
+    staging_id: String,
+    kind: String,
+    index: usize,
+    data_base64: String,
+}
+
+fn decode_base64_byte(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn decode_base64_overlay(
+    encoded: &str,
+    max_bytes: u64,
+    kind_label: &str,
+    index: usize,
+) -> Result<Vec<u8>, String> {
+    let bytes = encoded.as_bytes();
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return Err(format!(
+            "El overlay {kind_label} {} no es un PNG válido.",
+            index + 1
+        ));
+    }
+    let padding = if bytes.ends_with(b"==") {
+        2
+    } else if bytes.ends_with(b"=") {
+        1
+    } else {
+        0
+    };
+    let decoded_len = (bytes.len() / 4)
+        .saturating_mul(3)
+        .saturating_sub(padding);
+    if decoded_len as u64 > max_bytes {
+        return Err(format!(
+            "El overlay {kind_label} {} supera el tamaño máximo permitido.",
+            index + 1
+        ));
+    }
+    let mut output = Vec::with_capacity(decoded_len);
+    let total_chunks = bytes.len() / 4;
+    for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
+        let is_last = chunk_idx + 1 == total_chunks;
+        let (b0, b1, b2, b3) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+        let invalid = || {
+            format!(
+                "El overlay {kind_label} {} no es un PNG válido.",
+                index + 1
+            )
+        };
+        let v0 = decode_base64_byte(b0).ok_or_else(invalid)?;
+        let v1 = decode_base64_byte(b1).ok_or_else(invalid)?;
+        output.push((v0 << 2) | (v1 >> 4));
+        if b2 == b'=' {
+            if !is_last || b3 != b'=' {
+                return Err(invalid());
+            }
+            break;
+        }
+        let v2 = decode_base64_byte(b2).ok_or_else(invalid)?;
+        output.push((v1 << 4) | (v2 >> 2));
+        if b3 == b'=' {
+            if !is_last {
+                return Err(invalid());
+            }
+            break;
+        }
+        let v3 = decode_base64_byte(b3).ok_or_else(invalid)?;
+        output.push((v2 << 6) | v3);
+    }
+    Ok(output)
+}
+
+fn resolve_overlay_meta(kind_raw: &str) -> Result<(OverlayKind, &'static str, usize, &'static str), String> {
+    match kind_raw {
+        "rating" => Ok((
+            OverlayKind::Rating,
+            "de ranking",
+            MAX_RATING_OVERLAY_FILES,
+            "rating-overlay",
+        )),
+        "text" => Ok((
+            OverlayKind::Text,
+            "de texto",
+            MAX_TEXT_OVERLAY_FILES,
+            "text-overlay",
+        )),
+        _ => Err("Tipo de overlay no válido.".to_string()),
+    }
+}
+
+// Escritorio envía cuerpo binario crudo (Uint8Array + cabeceras) sin serialización JSON.
+// Android WebView cae a postMessage JSON, por lo que también se acepta { stagingId, kind, index, dataBase64 }.
 // No lleva #[specta::specta] porque tauri-specta 2.0.0-rc.21 no soporta tauri::ipc::Request.
 #[tauri::command(async)]
 pub fn upload_export_overlay(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<(), String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("El overlay debe enviarse como datos binarios PNG.".to_string());
+    let max_bytes = MAX_OVERLAY_FILE_MB * 1024 * 1024;
+    let (staging_id, kind, kind_label, max_count, file_prefix, index, bytes): (
+        String,
+        OverlayKind,
+        &'static str,
+        usize,
+        &'static str,
+        usize,
+        Cow<'_, [u8]>,
+    ) = match request.body() {
+        tauri::ipc::InvokeBody::Raw(raw_bytes) => {
+            let staging_id = header_str(&request, "x-staging-id")?.to_string();
+            let kind_raw = header_str(&request, "x-overlay-kind")?;
+            let index_raw = header_str(&request, "x-overlay-index")?;
+            let (kind, kind_label, max_count, file_prefix) = resolve_overlay_meta(kind_raw)?;
+            let index: usize = index_raw
+                .parse()
+                .map_err(|_| "Índice de overlay no válido.".to_string())?;
+            (
+                staging_id,
+                kind,
+                kind_label,
+                max_count,
+                file_prefix,
+                index,
+                Cow::Borrowed(raw_bytes.as_slice()),
+            )
+        }
+        tauri::ipc::InvokeBody::Json(value) => {
+            let payload = JsonOverlayUpload::deserialize(value)
+                .map_err(|_| "El overlay debe enviarse como datos binarios PNG.".to_string())?;
+            let staging_id = payload.staging_id.trim().to_string();
+            if staging_id.is_empty() {
+                return Err("Falta la sesión temporal de exportación.".to_string());
+            }
+            let (kind, kind_label, max_count, file_prefix) = resolve_overlay_meta(payload.kind.trim())?;
+            if payload.index >= max_count {
+                return Err(format!(
+                    "Hay demasiados overlays {kind_label}. El máximo es {max_count}."
+                ));
+            }
+            let decoded =
+                decode_base64_overlay(payload.data_base64.trim(), max_bytes, kind_label, payload.index)?;
+            (
+                staging_id,
+                kind,
+                kind_label,
+                max_count,
+                file_prefix,
+                payload.index,
+                Cow::Owned(decoded),
+            )
+        }
     };
-    let staging_id = header_str(&request, "x-staging-id")?;
-    let kind_raw = header_str(&request, "x-overlay-kind")?;
-    let index_raw = header_str(&request, "x-overlay-index")?;
 
-    let (kind, kind_label, max_count, file_prefix) = match kind_raw {
-        "rating" => (
-            OverlayKind::Rating,
-            "de ranking",
-            MAX_RATING_OVERLAY_FILES,
-            "rating-overlay",
-        ),
-        "text" => (
-            OverlayKind::Text,
-            "de texto",
-            MAX_TEXT_OVERLAY_FILES,
-            "text-overlay",
-        ),
-        _ => return Err("Tipo de overlay no válido.".to_string()),
-    };
-
-    let index: usize = index_raw
-        .parse()
-        .map_err(|_| "Índice de overlay no válido.".to_string())?;
     if index >= max_count {
         return Err(format!(
             "Hay demasiados overlays {kind_label}. El máximo es {max_count}."
         ));
     }
 
-    let max_bytes = MAX_OVERLAY_FILE_MB * 1024 * 1024;
     if bytes.len() as u64 > max_bytes {
         return Err(format!(
             "El overlay {kind_label} {} supera el tamaño máximo permitido.",
@@ -176,12 +307,12 @@ pub fn upload_export_overlay(
     }
 
     let temp_dir = state
-        .get_pending_export_staging_dir(staging_id)
+        .get_pending_export_staging_dir(&staging_id)
         .ok_or_else(|| "La sesión temporal de exportación ya no está disponible.".to_string())?;
     let written = temp_dir
-        .write_file(&format!("{file_prefix}-{index}.png"), bytes)
+        .write_file(&format!("{file_prefix}-{index}.png"), bytes.as_ref())
         .map_err(crate::errors::core_error)?;
-    if !state.record_pending_export_overlay(staging_id, kind, index, written) {
+    if !state.record_pending_export_overlay(&staging_id, kind, index, written) {
         return Err("La sesión temporal de exportación ya no está disponible.".to_string());
     }
     Ok(())

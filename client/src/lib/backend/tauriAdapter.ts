@@ -83,6 +83,20 @@ async function blobToRawBytes(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const slice = bytes.subarray(offset, offset + chunkSize);
+    let chunk = '';
+    for (let i = 0; i < slice.length; i += 1) {
+      chunk += String.fromCharCode(slice[i]);
+    }
+    binary += chunk;
+  }
+  return btoa(binary);
+}
+
 const MAX_VIDEO_FILES = 10;
 const MAX_RATING_OVERLAY_FILES = 60;
 const MAX_TEXT_OVERLAY_FILES = 180;
@@ -255,13 +269,23 @@ async function createExportJob(
 
       const uploadOverlay = async (kind: 'rating' | 'text', index: number, bytes: Uint8Array) => {
         if (signal?.aborted) throw createAbortError();
-        await invoke('upload_export_overlay', bytes, {
-          headers: {
-            'x-staging-id': resolvedStagingId,
-            'x-overlay-kind': kind,
-            'x-overlay-index': String(index),
-          },
-        });
+        if (IS_ANDROID) {
+          // Android WebView no expone cuerpos POST al custom protocol IPC y cae a postMessage JSON.
+          await invoke('upload_export_overlay', {
+            stagingId: resolvedStagingId,
+            kind,
+            index,
+            dataBase64: uint8ArrayToBase64(bytes),
+          });
+        } else {
+          await invoke('upload_export_overlay', bytes, {
+            headers: {
+              'x-staging-id': resolvedStagingId,
+              'x-overlay-kind': kind,
+              'x-overlay-index': String(index),
+            },
+          });
+        }
         uploaded += 1;
         onUploadProgress?.(uploaded / totalOverlays);
       };
