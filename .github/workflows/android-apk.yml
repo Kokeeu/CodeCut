@@ -59,9 +59,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Instalar Tauri CLI v2
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-tauri@2
+        run: |
+          npm install -g @tauri-apps/cli@2
+          tauri --version
 
       - name: Configurar Android SDK y NDK
         run: |
@@ -114,7 +114,7 @@ jobs:
 
       - name: Inicializar proyecto Android y aplicar puente nativo
         run: |
-          cargo tauri android init --skip-targets-install --ci
+          tauri android init --skip-targets-install --ci
           node scripts/setup-android.mjs
 
       - name: Compilar APK ARM64
@@ -123,9 +123,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$BUILD_MODE" = "release" ]; then
-            cargo tauri android build --apk --target aarch64
+            tauri android build --apk --target aarch64
           else
-            cargo tauri android build --apk --debug --target aarch64
+            tauri android build --apk --debug --target aarch64
           fi
 
       - name: Preparar, firmar (opcional en release) y verificar APK
