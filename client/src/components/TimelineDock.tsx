@@ -123,7 +123,7 @@ export default function TimelineDock({
   const dockStyle: TimelineDockStyle = { '--timeline-height': `${height}px` };
 
   return (
-    <section ref={dockRef} className="relative flex flex-col studio-timeline border-t shrink-0 backdrop-blur-md h-[var(--timeline-height)] max-md:h-44" style={dockStyle} aria-label="Línea de tiempo">
+    <section ref={dockRef} className="relative flex flex-col studio-timeline border-t shrink-0 backdrop-blur-md h-[var(--timeline-height)] max-md:h-40" style={dockStyle} aria-label="Línea de tiempo">
       <div className="max-md:hidden">
         <ResizeHandle
           orientation="horizontal"

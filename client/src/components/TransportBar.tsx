@@ -98,7 +98,7 @@ function ToolButton({ onClick, disabled, title, children, danger = false }: Tool
       title={title}
       aria-label={title}
       className={[
-        'w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent transition-colors focus-ring',
+        'w-8 h-8 max-md:w-11 max-md:h-11 rounded-lg inline-flex items-center justify-center border border-transparent transition-colors focus-ring',
         danger ? 'text-ink-muted hover:text-flare-soft hover:bg-flare/10 hover:border-flare/25' : 'text-ink-muted hover:text-ink hover:bg-white/5 hover:border-glass-border',
         'disabled:opacity-30 disabled:pointer-events-none',
       ].join(' ')}
@@ -129,7 +129,7 @@ export default function TransportBar({
   };
 
   return (
-    <div className="h-12 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
+    <div className="h-12 max-md:h-14 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
       <div className="flex items-center gap-1 min-w-0">
         <div className="hidden sm:block min-w-16 mr-1">
           <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Línea de tiempo</div>
@@ -154,7 +154,7 @@ export default function TransportBar({
           onClick={onPlayPause}
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
           aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-          className="w-10 h-10 rounded-xl inline-flex items-center justify-center bg-gradient-to-br from-signal via-accent to-accent-dim text-white shadow-glow-accent-sm hover:shadow-glow-accent hover:scale-105 transition-all focus-ring"
+          className="w-10 h-10 max-md:w-12 max-md:h-12 rounded-xl inline-flex items-center justify-center bg-gradient-to-br from-signal via-accent to-accent-dim text-[#071006] shadow-glow-accent-sm hover:shadow-glow-accent transition-shadow focus-ring"
         >
           <PlayIcon paused={!isPlaying} />
         </button>
@@ -175,7 +175,7 @@ export default function TransportBar({
               disabled={timelineZoom <= MIN_ZOOM}
               title="Alejar línea de tiempo"
               aria-label="Alejar línea de tiempo"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
+              className="w-11 h-11 rounded-md inline-flex items-center justify-center text-base font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
             >
               −
             </button>
@@ -185,7 +185,7 @@ export default function TransportBar({
               disabled={timelineZoom >= MAX_ZOOM}
               title="Acercar línea de tiempo"
               aria-label="Acercar línea de tiempo"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
+              className="w-11 h-11 rounded-md inline-flex items-center justify-center text-base font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
             >
               +
             </button>
