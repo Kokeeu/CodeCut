@@ -217,7 +217,7 @@ export default function FilePool({ files, onAddClip, onAddAudioClip, onPreviewFi
       {files.length === 0 && (
         <div className="p-4 rounded-xl bg-glass-panel border border-dashed border-glass-border text-center">
           <p className="text-[11px] text-ink-muted leading-relaxed">
-            Aún no hay medios. Suelta videos aquí o añádelos arriba para comenzar tu proyecto.
+            Todavía no hay medios. Importa tu primer video con el botón superior de Medios para empezar el proyecto.
           </p>
         </div>
       )}

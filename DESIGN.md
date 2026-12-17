@@ -128,7 +128,7 @@ Movimiento solo con opacidad y transform, corto (150–350 ms) y con sentido: ab
 | 3 | Shell y móvil: barra inferior, hojas, barra superior reducida | Hecha |
 | 4 | Línea de tiempo y transporte simples en móvil | Hecha |
 | 5 | Inspector y paneles: primera sección abierta, campos táctiles | Hecha |
-| 6 | Revisión final de estados vacíos y textos de ayuda | Pendiente |
+| 6 | Revisión final de estados vacíos y textos de ayuda | Hecha |
 
 ## Archivos principales
 

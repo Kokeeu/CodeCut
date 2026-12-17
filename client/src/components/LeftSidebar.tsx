@@ -862,7 +862,7 @@ export default memo(function LeftSidebar({
             {activeClip && activeImages.length === 0 && (
               <div className="p-3 rounded-xl bg-glass-panel border border-dashed border-glass-border">
                 <p className="text-[11px] text-ink-muted text-center leading-relaxed">
-                  Este clip aún no tiene imágenes ni stickers.
+                  Este clip aún no tiene imágenes ni stickers. Importa una con el botón de arriba para añadir la primera.
                 </p>
               </div>
             )}
