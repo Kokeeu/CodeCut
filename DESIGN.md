@@ -4,7 +4,7 @@
 
 SiwoCut es un estudio de edición vertical para personas que editan a diario sin ser expertas en software profesional. El diseño manda sobre la técnica: cada zona tiene una acción principal clara, cada icono lleva texto cuando hay espacio y cada estado vacío dice qué hacer después.
 
-Se mantiene el estudio oscuro con azul, cian y rosa de la v0.13. Esta versión no cambia la identidad: la simplifica, corrige lo que la guía anterior ya no describía y pone el móvil al mismo nivel que el escritorio.
+La identidad es un estudio casi negro con verde lima sobre Roboto. Esta versión simplifica la interfaz, corrige lo que la guía anterior ya no describía y pone el móvil al mismo nivel que el escritorio. Los colores de plantillas, textos y badges que el usuario pone en sus vídeos no forman parte de esta paleta: son contenido, no interfaz.
 
 ## Principios
 
@@ -19,23 +19,24 @@ Se mantiene el estudio oscuro con azul, cian y rosa de la v0.13. Esta versión n
 
 | Rol | Token | Valor | Uso |
 | --- | --- | --- | --- |
-| Fondo | `editor-bg` | `#060b15` | Base del estudio |
-| Panel | `editor-panel` | `#0a1323` | Barras y paneles principales |
-| Superficie | `editor-surface` | `#101d31` | Controles, tarjetas y campos |
-| Borde | `editor-border` | `#1d3049` | Separación estructural |
-| Acción | `accent` | `#1688ff` | Selección y acciones principales |
-| Señal | `signal` | `#22d3ee` | Estado, foco y detalle luminoso |
-| Énfasis | `flare` | `#ff2d78` | Acentos editoriales puntuales |
-| Texto | `#e8f4ff` | — | Lectura principal |
-| Texto tenue | `#8da3c2` | — | Metadatos y ayudas |
+| Fondo | `editor-bg` | `#050805` | Base del estudio, negro verdoso |
+| Panel | `editor-panel` | `#090d09` | Barras y paneles principales |
+| Superficie | `editor-surface` | `#10160f` | Controles, tarjetas y campos |
+| Borde | `editor-border` | `#24301f` | Separación estructural |
+| Acción | `accent` | `#a3e635` | Selección y acciones principales |
+| Señal | `signal` | `#4ade80` | Estado correcto, foco y detalle |
+| Énfasis | `flare` | `#ff4d5e` | Destructivo, errores y YouTube |
+| Texto | `#f0f6e8` | — | Lectura principal |
+| Texto tenue | `#a9bda0` | — | Metadatos y ayudas |
 
-El azul concentra la interacción; el cian comunica precisión y estado; el rosa se reserva para contraste editorial, YouTube y puntos que necesitan atención. Sin morado como color primario y sin degradados de texto.
+El lima concentra la interacción y siempre lleva texto oscuro (`#071006`) cuando rellena un botón. El verde comunica estado y foco. El coral se reserva para borrar, errores y YouTube. Sin morado, sin azul como color de interfaz y sin degradados de texto.
 
 ## Tipografía
 
-- `Inter`: interfaz, formularios, metadatos y lectura sostenida.
-- `Space Grotesk`: solo marca (`.display-font`).
-- `JetBrains Mono`: tiempos, escalas, resolución y valores técnicos.
+- `Roboto`: interfaz, formularios, metadatos, marca y títulos. Pesos 400, 500, 700 y 900.
+- `JetBrains Mono`: solo tiempos, escalas, resolución y valores técnicos.
+
+Roboto se carga como fuente de interfaz. Las 17 fuentes locales de texto en vídeo (badges, karaoke, plantillas) no cambian: son contenido exportable, no interfaz.
 
 Texto mínimo de interfaz: 10 px solo para metadatos secundarios en escritorio. En móvil ningún texto interactivo baja de 11 px.
 
@@ -105,7 +106,7 @@ Movimiento solo con opacidad y transform, corto (150–350 ms) y con sentido: ab
 - Controles iconográficos con `title` o `aria-label` en español.
 - Separadores con rol, orientación, límites y valor accesibles.
 - Foco visible común mediante `.focus-ring`.
-- Contraste alto sobre fondos oscuros; el texto tenue no baja de `#8da3c2` sobre panel.
+- Contraste alto sobre fondos oscuros; el texto tenue no baja de `#a9bda0` sobre panel, y el texto sobre lima es siempre `#071006`.
 - Áreas táctiles de 44 px en móvil, drawers, sheets y barra superior.
 - Hojas y drawers con `role="dialog"`, título y cierre con Escape o tocando fuera.
 
@@ -123,7 +124,7 @@ Movimiento solo con opacidad y transform, corto (150–350 ms) y con sentido: ab
 | Parte | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Esta guía (principios, móvil primero, controles base) | Hecha |
-| 2 | Base visual: áreas seguras, táctil grueso, tokens de toque | Hecha |
+| 2 | Base visual: negro y lima, Roboto, áreas seguras y táctil grueso | Hecha |
 | 3 | Shell y móvil: barra inferior, hojas, barra superior reducida | Pendiente |
 | 4 | Línea de tiempo y transporte simples en móvil | Pendiente |
 | 5 | Inspector y paneles: primera sección abierta, campos táctiles | Pendiente |

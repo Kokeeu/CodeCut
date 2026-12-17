@@ -673,7 +673,7 @@ const ClipBlock = memo(function ClipBlock({
         >
           <path
             d={waveformPath}
-            fill={isMuted ? 'rgba(148,163,184,0.55)' : isActive ? '#22d3ee' : 'rgba(141,163,194,0.65)'}
+            fill={isMuted ? 'rgba(148,163,184,0.55)' : isActive ? '#a3e635' : 'rgba(169,189,160,0.65)'}
           />
         </svg>
       )}
