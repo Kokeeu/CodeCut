@@ -1375,6 +1375,7 @@ export default function App() {
 
       {hasFiles && !isTablet && (
         <>
+          <ToolRail variant="bottom" activeTool={activeTool} panelOpen={mobileLeftOpen} onSelect={handleToolSelect} />
           <MobileDrawer
             open={mobileLeftOpen}
             onClose={() => setMobileLeftOpen(false)}

@@ -80,7 +80,7 @@ function IconButton({ onClick, title, children, pressed, className = '' }: IconB
       aria-label={title}
       aria-pressed={pressed}
       className={[
-        'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed max-md:min-w-[44px] max-md:min-h-[44px]',
         pressed ? 'text-signal bg-accent/[0.1] hover:bg-accent/[0.16]' : 'text-ink-muted hover:text-ink hover:bg-white/5',
         className,
       ].join(' ')}
@@ -136,7 +136,7 @@ export default memo(function TopBar({
   };
 
   return (
-    <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
+    <header className="h-16 pt-safe studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
       {hasFiles && (
         <IconButton
           onClick={onToggleLeftPanel}
