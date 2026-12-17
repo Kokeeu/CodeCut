@@ -14,6 +14,15 @@ export default {
       aspectRatio: {
         '9-16': '9 / 16',
       },
+      spacing: {
+        touch: '44px',
+      },
+      minWidth: {
+        touch: '44px',
+      },
+      minHeight: {
+        touch: '44px',
+      },
       colors: {
         editor: {
           bg: '#060b15',
