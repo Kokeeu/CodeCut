@@ -104,7 +104,7 @@ export function ProjectGallerySection({
       <div className="py-6 text-center rounded-xl border border-dashed border-glass-border bg-glass-panel/50 px-4">
         <p className="text-xs font-medium text-ink">Aún no hay proyectos guardados</p>
         <p className="text-[11px] text-ink-muted mt-1">
-          Guarda tu primer proyecto y aparecerá aquí con su portada y duración para retomarlo cuando quieras.
+          Cuando guardes un proyecto con <span className="font-mono text-ink">Ctrl+S</span> aparecerá aquí con su portada y duración.
         </p>
       </div>
     );
@@ -127,7 +127,7 @@ export function ProjectGallerySection({
 
       {filtered.length === 0 ? (
         <div className="py-6 text-center text-xs text-ink-muted">
-          No hay proyectos que coincidan con «{query}». Prueba con otro nombre o borra la búsqueda.
+          No hay proyectos que coincidan con «{query}».
         </div>
       ) : (
         <div className={compact ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
@@ -364,7 +364,7 @@ export default function ProjectsModal({
               <button
                 type="button"
                 onClick={onCreateNewProject}
-                className="h-8 max-md:min-h-[44px] px-3 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-[#071006] focus-ring"
+                className="h-8 px-3 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white focus-ring"
               >
                 Nuevo proyecto
               </button>

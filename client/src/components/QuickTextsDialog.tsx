@@ -227,7 +227,7 @@ export default function QuickTextsDialog({
                             />
                           ))}
                           {(!clip.texts || clip.texts.length === 0) && (
-                            <span className="text-[11px] text-ink-muted">Sin textos: añade uno desde el panel Texto</span>
+                            <span className="text-[10px] text-ink-subtle">Sin textos</span>
                           )}
                         </div>
                       </td>

@@ -573,7 +573,7 @@ export default memo(function LeftSidebar({
                           <button
                             type="button"
                             onClick={markNextTapSyncLine}
-                            className="h-7 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-[#071006] focus-ring"
+                            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-white focus-ring"
                           >
                             Marcar línea ({tapSyncState.marks.length + 1})
                           </button>
@@ -862,7 +862,7 @@ export default memo(function LeftSidebar({
             {activeClip && activeImages.length === 0 && (
               <div className="p-3 rounded-xl bg-glass-panel border border-dashed border-glass-border">
                 <p className="text-[11px] text-ink-muted text-center leading-relaxed">
-                  Este clip aún no tiene imágenes ni stickers. Importa una con el botón de arriba para añadir la primera.
+                  Este clip aún no tiene imágenes ni stickers.
                 </p>
               </div>
             )}

@@ -105,7 +105,7 @@ export default function ProjectIO({
         onClick={onOpenProjects}
         title="Proyectos guardados y recientes"
         aria-label="Proyectos"
-        className="inline-flex items-center gap-1.5 h-8 max-md:h-11 px-2.5 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
       >
         <FolderProjectsIcon />
         <span className="hidden sm:inline">Proyectos</span>
@@ -120,7 +120,7 @@ export default function ProjectIO({
             title={saveLabel}
             aria-label={saveLabel}
             className={[
-              'inline-flex items-center gap-1.5 h-8 max-md:h-11 px-2.5 rounded-lg text-xs font-medium transition-all duration-150 focus-ring disabled:opacity-45',
+              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-all duration-150 focus-ring disabled:opacity-45',
               isDirty
                 ? 'text-signal bg-accent/10 border border-accent/25 hover:bg-accent/20'
                 : 'text-ink-muted hover:text-ink hover:bg-white/5',
@@ -136,7 +136,7 @@ export default function ProjectIO({
             onClick={() => void runAction(onSaveAs, 'No se pudo exportar el archivo .siwocut')}
             title={saveAsLabel}
             aria-label={saveAsLabel}
-            className="inline-flex items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-45"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-45"
           >
             <SaveAsIcon />
           </button>
@@ -148,7 +148,7 @@ export default function ProjectIO({
         onClick={() => void runAction(onOpenFile, 'No se pudo abrir el proyecto')}
         title={openLabel}
         aria-label={openLabel}
-        className="inline-flex items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
       >
         <LoadIcon />
       </button>
@@ -159,7 +159,7 @@ export default function ProjectIO({
           onClick={onReset}
           title="Nuevo proyecto"
           aria-label="Nuevo proyecto"
-          className="inline-flex items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 rounded-lg text-ink-muted hover:text-flare-soft hover:bg-flare/10 transition-all duration-150 focus-ring"
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-flare-soft hover:bg-flare/10 transition-all duration-150 focus-ring"
         >
           <ResetIcon />
         </button>

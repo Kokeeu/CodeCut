@@ -626,7 +626,7 @@ export default function TemplatesPanel({
       )}
 
       {customTemplates.length === 0 && selectedCategory === 'custom' && (
-        <p className="text-[11px] text-ink-muted leading-relaxed">
+        <p className="text-[10px] text-ink-muted leading-relaxed">
           Guarda tu diseño actual con «+ Guardar» para reutilizarlo en futuros videos.
         </p>
       )}

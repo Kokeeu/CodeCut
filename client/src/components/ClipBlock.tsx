@@ -538,7 +538,7 @@ const ClipBlock = memo(function ClipBlock({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDuplicate(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-ink hover:text-[#071006] flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-ink hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Duplicar clip"
                 aria-label="Duplicar clip"
               >
@@ -673,7 +673,7 @@ const ClipBlock = memo(function ClipBlock({
         >
           <path
             d={waveformPath}
-            fill={isMuted ? 'rgba(148,163,184,0.55)' : isActive ? '#a3e635' : 'rgba(169,189,160,0.65)'}
+            fill={isMuted ? 'rgba(148,163,184,0.55)' : isActive ? '#22d3ee' : 'rgba(141,163,194,0.65)'}
           />
         </svg>
       )}

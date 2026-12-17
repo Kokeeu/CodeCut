@@ -137,8 +137,8 @@ function InspectorSection({ title, eyebrow, badge, children, defaultOpen = false
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="h-10 max-md:min-h-[44px] px-3 flex items-center gap-2 cursor-pointer select-none list-none text-ink hover:bg-white/[0.03] transition-colors focus-ring">
-        <span className="w-1.5 h-1.5 rounded-full bg-signal/80 shadow-[0_0_7px_rgba(74,222,128,0.55)] shrink-0" />
+      <summary className="h-10 px-3 flex items-center gap-2 cursor-pointer select-none list-none text-ink hover:bg-white/[0.03] transition-colors focus-ring">
+        <span className="w-1.5 h-1.5 rounded-full bg-signal/80 shadow-[0_0_7px_rgba(34,211,238,0.55)] shrink-0" />
         <span className="flex-1 min-w-0 flex items-center gap-1.5 truncate">
           <span className="text-[10px] font-bold uppercase tracking-[0.12em] truncate">{title}</span>
           {eyebrow && (
@@ -312,7 +312,7 @@ function TextPicker({ clipId, texts, selectedTextId, onSelectText, onAddText, on
                 onClick={() => onSelectText(text.id)}
                 aria-pressed={selected}
                 title={`Texto ${index + 1}: ${label}`}
-                className="h-8 max-md:h-11 pl-2 pr-2.5 flex items-center gap-1.5 min-w-0 focus-ring rounded-l-lg"
+                className="h-8 pl-2 pr-2.5 flex items-center gap-1.5 min-w-0 focus-ring rounded-l-lg"
               >
                 <TextTimeDot
                   clipId={clipId}
@@ -343,7 +343,7 @@ function TextPicker({ clipId, texts, selectedTextId, onSelectText, onAddText, on
         <button
           type="button"
           onClick={() => onAddText()}
-          className="shrink-0 h-8 max-md:h-11 px-2.5 rounded-lg border border-dashed border-accent/35 text-signal text-[10px] font-semibold hover:bg-accent/15 focus-ring"
+          className="shrink-0 h-8 px-2.5 rounded-lg border border-dashed border-accent/35 text-signal text-[10px] font-semibold hover:bg-accent/15 focus-ring"
         >
           + Texto
         </button>
@@ -492,7 +492,7 @@ function VisualFontSelect({ value, onChange }: VisualFontSelectProps) {
   );
 }
 
-const STEP_MINI_CLASS = 'w-6 h-6 max-md:w-9 max-md:h-9 shrink-0 rounded-md border border-glass-border bg-glass-panel hover:bg-white/[0.07] text-ink-muted hover:text-ink text-[11px] font-mono inline-flex items-center justify-center transition-colors focus-ring';
+const STEP_MINI_CLASS = 'w-6 h-6 shrink-0 rounded-md border border-glass-border bg-glass-panel hover:bg-white/[0.07] text-ink-muted hover:text-ink text-[11px] font-mono inline-flex items-center justify-center transition-colors focus-ring';
 
 const FONT_WEIGHTS = [
   { value: 400, label: 'Reg' },
@@ -1370,8 +1370,8 @@ export default memo(function PropertiesPanel({
           <div className="h-full min-h-44 flex items-center justify-center text-center px-6">
             <div>
               <div className="w-10 h-10 mx-auto rounded-xl border border-dashed border-accent/30 bg-accent/[0.06] flex items-center justify-center text-accent mb-3">◇</div>
-              <p className="text-xs font-semibold text-ink">Toca un clip, un texto o una capa</p>
-              <p className="text-[11px] text-ink-muted mt-1 leading-relaxed">Aquí aparecerán sus controles para ajustarlo sin salir del lienzo.</p>
+              <p className="text-xs font-semibold text-ink">Selecciona un clip</p>
+              <p className="text-[11px] text-ink-muted mt-1 leading-relaxed">Sus propiedades aparecerán aquí automáticamente.</p>
             </div>
           </div>
         ) : selectedText ? (

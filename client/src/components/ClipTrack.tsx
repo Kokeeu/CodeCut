@@ -383,12 +383,12 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" className="mx-auto mb-2 text-accent" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" className="mx-auto mb-2 text-neutral-600" aria-hidden="true">
             <rect x="2.5" y="6.5" width="19" height="11" rx="2" stroke="currentColor" strokeWidth="1.2" />
             <path d="M6.5 6.5v11M17.5 6.5v11M2.5 10.5h4M2.5 13.5h4M17.5 10.5h4M17.5 13.5h4" stroke="currentColor" strokeWidth="1.2" />
           </svg>
-          <p className="text-xs font-semibold text-ink">La línea de tiempo está vacía</p>
-          <p className="text-[11px] text-ink-muted mt-0.5">Abre Medios y toca un video para añadir tu primer clip.</p>
+          <p className="text-xs text-neutral-500">La línea de tiempo está vacía</p>
+          <p className="text-[10px] text-neutral-600 mt-0.5">Añade un clip desde la biblioteca</p>
         </div>
       </div>
     );

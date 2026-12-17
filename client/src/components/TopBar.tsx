@@ -59,14 +59,14 @@ function LogoMark({ size = 22 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="logo-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#d9f99d" />
-          <stop offset="0.48" stopColor="#a3e635" />
-          <stop offset="1" stopColor="#65a30d" />
+          <stop offset="0" stopColor="#22d3ee" />
+          <stop offset="0.48" stopColor="#1688ff" />
+          <stop offset="1" stopColor="#0a66d8" />
         </linearGradient>
       </defs>
       <path d="M5 2h12l5 5v12a3 3 0 01-3 3H5a3 3 0 01-3-3V5a3 3 0 013-3z" fill="url(#logo-grad)" />
-      <path d="M9 7.8l7.2 4.2L9 16.2V7.8z" fill="#071006" />
-      <path d="M18.2 3.2l2.6 2.6-2.6 1.1V3.2z" fill="#3f6212" />
+      <path d="M9 7.8l7.2 4.2L9 16.2V7.8z" fill="white" />
+      <path d="M18.2 3.2l2.6 2.6-2.6 1.1V3.2z" fill="#ff2d78" />
     </svg>
   );
 }
@@ -80,7 +80,7 @@ function IconButton({ onClick, title, children, pressed, className = '' }: IconB
       aria-label={title}
       aria-pressed={pressed}
       className={[
-        'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed max-md:min-w-[44px] max-md:min-h-[44px]',
+        'inline-flex items-center justify-center rounded-lg transition-all duration-150 focus-ring disabled:opacity-30 disabled:cursor-not-allowed',
         pressed ? 'text-signal bg-accent/[0.1] hover:bg-accent/[0.16]' : 'text-ink-muted hover:text-ink hover:bg-white/5',
         className,
       ].join(' ')}
@@ -136,7 +136,7 @@ export default memo(function TopBar({
   };
 
   return (
-    <header className="h-16 pt-safe studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
+    <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
       {hasFiles && (
         <IconButton
           onClick={onToggleLeftPanel}
@@ -151,7 +151,7 @@ export default memo(function TopBar({
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="relative shrink-0">
           <LogoMark size={28} />
-          <span className="absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full bg-signal border-2 border-editor-panel shadow-[0_0_8px_rgba(74,222,128,0.8)]" />
+          <span className="absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full bg-signal border-2 border-editor-panel shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
         </div>
         <div className="hidden sm:flex flex-col leading-none">
           <div className="flex items-baseline gap-1.5">
@@ -204,7 +204,7 @@ export default memo(function TopBar({
                 <span className="truncate">{projectSession.currentProjectName}</span>
                 {projectSession.isDirty && (
                   <span
-                    className="w-2 h-2 rounded-full bg-signal shrink-0 shadow-[0_0_6px_rgba(74,222,128,0.85)]"
+                    className="w-2 h-2 rounded-full bg-signal shrink-0 shadow-[0_0_6px_rgba(34,211,238,0.85)]"
                     title="Cambios sin guardar"
                     aria-label="Cambios sin guardar"
                   />
@@ -243,7 +243,7 @@ export default memo(function TopBar({
                 : !projectSession.isDirty && projectSession.lastSavedAt
                   ? 'bg-emerald-400 shadow-[0_0_7px_rgba(52,211,153,0.65)]'
                   : autosaveStatus === 'saved'
-                    ? 'bg-signal shadow-[0_0_7px_rgba(74,222,128,0.65)]'
+                    ? 'bg-signal shadow-[0_0_7px_rgba(34,211,238,0.65)]'
                     : 'bg-ink-subtle',
             ].join(' ')}
           />

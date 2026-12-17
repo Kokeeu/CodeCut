@@ -6,7 +6,6 @@ export interface ToolRailProps {
   activeTool: string;
   panelOpen: boolean;
   onSelect: (toolId: ToolRailId) => void;
-  variant?: 'rail' | 'bottom';
 }
 
 interface ToolRailItem {
@@ -71,32 +70,7 @@ const TOOLS: ReadonlyArray<ToolRailItem> = [
   },
 ];
 
-export default memo(function ToolRail({ activeTool, panelOpen, onSelect, variant = 'rail' }: ToolRailProps) {
-  if (variant === 'bottom') {
-    return (
-      <nav className="tool-rail pb-safe shrink-0 flex items-stretch border-t border-glass-border md:hidden" aria-label="Herramientas del editor">
-        {TOOLS.map((tool) => {
-          const active = activeTool === tool.id && panelOpen;
-          return (
-            <button
-              key={tool.id}
-              type="button"
-              onClick={() => onSelect(tool.id)}
-              aria-pressed={active}
-              aria-label={tool.label}
-              className={[
-                'flex-1 min-h-[56px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors focus-ring',
-                active ? 'text-accent bg-accent/[0.12]' : 'text-ink-muted hover:text-ink hover:bg-white/[0.045]',
-              ].join(' ')}
-            >
-              {tool.icon}
-              <span className="text-[11px] font-semibold leading-none">{tool.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-    );
-  }
+export default memo(function ToolRail({ activeTool, panelOpen, onSelect }: ToolRailProps) {
   return (
     <nav className="tool-rail h-full w-[64px] flex flex-col items-center py-3 border-r border-glass-border shrink-0" aria-label="Herramientas del editor">
       <div className="w-8 h-px bg-gradient-to-r from-transparent via-signal/60 to-transparent mb-3" />

@@ -287,9 +287,8 @@ export default function CardTemplate({
           }}
         />
       ) : showPlaceholder ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
-          <span className="text-sm font-semibold text-ink">Sin video</span>
-          <span className="text-[11px] text-ink-muted mt-1">Importa uno desde Medios para verlo aquí.</span>
+        <div className="absolute inset-0 flex items-center justify-center text-ink-muted text-sm pointer-events-none">
+          Sin video
         </div>
       ) : null}
 
