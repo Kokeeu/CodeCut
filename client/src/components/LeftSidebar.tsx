@@ -573,7 +573,7 @@ export default memo(function LeftSidebar({
                           <button
                             type="button"
                             onClick={markNextTapSyncLine}
-                            className="h-7 rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-white focus-ring"
+                            className="h-7 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-[10px] font-semibold text-[#071006] focus-ring"
                           >
                             Marcar línea ({tapSyncState.marks.length + 1})
                           </button>

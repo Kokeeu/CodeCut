@@ -496,9 +496,9 @@ function YouTubeImporterContent({
               {running ? (
                 <button type="button" onClick={cancelAll} className="px-4 py-2 rounded-lg border border-flare/35 bg-flare/10 text-xs font-medium text-flare-soft hover:bg-flare/20 focus-ring">Cancelar todo</button>
               ) : rows.length > 0 ? (
-                <button type="button" onClick={closeDialog} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white focus-ring">Cerrar</button>
+                <button type="button" onClick={closeDialog} className="px-4 py-2 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-[#071006] focus-ring">Cerrar</button>
               ) : (
-                <button type="button" onClick={startImport} disabled={health.available !== true || !urlsText.trim()} className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white disabled:bg-editor-surface disabled:text-ink-subtle disabled:cursor-not-allowed focus-ring">
+                <button type="button" onClick={startImport} disabled={health.available !== true || !urlsText.trim()} className="px-4 py-2 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-[#071006] disabled:bg-editor-surface disabled:text-ink-subtle disabled:cursor-not-allowed focus-ring">
                   Importar videos
                 </button>
               )}

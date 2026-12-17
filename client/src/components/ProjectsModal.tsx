@@ -364,7 +364,7 @@ export default function ProjectsModal({
               <button
                 type="button"
                 onClick={onCreateNewProject}
-                className="h-8 px-3 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white focus-ring"
+                className="h-8 max-md:min-h-[44px] px-3 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-[#071006] focus-ring"
               >
                 Nuevo proyecto
               </button>

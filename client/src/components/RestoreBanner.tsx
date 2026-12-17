@@ -38,7 +38,7 @@ export default function RestoreBanner({ onRestore, onDismiss, hasData }: Restore
           <button
             type="button"
             onClick={() => { onRestore(); setVisible(false); }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[11px] font-semibold transition-all duration-150 shadow-glow-accent-sm focus-ring"
+            className="inline-flex items-center gap-1 px-3 py-1.5 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-[#071006] text-[11px] font-semibold transition-all duration-150 shadow-glow-accent-sm focus-ring"
           >
             Restaurar
           </button>

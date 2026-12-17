@@ -224,8 +224,8 @@ export default function ExportButton({
         onClick={() => setShowSettings((s) => !s)}
         disabled={disabled || status !== 'idle'}
         className={[
-          'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold transition-all focus-ring',
-          'bg-gradient-to-r from-accent-dim via-accent to-signal text-white shadow-glow-accent-sm hover:shadow-glow-accent',
+          'px-3 sm:px-4 py-1.5 max-md:min-h-[44px] rounded-lg text-xs font-semibold transition-all focus-ring',
+          'bg-gradient-to-r from-accent-dim via-accent to-signal text-[#071006] shadow-glow-accent-sm hover:shadow-glow-accent',
           'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none',
         ].join(' ')}
       >
@@ -337,7 +337,7 @@ export default function ExportButton({
             type="button"
             onClick={onExport}
             disabled={disabled}
-            className="w-full py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
+            className="w-full py-2 max-md:min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-[#071006] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
           >
             Exportar
           </button>

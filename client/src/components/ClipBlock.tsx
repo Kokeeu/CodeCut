@@ -538,7 +538,7 @@ const ClipBlock = memo(function ClipBlock({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDuplicate(clip.id); }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-ink hover:text-white flex items-center justify-center transition-colors border border-white/15 focus-ring"
+                className="pointer-events-auto w-5 h-5 rounded bg-black/80 hover:bg-accent text-ink hover:text-[#071006] flex items-center justify-center transition-colors border border-white/15 focus-ring"
                 title="Duplicar clip"
                 aria-label="Duplicar clip"
               >

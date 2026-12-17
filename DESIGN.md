@@ -125,9 +125,9 @@ Movimiento solo con opacidad y transform, corto (150–350 ms) y con sentido: ab
 | --- | --- | --- |
 | 1 | Esta guía (principios, móvil primero, controles base) | Hecha |
 | 2 | Base visual: negro y lima, Roboto, áreas seguras y táctil grueso | Hecha |
-| 3 | Shell y móvil: barra inferior, hojas, barra superior reducida | Pendiente |
-| 4 | Línea de tiempo y transporte simples en móvil | Pendiente |
-| 5 | Inspector y paneles: primera sección abierta, campos táctiles | Pendiente |
+| 3 | Shell y móvil: barra inferior, hojas, barra superior reducida | Hecha |
+| 4 | Línea de tiempo y transporte simples en móvil | Hecha |
+| 5 | Inspector y paneles: primera sección abierta, campos táctiles | Hecha |
 | 6 | Revisión final de estados vacíos y textos de ayuda | Pendiente |
 
 ## Archivos principales
