@@ -1,7 +1,7 @@
 //! Contrato puro y caché confinada para URIs SAF (`content://`) y exportación
-//! a `MediaStore` (`Movies/Codecut/`) en Android.
+//! a `MediaStore` (`Movies/SiwoCut/`) en Android.
 //!
-//! La copia en caché dentro de `app_cache_dir/codecut-saf-cache/` existe solo
+//! La copia en caché dentro de `app_cache_dir/siwocut-saf-cache/` existe solo
 //! para ofrecer lectura aleatoria y streaming `Range` a `ffmpeg`/`codecut-media-server`.
 //! El archivo original en la galería del usuario jamás se modifica ni se borra.
 
@@ -15,7 +15,7 @@ use codecut_core::error::CoreError;
 use codecut_core::temp::strip_windows_verbatim_prefix;
 use serde::{Deserialize, Serialize};
 
-pub const MEDIASTORE_RELATIVE_DIR: &str = "Movies/Codecut";
+pub const MEDIASTORE_RELATIVE_DIR: &str = "Movies/SiwoCut";
 pub const DEFAULT_SAF_CACHE_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_URI_LEN: usize = 2048;
 const MAX_FILENAME_BYTES: usize = 180;
@@ -144,7 +144,7 @@ pub fn sanitize_export_filename(raw: &str) -> String {
     }
 }
 
-// Coincide bit a bit con sha256Prefix() en CodecutAndroidPlugin.kt (primeros 16 bytes de SHA-256).
+// Coincide bit a bit con sha256Prefix() en SiwoCutAndroidPlugin.kt (primeros 16 bytes de SHA-256).
 pub fn uri_cache_key(uri: &ContentUri) -> String {
     const K: [u32; 64] = [
         0x428a_2f98,

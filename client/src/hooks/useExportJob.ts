@@ -68,7 +68,7 @@ export default function useExportJob(
   const finishDownload = useCallback(async (jobId: string) => {
     dispatch({ type: 'downloading' });
     try {
-      const filename = `codecut-${exportConfig.resolution}p-${Date.now()}.mp4`;
+      const filename = `siwocut-${exportConfig.resolution}p-${Date.now()}.mp4`;
       const savedPath = await backend.export.saveExport(jobId, filename);
       if (savedPath === null) {
         dispatch({ type: 'reset' });

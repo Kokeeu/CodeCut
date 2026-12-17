@@ -209,7 +209,7 @@ export function ProjectGallerySection({
                               : 'bg-white/10 text-ink-muted',
                         ].join(' ')}
                       >
-                        {unavailable ? 'No encontrado' : isLibrary ? 'Biblioteca' : '.codecut'}
+                        {unavailable ? 'No encontrado' : isLibrary ? 'Biblioteca' : 'Archivo'}
                       </span>
                     </div>
 
@@ -349,7 +349,7 @@ export default function ProjectsModal({
               Proyectos
             </h2>
             <p className="text-[11px] text-ink-muted">
-              Biblioteca local gestionada y archivos <span className="font-mono">.codecut</span> recientes (sin duplicar videos).
+              Biblioteca local gestionada y archivos <span className="font-mono">.siwocut</span> recientes (sin duplicar videos).
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -358,7 +358,7 @@ export default function ProjectsModal({
               onClick={() => void onOpenExternalFile()}
               className="h-8 px-3 rounded-lg border border-glass-border bg-glass-panel hover:border-accent/40 text-xs font-medium text-ink focus-ring"
             >
-              {isAndroid ? 'Importar .codecut…' : 'Abrir .codecut…'}
+              {isAndroid ? 'Importar .siwocut…' : 'Abrir .siwocut…'}
             </button>
             {hasActiveFiles && onCreateNewProject && (
               <button

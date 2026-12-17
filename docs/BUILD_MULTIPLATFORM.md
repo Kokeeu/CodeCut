@@ -1,6 +1,6 @@
-# Compilación multiplataforma — Codecut 9:16
+# Compilación multiplataforma — SiwoCut 9:16
 
-Guía reproducible para preparar el toolchain, descargar sidecars verificados por SHA-256 y compilar Codecut 9:16 en **Windows**, **macOS**, **Linux** y **Android (ARM64, uso personal / FOSS bajo GPLv3)**.
+Guía reproducible para preparar el toolchain, descargar sidecars verificados por SHA-256 y compilar SiwoCut 9:16 en **Windows**, **macOS**, **Linux** y **Android (ARM64, uso personal / FOSS bajo GPLv3)**.
 
 ---
 
@@ -57,7 +57,7 @@ Guía reproducible para preparar el toolchain, descargar sidecars verificados po
 
 ## 3. Android (ARM64, uso personal / código libre FOSS)
 
-Codecut para Android compila sobre **Tauri v2**, **API 29+ (Android 10+)** y el motor [`crates/codecut-engine-android`](../crates/codecut-engine-android/). Renderiza 100 % offline con `h264_mediacodec` y fallback automático a `libx264` en perfil móvil (`veryfast`/`faster`, máximo 4 hilos para evitar sobrecalentamiento).
+SiwoCut para Android compila sobre **Tauri v2**, **API 29+ (Android 10+)** y el motor [`crates/codecut-engine-android`](../crates/codecut-engine-android/). Renderiza 100 % offline con `h264_mediacodec` y fallback automático a `libx264` en perfil móvil (`veryfast`/`faster`, máximo 4 hilos para evitar sobrecalentamiento).
 
 ### 3.1 Requisitos SDK / NDK / JDK
 
@@ -85,7 +85,7 @@ $env:NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"
 
 ### 3.2 Binarios `ffmpeg` y `ffprobe` ARM64 (`jniLibs`)
 
-En Android API 29+ (SELinux W^X), los ejecutables lanzados por la app deben vivir dentro de `applicationInfo.nativeLibraryDir` con nombre `lib*.so`. Codecut empaqueta los ejecutables ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` con `android:extractNativeLibs="true"` y `packaging.jniLibs.useLegacyPackaging = true`.
+En Android API 29+ (SELinux W^X), los ejecutables lanzados por la app deben vivir dentro de `applicationInfo.nativeLibraryDir` con nombre `lib*.so`. SiwoCut empaqueta los ejecutables ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` con `android:extractNativeLibs="true"` y `packaging.jniLibs.useLegacyPackaging = true`.
 
 Requisitos de la compilación de `ffmpeg` ARM64 (GPLv3):
 - Compilado para `aarch64-linux-android` (API 29+) con:
@@ -126,7 +126,7 @@ node scripts/fetch-binaries.mjs --platform android-arm64 --only ffmpeg,ffprobe
 # 1. Genera src-tauri/gen/android/ (fusiona automáticamente src-tauri/tauri.android.conf.json)
 cargo tauri android init
 
-# 2. Instala CodecutAndroidPlugin.kt (SAF + MediaStore + extracción de fuentes TTF),
+# 2. Instala SiwoCutAndroidPlugin.kt (SAF + MediaStore + extracción de fuentes TTF),
 #    network_security_config.xml (HTTP solo en 127.0.0.1/localhost), reglas ProGuard,
 #    extractNativeLibs="true", useLegacyPackaging = true y copia libffmpeg.so / libffprobe.so
 node scripts/setup-android.mjs
@@ -155,17 +155,17 @@ El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.git
 1. Sube tus cambios a GitHub (`git push`).
 2. Abre en GitHub la pestaña **Actions → Android APK (ARM64) → Run workflow** y selecciona tu rama.
    - `build_mode`:
-     - `debug` *(recomendado para probar rápido)*: genera `codecut-android-arm64-debug.apk` ya firmado con la clave debug de Android, listo para instalar directamente en tu teléfono.
+     - `debug` *(recomendado para probar rápido)*: genera `siwocut-android-arm64-debug.apk` ya firmado con la clave debug de Android, listo para instalar directamente en tu teléfono.
      - `release`: genera APK release; si configuras los Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` lo alinea y firma automáticamente con `apksigner`.
    - `include_ffmpeg`: activado por defecto (`true`). Compila desde fuentes oficiales `x264`, `FreeType 2.13.3`, `HarfBuzz 10.2.0` y `FFmpeg 7.1.1` para `aarch64-linux-android29` y los cachea en GitHub Actions para que las siguientes compilaciones solo tarden unos minutos.
-3. Cuando termine el job, descarga el **Artifact** `codecut-android-arm64-debug` (o `release`), descomprime el `.zip`, pasa el `.apk` a tu teléfono Android e instálalo (habilitando *«Instalar apps desconocidas»* para tu gestor de archivos).
+3. Cuando termine el job, descarga el **Artifact** `siwocut-android-arm64-debug` (o `release`), descomprime el `.zip`, pasa el `.apk` a tu teléfono Android e instálalo (habilitando *«Instalar apps desconocidas»* para tu gestor de archivos).
 
 ### 3.6 Notas de arquitectura Android
 
-- **Fuentes TTF:** `CodecutAndroidPlugin.prepareRuntime()` extrae las 17 fuentes TTF del APK hacia `filesDir/fonts/` al arrancar para que `libffmpeg.so` pueda leerlas con `fontfile=` (respaldo del sistema: `/system/fonts/Roboto-Bold.ttf`).
-- **Galería (SAF `content://`):** `pick_native_media` abre `ACTION_OPEN_DOCUMENT` con `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`; los videos elegidos se leen de forma estrictamente solo lectura vía `ContentResolver` y se almacenan en caché confinada (`cacheDir/codecut-saf-cache/`, tope 2 GB con evicción LRU que protege medios activos en `MediaRegistry` y copias `.tmp` en curso). Los originales de la galería nunca se modifican ni borran.
+- **Fuentes TTF:** `SiwoCutAndroidPlugin.prepareRuntime()` extrae las 17 fuentes TTF del APK hacia `filesDir/fonts/` al arrancar para que `libffmpeg.so` pueda leerlas con `fontfile=` (respaldo del sistema: `/system/fonts/Roboto-Bold.ttf`).
+- **Galería (SAF `content://`):** `pick_native_media` abre `ACTION_OPEN_DOCUMENT` con `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`; los videos elegidos se leen de forma estrictamente solo lectura vía `ContentResolver` y se almacenan en caché confinada (`cacheDir/siwocut-saf-cache/`, tope 2 GB con evicción LRU que protege medios activos en `MediaRegistry` y copias `.tmp` en curso). Los originales de la galería nunca se modifican ni borran.
 - **Overlays PNG en Android WebView:** como el WebView Android de Tauri v2 envía `postMessage` JSON en lugar de cuerpo binario crudo, `tauriAdapter.ts` transfiere cada PNG como `{ stagingId, kind, index, dataBase64 }` y `upload_export_overlay` valida sesión, cuota total (256 MB) y firma PNG antes de decodificar y escribir en `ManagedTempDir`.
-- **Exportación (`Movies/Codecut/`):** `save_export` guarda el MP4 final mediante `MediaStore.Video.Media` (`RELATIVE_PATH = Movies/Codecut`, `IS_PENDING = 1 → 0`), visible inmediatamente en la galería del dispositivo, y elimina `ManagedTempDir` al concluir.
+- **Exportación (`Movies/SiwoCut/`):** `save_export` guarda el MP4 final mediante `MediaStore.Video.Media` (`RELATIVE_PATH = Movies/SiwoCut`, `IS_PENDING = 1 → 0`), visible inmediatamente en la galería del dispositivo, y elimina `ManagedTempDir` al concluir.
 - **YouTube en Android:** desactivado por diseño (`capabilities.youtubeEnabled = false`; `yt-dlp` no se empaqueta en el APK).
 
 ---
@@ -187,4 +187,4 @@ El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.git
 
 ## 5. Licencia y distribución (GPLv3)
 
-Según [ADR-005](adr/ADR-005-android-foss-offload-lan.md), Codecut se distribuye bajo **GPL-3.0-only** para compatibilidad con compilaciones GPL de `ffmpeg` + `libx264`. Al publicar instaladores o APKs, incluye el texto de GPLv3, los avisos de copyright de FFmpeg/x264 y el código fuente correspondiente.
+Según [ADR-005](adr/ADR-005-android-foss-offload-lan.md), SiwoCut se distribuye bajo **GPL-3.0-only** para compatibilidad con compilaciones GPL de `ffmpeg` + `libx264`. Al publicar instaladores o APKs, incluye el texto de GPLv3, los avisos de copyright de FFmpeg/x264 y el código fuente correspondiente.

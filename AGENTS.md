@@ -1,4 +1,4 @@
-# Codecut 9:16 — Guía de agentes
+# SiwoCut 9:16 — Guía de agentes
 
 Editor vertical 9:16 (TikTok, Reels, Shorts) de escritorio y Android (FOSS) sobre Tauri v2, Rust y React + TypeScript estricto:
 
@@ -66,8 +66,8 @@ Invariantes:
 - Borrar, duplicar, reordenar o dividir mantiene una transición entre cada par de clips vecinos. Reordenar clips que no eran vecinos reinicia esa transición.
 - El reducer no crea ids ni archivos. Quien despacha la acción prepara el clip.
 - `PROJECT_VERSION` en `projectDefaults.ts` es la versión del documento (`0.22`: aditiva sobre `0.21`, añade `ClipColor` en `clip.color` y `BackgroundSpec` en `meta.background` para fondos `blur`/`solid`/`gradient`/`cover`; compatibilidad completa hacia `0.17`–`0.21`). La versión de producto del README es independiente. No las subas juntas salvo que cambie el esquema guardado.
-- Un archivo de proyecto (`.codecut` o `.json` legacy) no incluye los binarios de video. Revincula por `sourcePath` (o `sourceUri` en Android) sin copiar videos y ofrece *«Re-vincular archivo»* y *«Re-vincular carpeta…»* (`relink_media_folder`, desktop) si falta alguno.
-- Guardado híbrido, autoguardado y caché: los proyectos gestionados se guardan en `app_data_dir/projects/<projectId>/` (`project.json`, `autosave.json`, `cover.jpg`, `assets/<assetId>` para avatares/PNGs de participantes) con índice atómico en `app_data_dir/projects-index.json` (`project_library.rs`), y además pueden guardarse/abrirse archivos ligeros `.codecut` en cualquier ruta (`Ctrl+S` / `Ctrl+Shift+S`, asociados en el SO desktop vía `fileAssociations`). Autoguardado ligero (sin `waveform` ni `filmstripBase64`) por proyecto (`projects/<projectId>/autosave.json`) y respaldo global `app_data_dir/autosave.json`. Las vistas cacheadas de medios (`waveform`, `thumbnail`, tiles del timeline) viven en `app_cache_dir/media-cache/` (`media_cache.rs`, tope LRU 256 MB). Preferencias de usuario (`custom-templates`, `custom-themes`, `workspace-layout`): nativas con escritura atómica en `app_data_dir/prefs/` (`commands/prefs.rs`) y migración única desde `localStorage`.
+- Un archivo de proyecto (`.siwocut`, o `.codecut`/`.json` legacy) no incluye los binarios de video. Revincula por `sourcePath` (o `sourceUri` en Android) sin copiar videos y ofrece *«Re-vincular archivo»* y *«Re-vincular carpeta…»* (`relink_media_folder`, desktop) si falta alguno.
+- Guardado híbrido, autoguardado y caché: los proyectos gestionados se guardan en `app_data_dir/projects/<projectId>/` (`project.json`, `autosave.json`, `cover.jpg`, `assets/<assetId>` para avatares/PNGs de participantes) con índice atómico en `app_data_dir/projects-index.json` (`project_library.rs`), y además pueden guardarse/abrirse archivos ligeros `.siwocut` en cualquier ruta (`Ctrl+S` / `Ctrl+Shift+S`, asociados en el SO desktop vía `fileAssociations`, con asociación legada `.codecut` solo para apertura). Autoguardado ligero (sin `waveform` ni `filmstripBase64`) por proyecto (`projects/<projectId>/autosave.json`) y respaldo global `app_data_dir/autosave.json`. Las vistas cacheadas de medios (`waveform`, `thumbnail`, tiles del timeline) viven en `app_cache_dir/media-cache/` (`media_cache.rs`, tope LRU 256 MB). Preferencias de usuario (`custom-templates`, `custom-themes`, `workspace-layout`): nativas con escritura atómica en `app_data_dir/prefs/` (`commands/prefs.rs`) y migración única desde `localStorage`.
 - **Invariante #1 de seguridad en disco:** `UserMediaPath` (videos originales del usuario) es solo lectura y nunca se borra. Solo `ManagedTempDir` (directorio único por job dentro de `temp_root`), `clip-cache/`, `media-cache/` y las carpetas de proyecto confinadas en `app_data_dir/projects/<projectId>/` (bajo borrado explícito `delete_library_project` con validación de ID ASCII) pueden eliminarse.
 
 ## Mapa
@@ -102,13 +102,13 @@ crates/
   codecut-media-server/       micro-servidor 127.0.0.1:0 con token 256 bits, mediaId opaco, Range 206/416 y CORS WebView
 src-tauri/
   src/commands/               comandos IPC finos (media, export, youtube, project, prefs)
-  src/android_bridge.rs       puente móvil Tauri hacia `CodecutAndroidPlugin.kt` (solo `target_os = "android"`)
+  src/android_bridge.rs       puente móvil Tauri hacia `SiwoCutAndroidPlugin.kt` (solo `target_os = "android"`)
   src/events.rs               eventos tipados export-progress, youtube-progress y open-project-requested
   src/media_cache.rs          caché LRU confinada en app_cache_dir/media-cache/ (256 MB)
   src/project_library.rs      biblioteca local en app_data_dir/projects/ e índice projects-index.json
   src/state.rs                ensamblaje de AppState, colas, staging binario, rutas autorizadas, pending_open_project y MediaServer
   src/paths.rs                fuentes TTF empaquetadas, sidecars, temp_root, media-cache y write_file_atomic
-  android/                    plantillas nativas Android (CodecutAndroidPlugin.kt, network_security_config.xml, proguard-rules.pro)
+  android/                    plantillas nativas Android (SiwoCutAndroidPlugin.kt, network_security_config.xml, proguard-rules.pro)
   tauri.android.conf.json     override Android (`minSdkVersion: 29`, `externalBin: []`)
 scripts/
   fetch-binaries.mjs          descarga sidecars desktop y binarios `android-arm64` a src-tauri/binaries/ con SHA-256 fijado
@@ -138,7 +138,7 @@ Export (cola de hasta 2 jobs concurrentes, staging binario por job en `ManagedTe
 2. `upload_export_overlay` — payload binario crudo (`tauri::ipc::Request`, `InvokeBody::Raw`) con cabeceras `x-staging-id`, `x-overlay-kind`, `x-overlay-index` en escritorio, o `InvokeBody::Json` (`{ stagingId, kind, index, dataBase64 }`) en Android WebView, con validación previa de firma PNG y cuota total por sesión (512 MB).
 3. `start_export_command` — `{ stagingId, mediaIds, clips, transitions, meta, exportConfig }` → `{ jobId }`.
 4. Evento tipado `export-progress` + consulta `get_export_job`.
-5. `save_export` (diálogo nativo «Guardar como…» en escritorio o `Movies/Codecut/` vía `MediaStore` en Android; mueve/copia el MP4 final y borra el job) o `cancel_export` / `cancel_export_staging`.
+5. `save_export` (diálogo nativo «Guardar como…» en escritorio o `Movies/SiwoCut/` vía `MediaStore` en Android; mueve/copia el MP4 final y borra el job) o `cancel_export` / `cancel_export_staging`.
 
 YouTube (solo videos públicos individuales en escritorio; sin playlists, directos, cookies ni contenido protegido; runtime JS `deno` → `node` → `bun` → `qjs`):
 
@@ -181,4 +181,4 @@ Tampoco abre un navegador ni lanza automatización para comprobar el cambio. Eso
 
 ## Historial breve
 
-De v0.1 (un clip) a v0.13 (shell editorial, inspector contextual, layout persistido, UI en español), v0.14 (importación YouTube por lote hasta 4K) y v0.18 (migración completa a Tauri v2 + workspace Rust + TypeScript estricto en el cliente) y v0.19 (pista de audio + `loudnorm`, capas de imagen, color por clip y fondos, guardado híbrido `.codecut` y retirada del modo navegador). El detalle de producto está en `README.md`. El detalle visual está en `DESIGN.md`.
+De v0.1 (un clip) a v0.13 (shell editorial, inspector contextual, layout persistido, UI en español), v0.14 (importación YouTube por lote hasta 4K) y v0.18 (migración completa a Tauri v2 + workspace Rust + TypeScript estricto en el cliente) y v0.19 (pista de audio + `loudnorm`, capas de imagen, color por clip y fondos, guardado híbrido `.codecut` y retirada del modo navegador). Tras v0.19 el producto pasa a llamarse SiwoCut (identificador `com.siwocut.editor` con migración de datos de escritorio, guardado `.siwocut` y apertura legada `.codecut`); los crates Rust conservan sus nombres internos `codecut-*`. El detalle de producto está en `README.md`. El detalle visual está en `DESIGN.md`.

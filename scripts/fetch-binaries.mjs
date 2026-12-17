@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Descarga sidecars de Codecut a src-tauri/binaries/ verificando SHA-256.
+// Descarga sidecars de SiwoCut a src-tauri/binaries/ verificando SHA-256.
 //
 // Sin manifiesto fijado el script falla a propósito: nunca escribe un binario
 // sin hash verificado. El manifiesto fija `url` y `sha256` por plataforma

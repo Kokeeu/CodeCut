@@ -723,11 +723,11 @@ export default function App() {
       autosaveState.markClean(projectInfo.projectId);
       void refreshProjects();
       toast.success(backend.capabilities.platform === 'android'
-        ? 'Archivo .codecut exportado.'
-        : 'Archivo .codecut guardado.');
+        ? 'Archivo .siwocut exportado.'
+        : 'Archivo .siwocut guardado.');
       return true;
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo guardar el archivo .codecut.');
+      toast.error(err instanceof Error && err.message ? err.message : 'No se pudo guardar el archivo .siwocut.');
       return false;
     } finally {
       setSavingProject(false);
@@ -1091,7 +1091,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div>
                     <h2 className="text-xs font-semibold text-ink">Proyectos recientes</h2>
-                    <p className="text-[10px] text-ink-muted">Retoma un proyecto guardado o abre un archivo <span className="font-mono">.codecut</span>.</p>
+                    <p className="text-[10px] text-ink-muted">Retoma un proyecto guardado o abre un archivo <span className="font-mono">.siwocut</span>.</p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -1099,7 +1099,7 @@ export default function App() {
                       onClick={handleOpenExternalPicker}
                       className="h-7 px-2.5 rounded-lg border border-glass-border text-[11px] text-ink-muted hover:text-ink hover:border-glass-border-strong focus-ring"
                     >
-                      {backend.capabilities.platform === 'android' ? 'Importar .codecut' : 'Abrir .codecut'}
+                      {backend.capabilities.platform === 'android' ? 'Importar .siwocut' : 'Abrir .siwocut'}
                     </button>
                     {projectsList.length > 6 && (
                       <button

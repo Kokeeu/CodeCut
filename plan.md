@@ -1,4 +1,4 @@
-# Plan Maestro de Evolución: Codecut 9:16 (v0.19 → v1.0)
+# Plan Maestro de Evolución: SiwoCut 9:16 (v0.19 → v1.0)
 
 > **Estado general:** `Planificación aprobada — pendiente inicio de Fase 0`  
 > **Punto de partida:** `v0.18.1` (`PROJECT_VERSION 0.18`, migración Rust + Tauri v2 + TypeScript estricto + Android FOSS completada; plan histórico archivado en [`docs/PLAN_MIGRACION_RUST_TAURI.md`](docs/PLAN_MIGRACION_RUST_TAURI.md))  

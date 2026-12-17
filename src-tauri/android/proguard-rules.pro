@@ -1,12 +1,12 @@
-# Preservar el plugin Android de Codecut y sus comandos anotados para Tauri v2
+# Preservar el plugin Android de SiwoCut y sus comandos anotados para Tauri v2
 -keepattributes RuntimeVisibleAnnotations
--keep class com.codecut.editor.CodecutAndroidPlugin { *; }
--keep class com.codecut.editor.ResolveContentUriArgs { *; }
--keep class com.codecut.editor.CanReadUriArgs { *; }
--keep class com.codecut.editor.SaveVideoToMediaStoreArgs { *; }
--keep class com.codecut.editor.SaveTextDocumentArgs { *; }
--keep class com.codecut.editor.OpenTextDocumentArgs { *; }
--keep class com.codecut.editor.PickVideoArgs { *; }
+-keep class com.siwocut.editor.SiwoCutAndroidPlugin { *; }
+-keep class com.siwocut.editor.ResolveContentUriArgs { *; }
+-keep class com.siwocut.editor.CanReadUriArgs { *; }
+-keep class com.siwocut.editor.SaveVideoToMediaStoreArgs { *; }
+-keep class com.siwocut.editor.SaveTextDocumentArgs { *; }
+-keep class com.siwocut.editor.OpenTextDocumentArgs { *; }
+-keep class com.siwocut.editor.PickVideoArgs { *; }
 -keep @app.tauri.annotation.TauriPlugin class * { *; }
 -keep @app.tauri.annotation.InvokeArg class * { *; }
 -keepclassmembers class * {

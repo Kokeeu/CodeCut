@@ -1,8 +1,8 @@
-# Codecut 9:16 — Sistema de diseño v0.13
+# SiwoCut 9:16 — Sistema de diseño v0.13
 
 ## Objetivo
 
-El rediseño convierte Codecut en un estudio de edición vertical más homogéneo, profesional y eficiente. La inspiración visual de las referencias se traduce en contraste nocturno, azul eléctrico, cian luminoso y rosa intenso; las ilustraciones originales no se incorporan al producto.
+El rediseño convierte SiwoCut en un estudio de edición vertical más homogéneo, profesional y eficiente. La inspiración visual de las referencias se traduce en contraste nocturno, azul eléctrico, cian luminoso y rosa intenso; las ilustraciones originales no se incorporan al producto.
 
 La interfaz prioriza el trabajo de edición: biblioteca a la izquierda, lienzo al centro, inspector contextual a la derecha y línea de tiempo anclada abajo. La densidad es deliberadamente intermedia para mostrar suficiente información sin perder claridad.
 

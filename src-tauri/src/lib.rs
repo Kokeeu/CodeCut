@@ -1,4 +1,4 @@
-//! Shell Tauri v2 de Codecut: comandos finos sobre codecut-core, el motor
+//! Shell Tauri v2 de SiwoCut: comandos finos sobre codecut-core, el motor
 //! CLI y el micro-servidor de medios. Sin filtros FFmpeg ni procesos aquí.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -289,6 +289,7 @@ pub fn run() {
                 clip_cache.cleanup_stale_temps();
             }
             let data_dir = paths::app_data_dir(app.handle())?;
+            paths::migrate_legacy_app_data(&data_dir);
             let project_library = Arc::new(project_library::ProjectLibrary::new(data_dir.clone()));
             let media_cache = paths::media_cache_root(app.handle())
                 .and_then(|root| media_cache::MediaCache::new(&root))
@@ -362,7 +363,9 @@ pub fn run() {
                         .extension()
                         .and_then(|ext| ext.to_str())
                         .is_some_and(|ext| {
-                            ext.eq_ignore_ascii_case("codecut") || ext.eq_ignore_ascii_case("json")
+                            ext.eq_ignore_ascii_case("siwocut")
+                                || ext.eq_ignore_ascii_case("codecut")
+                                || ext.eq_ignore_ascii_case("json")
                         });
                     if is_project_ext && candidate.is_file() {
                         app_state.set_pending_open_project(candidate);
@@ -424,7 +427,7 @@ pub fn run() {
     let app = match result {
         Ok(app) => app,
         Err(error) => {
-            eprintln!("No se pudo iniciar Codecut: {error}");
+            eprintln!("No se pudo iniciar SiwoCut: {error}");
             std::process::exit(1);
         }
     };
@@ -437,7 +440,8 @@ pub fn run() {
                         path.extension()
                             .and_then(|ext| ext.to_str())
                             .is_some_and(|ext| {
-                                ext.eq_ignore_ascii_case("codecut")
+                                ext.eq_ignore_ascii_case("siwocut")
+                                    || ext.eq_ignore_ascii_case("codecut")
                                     || ext.eq_ignore_ascii_case("json")
                             });
                     if is_project_ext && path.is_file() {

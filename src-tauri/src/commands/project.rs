@@ -78,7 +78,7 @@ fn read_project_at_path_blocking(path: &Path) -> Result<ProjectFileDto, String> 
     let name = path
         .file_name()
         .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "proyecto.codecut".to_string());
+        .unwrap_or_else(|| "proyecto.siwocut".to_string());
     Ok(ProjectFileDto {
         name,
         contents,
@@ -103,7 +103,7 @@ pub async fn save_project_file(
             app.dialog()
                 .file()
                 .set_file_name(&suggested_name)
-                .add_filter("Proyecto Codecut", &["codecut", "json"])
+                .add_filter("Proyecto SiwoCut", &["siwocut", "codecut", "json"])
                 .blocking_save_file()
         })
         .await
@@ -125,7 +125,8 @@ pub async fn save_project_file(
     {
         let _ = &app;
         let bridge = state.require_android_bridge()?;
-        let mime = if suggested_name.to_ascii_lowercase().ends_with(".codecut") {
+        let lower_name = suggested_name.to_ascii_lowercase();
+        let mime = if lower_name.ends_with(".siwocut") || lower_name.ends_with(".codecut") {
             "application/octet-stream"
         } else {
             "application/json"
@@ -183,7 +184,7 @@ pub async fn open_project_file(
         let picked = tauri::async_runtime::spawn_blocking(move || {
             app.dialog()
                 .file()
-                .add_filter("Proyecto Codecut", &["codecut", "json"])
+                .add_filter("Proyecto SiwoCut", &["siwocut", "codecut", "json"])
                 .blocking_pick_file()
         })
         .await

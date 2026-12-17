@@ -1,4 +1,4 @@
-//! Núcleo puro de Codecut: modelos del contrato, validación, construcción
+//! Núcleo puro de SiwoCut: modelos del contrato, validación, construcción
 //! del grafo FFmpeg, jobs, cola y orquestación de export.
 //!
 //! Sin dependencias de Tauri ni HTTP. La ejecución de procesos vive en los

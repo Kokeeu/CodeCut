@@ -583,7 +583,7 @@ export const tauriBackend: BackendAdapter = {
     registerNativePaths: (paths, quota) => expandAndRegister(paths, quota),
     pickNativeMedia: async (quota) => {
       if (IS_ANDROID) {
-        // En Android usar ACTION_OPEN_DOCUMENT (CodecutAndroidPlugin.pickVideo) para obtener permisos SAF persistibles.
+        // En Android usar ACTION_OPEN_DOCUMENT (SiwoCutAndroidPlugin.pickVideo) para obtener permisos SAF persistibles.
         const uris = await callCommand<string[]>('pickNativeMedia');
         if (!Array.isArray(uris) || uris.length === 0) return [];
         return expandAndRegister(uris, quota);

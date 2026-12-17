@@ -67,7 +67,7 @@ async function patchBuildGradle(gradlePath) {
   }
   let content = await readFile(gradlePath, 'utf8');
   if (content.includes(GRADLE_MARKER)) {
-    console.log('ok app/build.gradle.kts ya tiene la configuración de Codecut');
+    console.log('ok app/build.gradle.kts ya tiene la configuración de SiwoCut');
     return;
   }
   const snippet = [
@@ -80,8 +80,8 @@ async function patchBuildGradle(gradlePath) {
     '    }',
     '    sourceSets {',
     '        getByName("main") {',
-    '            jniLibs.srcDir("src/main/codecutJniLibs")',
-    '            assets.srcDir("src/main/codecutAssets")',
+    '            jniLibs.srcDir("src/main/siwocutJniLibs")',
+    '            assets.srcDir("src/main/siwocutAssets")',
     '        }',
     '    }',
   ].join('\n');
@@ -118,18 +118,18 @@ async function syncBundledFonts() {
     console.warn(`aviso: no existe ${path.relative(rootDir, fontsSrcDir)}; omite copia de fuentes TTF.`);
     return;
   }
-  const destDir = path.join(genAppDir, 'src', 'main', 'codecutAssets', 'fonts');
+  const destDir = path.join(genAppDir, 'src', 'main', 'siwocutAssets', 'fonts');
   await mkdir(destDir, { recursive: true });
   const entries = await readdir(fontsSrcDir);
   const ttfFiles = entries.filter((name) => name.toLowerCase().endsWith('.ttf')).sort();
   for (const name of ttfFiles) {
     await copyFile(path.join(fontsSrcDir, name), path.join(destDir, name));
   }
-  console.log(`ok ${ttfFiles.length} fuentes TTF copiadas en codecutAssets/fonts/`);
+  console.log(`ok ${ttfFiles.length} fuentes TTF copiadas en siwocutAssets/fonts/`);
 }
 
 async function syncJniBinaries() {
-  const jniDestDir = path.join(genAppDir, 'src', 'main', 'codecutJniLibs', 'arm64-v8a');
+  const jniDestDir = path.join(genAppDir, 'src', 'main', 'siwocutJniLibs', 'arm64-v8a');
   await mkdir(jniDestDir, { recursive: true });
   const required = ['libffmpeg.so', 'libffprobe.so'];
   const missing = [];
@@ -142,7 +142,7 @@ async function syncJniBinaries() {
     }
     const dest = path.join(jniDestDir, fileName);
     await copyFile(src, dest);
-    console.log(`ok codecutJniLibs/arm64-v8a/${fileName} copiado`);
+    console.log(`ok siwocutJniLibs/arm64-v8a/${fileName} copiado`);
   }
 
   if (missing.length > 0) {
@@ -168,9 +168,9 @@ async function main() {
     'main',
     'java',
     'com',
-    'codecut',
+    'siwocut',
     'editor',
-    'CodecutAndroidPlugin.kt',
+    'SiwoCutAndroidPlugin.kt',
   );
   const kotlinDest = path.join(
     genAppDir,
@@ -178,12 +178,12 @@ async function main() {
     'main',
     'java',
     'com',
-    'codecut',
+    'siwocut',
     'editor',
-    'CodecutAndroidPlugin.kt',
+    'SiwoCutAndroidPlugin.kt',
   );
   await copyIfExists(kotlinSrc, kotlinDest);
-  console.log('ok CodecutAndroidPlugin.kt copiado');
+  console.log('ok SiwoCutAndroidPlugin.kt copiado');
 
   const netCfgSrc = path.join(templatesDir, 'res', 'xml', 'network_security_config.xml');
   const netCfgDest = path.join(genAppDir, 'src', 'main', 'res', 'xml', 'network_security_config.xml');

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Motor Android FOSS de Codecut: libffmpeg.so/libffprobe.so en nativeLibraryDir, h264_mediacodec y puente SAF"
+description = "Motor Android FOSS de SiwoCut: libffmpeg.so/libffprobe.so en nativeLibraryDir, h264_mediacodec y puente SAF"
 
 [dependencies]
 codecut-core = { path = "../codecut-core" }

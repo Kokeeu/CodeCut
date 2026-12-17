@@ -43,15 +43,15 @@ jobs:
           - os: windows-latest
             platform: win32-x64
             target: x86_64-pc-windows-msvc
-            artifact_name: codecut-windows-x64
+            artifact_name: siwocut-windows-x64
           - os: macos-latest
             platform: darwin-arm64
             target: aarch64-apple-darwin
-            artifact_name: codecut-macos-arm64
+            artifact_name: siwocut-macos-arm64
           - os: ubuntu-22.04
             platform: linux-x64
             target: x86_64-unknown-linux-gnu
-            artifact_name: codecut-linux-x64
+            artifact_name: siwocut-linux-x64
 
     steps:
       - name: Checkout del repositorio
@@ -338,7 +338,7 @@ jobs:
               exit 1
             fi
             KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-            ALIGNED_APK="$RUNNER_TEMP/codecut-aligned.apk"
+            ALIGNED_APK="$RUNNER_TEMP/siwocut-aligned.apk"
             trap 'rm -f "${KEYSTORE_PATH:-}" "${ALIGNED_APK:-}"' EXIT
             (
               umask 077
@@ -346,7 +346,7 @@ jobs:
             )
             chmod 600 "$KEYSTORE_PATH"
             BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-            FINAL_APK="$OUT_DIR/codecut-android-arm64-release-signed.apk"
+            FINAL_APK="$OUT_DIR/siwocut-android-arm64-release-signed.apk"
 
             "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$SOURCE_APK" "$ALIGNED_APK"
             "$BUILD_TOOLS_DIR/apksigner" sign \
@@ -359,7 +359,7 @@ jobs:
             "$BUILD_TOOLS_DIR/apksigner" verify "$FINAL_APK"
             rm -f "$KEYSTORE_PATH" "$ALIGNED_APK"
           else
-            FINAL_APK="$OUT_DIR/codecut-android-arm64-release-unsigned.apk"
+            FINAL_APK="$OUT_DIR/siwocut-android-arm64-release-unsigned.apk"
             cp "$SOURCE_APK" "$FINAL_APK"
             echo "::notice::APK Android generado sin firma (configura ANDROID_KEYSTORE_* en Secrets para firmar automáticamente)."
           fi
@@ -383,10 +383,10 @@ jobs:
           )
           ls -lh "$OUT_DIR"
 
-      - name: Subir Artifact (codecut-android-arm64)
+      - name: Subir Artifact (siwocut-android-arm64)
         uses: actions/upload-artifact@v4
         with:
-          name: codecut-android-arm64
+          name: siwocut-android-arm64
           path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -436,9 +436,11 @@ jobs:
           fi
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           cat > "$NOTES_FILE" <<EOF
-          ## Codecut 9:16 ${TAG_NAME}
+          ## SiwoCut 9:16 ${TAG_NAME}
 
           Instaladores nativos multiplataforma (Tauri v2 + Rust + TypeScript estricto) y APK Android ARM64 (offline con FFmpeg/MediaCodec).
+
+          > **Cambio de nombre:** Codecut pasa a llamarse **SiwoCut**. En escritorio la biblioteca y las preferencias se migran solas al primer arranque y los archivos `.codecut` se siguen abriendo (el guardado nuevo usa `.siwocut`).
 
           - Verifica la integridad de las descargas con \`SHA256SUMS.txt\`.
           - Distribuido bajo licencia **GPL-3.0-only** (compatible con compilaciones GPL de FFmpeg + libx264; los binarios sidecar conservan sus licencias originales).
@@ -450,6 +452,6 @@ jobs:
             gh release create "$TAG_NAME" release-assets/* \
               --draft \
               --target "$GITHUB_SHA" \
-              --title "Codecut 9:16 ${TAG_NAME}" \
+              --title "SiwoCut 9:16 ${TAG_NAME}" \
               --notes-file "$NOTES_FILE"
           fi

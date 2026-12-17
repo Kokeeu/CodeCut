@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
-  "description": "Permisos mínimos de la ventana principal de Codecut",
+  "description": "Permisos mínimos de la ventana principal de SiwoCut",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -1,4 +1,4 @@
-//! Motor desktop de Codecut sobre procesos `ffmpeg`/`ffprobe`/`yt-dlp`.
+//! Motor desktop de SiwoCut sobre procesos `ffmpeg`/`ffprobe`/`yt-dlp`.
 //!
 //! Implementa los traits de `codecut-core` sin usar shell. Los archivos del
 //! usuario entran como [`UserMediaPath`] de solo lectura; este crate nunca

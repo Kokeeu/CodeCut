@@ -155,7 +155,7 @@ export default memo(function TopBar({
         </div>
         <div className="hidden sm:flex flex-col leading-none">
           <div className="flex items-baseline gap-1.5">
-            <span className="display-font text-[13px] font-bold tracking-[0.08em] text-ink">CODECUT</span>
+            <span className="display-font text-[13px] font-bold tracking-[0.08em] text-ink">SIWOCUT</span>
             <span className="text-[10px] text-signal font-mono tracking-[0.14em]">9:16</span>
           </div>
           <span className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">Estudio vertical</span>

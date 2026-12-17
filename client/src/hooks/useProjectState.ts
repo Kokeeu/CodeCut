@@ -263,7 +263,7 @@ function projectNameFromFileName(fileName?: string): string | null {
   if (!fileName) return null;
   const trimmed = fileName.trim();
   if (!trimmed) return null;
-  return trimmed.replace(/\.(codecut|json)$/i, '') || trimmed;
+  return trimmed.replace(/\.(siwocut|codecut|json)$/i, '') || trimmed;
 }
 
 function mediaCacheKeyForFile(file: {
@@ -2184,7 +2184,7 @@ export default function useProjectState() {
 
     if (!targetPath) {
       const safeSlug = projectName.toLowerCase().replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '') || 'proyecto';
-      const chosen = await backend.project.saveProjectFile(`${safeSlug}.codecut`, json);
+      const chosen = await backend.project.saveProjectFile(`${safeSlug}.siwocut`, json);
       if (!chosen) return null;
       targetPath = chosen;
     }

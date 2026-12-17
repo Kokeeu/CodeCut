@@ -1,4 +1,4 @@
-//! Motor Android personal/FOSS de Codecut.
+//! Motor Android personal/FOSS de SiwoCut.
 //!
 //! Ejecuta `libffmpeg.so` y `libffprobe.so` empaquetados en `jniLibs/arm64-v8a`
 //! desde `applicationInfo.nativeLibraryDir` (patrón FOSS para Android API 29+),

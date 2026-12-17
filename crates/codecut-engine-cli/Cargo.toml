@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Motor desktop de Codecut: ffmpeg/ffprobe/yt-dlp como procesos sin shell"
+description = "Motor desktop de SiwoCut: ffmpeg/ffprobe/yt-dlp como procesos sin shell"
 
 [dependencies]
 codecut-core = { path = "../codecut-core" }

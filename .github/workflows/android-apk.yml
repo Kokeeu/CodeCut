@@ -155,7 +155,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APK_OUT_DIR="$RUNNER_TEMP/codecut-apk"
+          APK_OUT_DIR="$RUNNER_TEMP/siwocut-apk"
           mkdir -p "$APK_OUT_DIR"
 
           mapfile -t FOUND_APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
@@ -174,7 +174,7 @@ jobs:
                 exit 1
               fi
               KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-              ALIGNED_APK="$RUNNER_TEMP/codecut-aligned.apk"
+              ALIGNED_APK="$RUNNER_TEMP/siwocut-aligned.apk"
               trap 'rm -f "${KEYSTORE_PATH:-}" "${ALIGNED_APK:-}"' EXIT
               (
                 umask 077
@@ -182,7 +182,7 @@ jobs:
               )
               chmod 600 "$KEYSTORE_PATH"
               BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-              FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-release-signed.apk"
+              FINAL_APK="$APK_OUT_DIR/siwocut-android-arm64-release-signed.apk"
 
               "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$SOURCE_APK" "$ALIGNED_APK"
               "$BUILD_TOOLS_DIR/apksigner" sign \
@@ -196,13 +196,13 @@ jobs:
               rm -f "$KEYSTORE_PATH" "$ALIGNED_APK"
               SIGN_NOTE="Firmado con keystore configurado en Secrets (listo para instalar)."
             else
-              FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-release-unsigned.apk"
+              FINAL_APK="$APK_OUT_DIR/siwocut-android-arm64-release-unsigned.apk"
               cp "$SOURCE_APK" "$FINAL_APK"
               SIGN_NOTE="Sin firma (Android exige firmar un APK release con apksigner o usar el modo debug para instalar directo)."
               echo "::notice::$SIGN_NOTE"
             fi
           else
-            FINAL_APK="$APK_OUT_DIR/codecut-android-arm64-debug.apk"
+            FINAL_APK="$APK_OUT_DIR/siwocut-android-arm64-debug.apk"
             cp "$SOURCE_APK" "$FINAL_APK"
             SIGN_NOTE="Firmado con clave debug de Android (listo para instalar directo en tu teléfono)."
           fi
@@ -233,7 +233,7 @@ jobs:
 
           APK_SIZE="$(du -h "$FINAL_APK" | cut -f1)"
           {
-            echo "## Codecut Android APK (ARM64)"
+            echo "## SiwoCut Android APK (ARM64)"
             echo ""
             echo "- **Archivo:** \`$(basename "$FINAL_APK")\` ($APK_SIZE)"
             echo "- **Modo:** \`$BUILD_MODE\`"
@@ -244,7 +244,7 @@ jobs:
       - name: Subir APK como Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: codecut-android-arm64-${{ inputs.build_mode || 'debug' }}
-          path: ${{ runner.temp }}/codecut-apk/*.apk
+          name: siwocut-android-arm64-${{ inputs.build_mode || 'debug' }}
+          path: ${{ runner.temp }}/siwocut-apk/*.apk
           if-no-files-found: error
           retention-days: 14

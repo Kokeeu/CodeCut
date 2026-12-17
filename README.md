@@ -1,4 +1,4 @@
-# Codecut 9:16
+# SiwoCut 9:16
 
 Editor de video vertical 9:16 de escritorio (TikTok, Reels, Shorts). Importa videos locales o enlaces de YouTube, recorta, reordena, diseña textos y badges 2.0, aplica plantillas y temas, ajusta velocidad, audio, recorte de bordes y PIP, y exporta desde 720×1280 hasta 2304×4096 con FFmpeg nativo (CPU o GPU).
 
@@ -7,7 +7,7 @@ Frontend: React 18 + Vite + Tailwind + TypeScript estricto (`allowJs: false`). B
 ## Estructura
 
 ```text
-Codecut/
+SiwoCut/
 ├── client/                  # React 18 + Vite + Tailwind + TypeScript estricto
 ├── crates/
 │   ├── codecut-core/        # Núcleo puro: modelos serde/specta, validación, grafo FFmpeg, jobs y cola
@@ -107,3 +107,5 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 ## Versión
 
 v0.19 — Pista de audio independiente con normalización `loudnorm`, capas de imagen y stickers, color por clip y fondos `blur`/`solid`/`gradient`/`cover`, guardado híbrido (biblioteca local y archivos `.codecut`), retirada del modo navegador y límites ampliados (50 videos, 120 clips), sobre la base nativa Tauri v2 + Rust de v0.18.
+
+Tras v0.19 el editor pasa a llamarse **SiwoCut**: el guardado nuevo usa archivos `.siwocut`, los `.codecut` anteriores se siguen abriendo, y en escritorio la biblioteca y las preferencias guardadas como Codecut se migran solas al primer arranque.

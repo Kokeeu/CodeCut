@@ -1,4 +1,4 @@
-package com.codecut.editor
+package com.siwocut.editor
 
 import android.app.Activity
 import android.content.ContentValues
@@ -42,12 +42,12 @@ class CanReadUriArgs {
 class SaveVideoToMediaStoreArgs {
     lateinit var sourcePath: String
     lateinit var fileName: String
-    var relativeDir: String = "Movies/Codecut"
+    var relativeDir: String = "Movies/SiwoCut"
 }
 
 @InvokeArg
 class SaveTextDocumentArgs {
-    var suggestedName: String = "codecut-project.json"
+    var suggestedName: String = "siwocut-project.json"
     var mimeType: String = "application/json"
     lateinit var contents: String
 }
@@ -63,7 +63,7 @@ class PickVideoArgs {
 }
 
 @TauriPlugin
-class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
+class SiwoCutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     private val ioExecutor = Executors.newFixedThreadPool(4)
 
     companion object {
@@ -79,7 +79,7 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 val fontsDir = File(activity.filesDir, "fonts").apply { mkdirs() }
                 extractBundledFonts(fontsDir)
 
-                val safCacheDir = File(activity.cacheDir, "codecut-saf-cache").apply { mkdirs() }
+                val safCacheDir = File(activity.cacheDir, "siwocut-saf-cache").apply { mkdirs() }
 
                 val result = JSObject()
                 result.put("nativeLibDir", nativeLibDir)
@@ -89,7 +89,7 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(result)
             } catch (ex: Exception) {
                 val message = ex.message ?: "No se pudo preparar el entorno nativo de Android."
-                Log.e("CodecutAndroidPlugin", message, ex)
+                Log.e("SiwoCutAndroidPlugin", message, ex)
                 invoke.reject(message)
             }
         }
@@ -212,7 +212,7 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(result)
             } catch (ex: Exception) {
                 val message = ex.message ?: "No se pudo importar el video desde la galería."
-                Log.e("CodecutAndroidPlugin", message, ex)
+                Log.e("SiwoCutAndroidPlugin", message, ex)
                 invoke.reject(message)
             }
         }
@@ -265,7 +265,7 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 val relativeDir = sanitizeRelativeMoviesDir(args.relativeDir)
 
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                    invoke.reject("Guardar en Movies/Codecut requiere Android 10 (API 29) o superior.")
+                    invoke.reject("Guardar en Movies/SiwoCut requiere Android 10 (API 29) o superior.")
                     return@execute
                 }
 
@@ -310,8 +310,8 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 result.put("displayPath", "$relativeDir/$safeName")
                 invoke.resolve(result)
             } catch (ex: Exception) {
-                val message = ex.message ?: "No se pudo guardar el video en Movies/Codecut."
-                Log.e("CodecutAndroidPlugin", message, ex)
+                val message = ex.message ?: "No se pudo guardar el video en Movies/SiwoCut."
+                Log.e("SiwoCutAndroidPlugin", message, ex)
                 invoke.reject(message)
             }
         }
@@ -689,6 +689,6 @@ class CodecutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     seg != ".." &&
                     seg.none { it.code < 0x20 || it == '\u007F' }
             }
-        return if (validSegments) normalized else "${Environment.DIRECTORY_MOVIES}/Codecut"
+        return if (validSegments) normalized else "${Environment.DIRECTORY_MOVIES}/SiwoCut"
     }
 }

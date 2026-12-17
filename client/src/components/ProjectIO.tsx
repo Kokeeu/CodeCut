@@ -89,14 +89,14 @@ export default function ProjectIO({
   };
 
   const saveLabel = storageKind === 'external' && currentProjectPath
-    ? 'Guardar .codecut (Ctrl+S)'
+    ? 'Guardar .siwocut (Ctrl+S)'
     : 'Guardar en biblioteca (Ctrl+S)';
   const saveAsLabel = isAndroid
-    ? 'Exportar .codecut…'
-    : 'Guardar como .codecut… (Ctrl+Shift+S)';
+    ? 'Exportar .siwocut…'
+    : 'Guardar como .siwocut… (Ctrl+Shift+S)';
   const openLabel = isAndroid
-    ? 'Importar .codecut…'
-    : 'Abrir proyecto (.codecut / .json)';
+    ? 'Importar .siwocut…'
+    : 'Abrir proyecto (.siwocut / .codecut / .json)';
 
   return (
     <div className="relative flex items-center gap-0.5">
@@ -133,7 +133,7 @@ export default function ProjectIO({
           <button
             type="button"
             disabled={saving}
-            onClick={() => void runAction(onSaveAs, 'No se pudo exportar el archivo .codecut')}
+            onClick={() => void runAction(onSaveAs, 'No se pudo exportar el archivo .siwocut')}
             title={saveAsLabel}
             aria-label={saveAsLabel}
             className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-45"

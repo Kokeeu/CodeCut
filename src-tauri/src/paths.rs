@@ -59,7 +59,7 @@ pub fn temp_root(app: &AppHandle) -> Result<PathBuf, String> {
         tracing::error!(error = %error, "No se pudo resolver la carpeta temporal");
         "No se pudo preparar la carpeta temporal.".to_string()
     })?;
-    let root = base.join("codecut-temp");
+    let root = base.join("siwocut-temp");
     std::fs::create_dir_all(&root).map_err(|error| {
         tracing::error!(error = %error, "No se pudo crear la carpeta temporal");
         "No se pudo preparar la carpeta temporal.".to_string()
@@ -77,6 +77,46 @@ pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         "No se pudo preparar la carpeta de datos de la aplicación.".to_string()
     })?;
     Ok(dir)
+}
+
+const LEGACY_APP_DATA_ID: &str = "com.codecut.editor";
+const LEGACY_MIGRATION_MARKER: &str = "siwocut-migration-v1.done";
+
+fn copy_missing_recursive(source: &Path, destination: &Path) {
+    let Ok(entries) = std::fs::read_dir(source) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let target = destination.join(entry.file_name());
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            let _ = std::fs::create_dir_all(&target);
+            copy_missing_recursive(&entry.path(), &target);
+        } else if kind.is_file() && !target.exists() {
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::copy(entry.path(), &target);
+        }
+    }
+}
+
+pub fn migrate_legacy_app_data(data_dir: &Path) {
+    let marker = data_dir.join(LEGACY_MIGRATION_MARKER);
+    if marker.exists() {
+        return;
+    }
+    let Some(parent) = data_dir.parent() else {
+        return;
+    };
+    let legacy_dir = parent.join(LEGACY_APP_DATA_ID);
+    if legacy_dir == data_dir || !legacy_dir.is_dir() {
+        return;
+    }
+    copy_missing_recursive(&legacy_dir, data_dir);
+    let _ = std::fs::write(&marker, b"ok");
 }
 
 pub fn media_cache_root(app: &AppHandle) -> Result<PathBuf, String> {

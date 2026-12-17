@@ -47,7 +47,7 @@ const SHORTCUTS: ShortcutCategory[] = [
   ]},
   { category: 'Navegación', shortcuts: [
     { keys: ['Ctrl', 'S'], action: 'Guardar proyecto' },
-    { keys: ['Ctrl', 'Shift', 'S'], action: 'Guardar como .codecut…' },
+    { keys: ['Ctrl', 'Shift', 'S'], action: 'Guardar como .siwocut…' },
     { keys: ['Alt / ⌥', 'Rueda ↑'], action: 'Ampliar línea de tiempo' },
     { keys: ['Alt / ⌥', 'Rueda ↓'], action: 'Reducir línea de tiempo' },
     { keys: ['Doble clic'], action: 'Restaurar tamaño de separador' },

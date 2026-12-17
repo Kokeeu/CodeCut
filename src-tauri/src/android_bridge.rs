@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
-const ANDROID_PLUGIN_PACKAGE: &str = "com.codecut.editor";
-const ANDROID_PLUGIN_CLASS: &str = "CodecutAndroidPlugin";
+const ANDROID_PLUGIN_PACKAGE: &str = "com.siwocut.editor";
+const ANDROID_PLUGIN_CLASS: &str = "SiwoCutAndroidPlugin";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,7 +242,7 @@ fn classify_android_plugin_error(context: &str, error: impl std::fmt::Display) -
     }
     if detail.contains("requiere Android 10 (API 29)") {
         return CoreError::validation(
-            "Guardar en Movies/Codecut requiere Android 10 (API 29) o superior.",
+            "Guardar en Movies/SiwoCut requiere Android 10 (API 29) o superior.",
         );
     }
     if detail.contains("El video exportado ya no está disponible") {
@@ -316,7 +316,7 @@ impl<R: Runtime + 'static> AndroidSafBridge for AndroidBridge<R> {
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("codecut-android")
+    Builder::new("siwocut-android")
         .setup(|app, api| {
             let handle =
                 api.register_android_plugin(ANDROID_PLUGIN_PACKAGE, ANDROID_PLUGIN_CLASS)?;
