@@ -116,6 +116,14 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 
 ## Versión
 
+### v0.20.4 · Vista previa y exportación en móvil
+
+- Al ampliar la línea de tiempo, el video y sus capas cambian de tamaño juntos. Los textos conservan sus saltos de línea y los puestos del ranking muestran el degradado sobre el contorno.
+- Los ajustes de exportación muestran las opciones completas y mantienen el botón de pantalla completa detrás del panel. Se corrigieron los mensajes de progreso y cancelación.
+- El menú móvil usa tres barras y los encabezados de panel prescinden de los prefijos decorativos.
+- La vista previa prepara los textos del siguiente clip y aprovecha el primer fotograma precargado en los cortes directos.
+- Durante la exportación se reutilizan textos y avatares repetidos y se transfieren los PNG de uno en uno para reducir el consumo de memoria.
+
 ### v0.20.3 · Correcciones del editor
 
 - En Android, la vista previa se amplía dentro de la aplicación e incluye controles de reproducción y salida.

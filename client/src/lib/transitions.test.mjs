@@ -3,12 +3,14 @@ import {
   clipOutputDuration,
   clipSelectSourceOffset,
   getClipStarts,
+  getPlaybackTiming,
   getTotalDuration,
+  globalTimeFromClipOffset,
   isXfadeType,
   resolvePlayback,
   sanitizeTransition,
   transitionDuration,
-} from './transitions.js';
+} from './transitions.ts';
 
 let failed = 0;
 
@@ -69,6 +71,19 @@ assert(clipSelectSourceOffset([a, b], [none], 1) === 0, 'cut has no incoming ski
 
 const fastB = { id: 'b2', sourceStart: 0, sourceEnd: 4, speed: 2 };
 assert(almost(clipSelectSourceOffset([a, fastB], [fade], 1), 1), 'select offset is in source time');
+
+const trimmed = { id: 'trimmed', sourceStart: 8, sourceEnd: 12, speed: 2 };
+const clips = [a, trimmed, c];
+const transitions = [none, fade];
+const timing = getPlaybackTiming(clips, transitions);
+const cutOffset = clipAdvanceSourceOffset(clips, transitions, 1);
+assert(cutOffset === 0, 'a direct cut starts on the preloaded frame even at double speed');
+const cutTime = globalTimeFromClipOffset(clips, transitions, trimmed.id, cutOffset, timing);
+const cutHit = resolvePlayback(clips, transitions, cutTime, timing);
+assert(cutTime === 2 && cutHit.index === 1 && cutHit.sourceOffset === 0, 'the cut resolves to the trimmed clip start');
+const fadeHit = resolvePlayback(clips, transitions, 3.75, timing);
+assert(fadeHit.index === 1 && fadeHit.incoming?.index === 2, 'reused timing preserves the next overlap');
+assert(almost(fadeHit.sourceOffset, 3.5), 'reused timing accounts for playback speed');
 
 const advanced = clipAdvanceSourceOffset([a, b], [fade], 1);
 assert(advanced > 0.5 && advanced < 0.6, 'advance lands past the fade seam');

@@ -34,7 +34,7 @@ export default function ProjectDialog({ title, onClose, children, library, busy 
       >
         <div className="flex items-center justify-between pl-5 pr-3 sm:pl-7 sm:pr-5 py-3 border-b border-editor-border shrink-0">
           <h2 id={titleId} className="display-font text-xl sm:text-2xl font-bold text-ink tracking-tight">
-            <span className="font-mono text-signal mr-2 text-base" aria-hidden="true">//</span>{title}
+            {title}
           </h2>
           <button type="button" className="w-11 h-11 flex items-center justify-center rounded-md text-ink-muted hover:text-ink hover:bg-editor-hover focus-ring disabled:opacity-40" onClick={close} disabled={busy} aria-label="Cerrar">
             <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.6" fill="none" aria-hidden="true">

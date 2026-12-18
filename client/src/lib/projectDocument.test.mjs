@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createEmptyDocument, reduceProjectDocument } from './projectDocument.js';
+import { createEmptyDocument, reduceProjectDocument } from './projectDocument.ts';
 
 function clip(id, start = 0, end = 5) {
   return { id, fileId: `file-${id}`, sourceStart: start, sourceEnd: end, texts: [] };

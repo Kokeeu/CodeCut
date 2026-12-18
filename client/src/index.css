@@ -308,7 +308,6 @@ select option:disabled {
   .panel-label {
     @apply font-mono text-[11px] font-semibold text-ink-muted uppercase tracking-wider;
   }
-  .panel-label::before { content: '// ' / ''; color: var(--color-signal); }
   .primary-action {
     @apply bg-accent-dim text-white font-semibold hover:bg-accent-deep transition-colors;
   }

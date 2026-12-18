@@ -124,7 +124,7 @@ export default function TimelineTools({ dock, close }: { dock: TimelineDockProps
       <div ref={modal} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Pistas y ritmo"
         className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain bg-editor-panel text-ink rounded-t-2xl md:rounded-2xl border border-editor-border outline-none safe-area-bottom">
         <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-2 bg-editor-panel border-b border-editor-border">
-          <h2 className="font-mono text-sm font-semibold">// PISTAS Y RITMO</h2>
+          <h2 className="font-mono text-sm font-semibold">PISTAS Y RITMO</h2>
           <button type="button" className="min-h-11 px-3 text-sm font-semibold text-signal focus-ring" onClick={close}>Listo</button>
         </div>
         <div className="p-4 space-y-4">

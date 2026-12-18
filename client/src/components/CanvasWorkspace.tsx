@@ -93,7 +93,7 @@ export default function CanvasWorkspace({
 }: CanvasWorkspaceProps) {
   if (variant === 'mobile') {
     return (
-      <section className="flex-1 min-h-0 flex flex-col bg-black overflow-hidden" aria-label="Lienzo">
+      <section className="isolate flex-1 min-h-0 flex flex-col bg-black overflow-hidden" aria-label="Lienzo">
         <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative bg-black">
           {children}
         </div>

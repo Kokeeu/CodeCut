@@ -22,10 +22,9 @@ import {
 } from '../lib/timelineScale.ts';
 import {
   clipOutputDuration,
-  getTotalDuration,
+  getPlaybackTiming,
   globalTimeFromClipOffset,
   resolvePlayback,
-  resolveTransitionDurations,
   type TransitionSpec,
 } from '../lib/transitions.ts';
 import { getPlaybackClock, subscribePlaybackClock } from '../lib/playbackClock.ts';
@@ -278,10 +277,8 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     return () => container.removeEventListener('wheel', handler);
   }, [clips.length, mobile]);
 
-  const hasActiveTransitions = useMemo(
-    () => (transitions || []).some((t) => t && t.type && t.type !== 'none' && (Number(t.durationSec) || 0) > 0),
-    [transitions]
-  );
+  const timing = useMemo(() => getPlaybackTiming(clips, transitions), [clips, transitions]);
+  const hasActiveTransitions = timing.transDurs.some((duration) => duration > 0);
 
   useEffect(() => {
     if (!hasActiveTransitions) {
@@ -295,8 +292,8 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
       const clock = getPlaybackClock();
       let nextId: string | null = null;
       if (clock.clipId && clips.length) {
-        const time = globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset);
-        const hit = resolvePlayback(clips, transitions || [], time);
+        const time = globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset, timing);
+        const hit = resolvePlayback(clips, transitions, time, timing);
         nextId = hit.incoming ? clips[hit.incoming.index]?.id || null : null;
       }
       if (incomingIdRef.current === nextId) return;
@@ -306,7 +303,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     updateIncoming();
     const unsubscribe = subscribePlaybackClock(updateIncoming);
     return () => { unsubscribe(); };
-  }, [hasActiveTransitions, clips, transitions]);
+  }, [hasActiveTransitions, clips, transitions, timing]);
 
   const hasClips = clips.length > 0;
   useLayoutEffect(() => {
@@ -329,7 +326,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     const scrollToPlayhead = () => {
       const clock = getPlaybackClock();
       const time = clock.clipId
-        ? globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset)
+        ? globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset, timing)
         : 0;
       const playheadX = getPlayheadLeft(clips, transitions || [], time, timelineZoom);
       if (centerEnabled) {
@@ -357,25 +354,22 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     scrollToPlayhead();
     const unsubscribe = subscribePlaybackClock(scrollToPlayhead);
     return () => { unsubscribe(); };
-  }, [isPlaying, centerEnabled, centerPad, clips, transitions, timelineZoom]);
+  }, [isPlaying, centerEnabled, centerPad, clips, transitions, timing, timelineZoom]);
 
   const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
 
   const clipMetrics = useMemo(() => {
     const list: ClipMetric[] = [];
-    const transDurs = resolveTransitionDurations(clips, transitions);
-    let cum = 0;
+    const { starts, transDurs } = timing;
     for (let i = 0; i < clips.length; i += 1) {
       const outDur = clipOutputDuration(clips[i]);
       const width = outDur * effectivePxPerSec;
       const overlapIn = i > 0 ? (transDurs[i - 1] || 0) * effectivePxPerSec : 0;
       const overlapOut = i < clips.length - 1 ? (transDurs[i] || 0) * effectivePxPerSec : 0;
-      if (overlapIn > 0) cum -= overlapIn;
-      list.push({ startX: cum, width, outDur, overlapIn, overlapOut });
-      cum += width;
+      list.push({ startX: starts[i] * effectivePxPerSec, width, outDur, overlapIn, overlapOut });
     }
     return list;
-  }, [clips, transitions, effectivePxPerSec, mobile]);
+  }, [clips, timing, effectivePxPerSec]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -610,7 +604,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                   fileById={fileById}
                   selectedAudioClipId={selectedAudioClipId}
                   effectivePxPerSec={effectivePxPerSec}
-                  totalDuration={getTotalDuration(clips, transitions)}
+                  totalDuration={timing.total}
                   onSelectAudioClip={(id) => onSelectAudioClip?.(id)}
                   onMoveAudioClip={(id, start) => onMoveAudioClip?.(id, start)}
                   onTrimAudioClip={(id, range) => onTrimAudioClip?.(id, range)}

@@ -2,7 +2,7 @@ import { memo, useMemo, type Ref } from 'react';
 import CanvasWorkspace, { type CanvasClipStatus } from './CanvasWorkspace.tsx';
 import VideoPreview from './VideoPreview.tsx';
 import { usePlaybackClockSnapshot } from '../hooks/usePlaybackGlobalTime.ts';
-import { globalTimeFromClipOffset, resolvePlayback, type TransitionSpec } from '../lib/transitions.ts';
+import { getPlaybackTiming, globalTimeFromClipOffset, resolvePlayback, type TransitionSpec } from '../lib/transitions.ts';
 import { hasCrop } from '../lib/crop.ts';
 import type { ClipImageLayer } from '../lib/imageLayers.ts';
 import type { ProjectClip, ProjectMeta } from '../lib/projectDocument.ts';
@@ -96,10 +96,11 @@ export default memo(function PreviewStage({
   mobile = false,
 }: PreviewStageProps) {
   const clock = usePlaybackClockSnapshot();
+  const timing = useMemo(() => getPlaybackTiming(clips, transitions), [clips, transitions]);
   const globalTime = clock.clipId
-    ? globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset)
+    ? globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset, timing)
     : 0;
-  const playback = resolvePlayback(clips, transitions, globalTime);
+  const playback = resolvePlayback(clips, transitions, globalTime, timing);
   const previewClip = (playback.index >= 0 ? clips[playback.index] : activeClip) ?? null;
   const previewFile = previewClip?.fileId ? (fileById[previewClip.fileId] ?? null) : null;
   const incomingClip = playback.incoming ? clips[playback.incoming.index] : undefined;

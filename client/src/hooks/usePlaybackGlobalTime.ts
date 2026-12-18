@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import {
   getPlaybackClock,
   subscribePlaybackClock,
   type PlaybackClockState,
 } from '../lib/playbackClock.ts';
 import {
+  getPlaybackTiming,
   globalTimeFromClipOffset,
   type ClipTiming,
   type TransitionSpec,
@@ -21,6 +22,7 @@ export default function usePlaybackGlobalTime(
   transitions?: TransitionSpec[],
 ): number {
   const clock = usePlaybackClockSnapshot();
+  const timing = useMemo(() => getPlaybackTiming(clips, transitions), [clips, transitions]);
   if (!clock.clipId) return 0;
-  return globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset);
+  return globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset, timing);
 }

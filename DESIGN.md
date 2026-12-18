@@ -5,7 +5,7 @@
 La vista previa y la línea de tiempo ocupan el centro del trabajo. El fondo oscuro neutro permite juzgar los colores del video. Las marcas de terminal se reservan para el marco, los encabezados y algunos controles. Se mantienen fuera de la composición exportada.
 
 - Inter para las acciones, los mensajes, los formularios y el inspector. Space Grotesk para la marca y el título de inicio. JetBrains Mono para tiempos, cifras y detalles ASCII.
-- Los encabezados de panel llevan `//`, la marca termina en `_` y las secciones del inspector indican `[+]` o `[-]`. Los símbolos decorativos se ocultan a los lectores de pantalla. Los botones llevan texto o un nombre accesible en español.
+- Los encabezados de panel se muestran sin prefijos decorativos. El menú móvil usa tres barras horizontales. La marca termina en `_` y las secciones del inspector indican `[+]` o `[-]`. Los símbolos decorativos se ocultan a los lectores de pantalla. Los botones llevan texto o un nombre accesible en español.
 - La línea de tiempo muestra miniaturas del material real y formas de onda cuando están disponibles. El área de trabajo usa fondo de puntos y cuatro marcas de esquina alrededor del lienzo 9:16.
 
 ## Paleta

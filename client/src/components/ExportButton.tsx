@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.ts';
+import { renderCollaborativeOverlays } from '../lib/collaborativeRanking.ts';
 import { renderClipImageOverlays } from '../lib/imageLayerOverlay.ts';
 import { renderClipTextBadgeOverlays, type OverlayTextLike } from '../lib/textBadgeOverlay.ts';
 import BottomSheet from './BottomSheet.tsx';
@@ -186,7 +186,7 @@ export default function ExportButton({
     await start(async () => {
       const overlayClips = clips as unknown as Array<{ texts?: OverlayTextLike[] }>;
       const [ratingOverlayBlobs, imageOverlaysByClip, textOverlaysByClip] = await Promise.all([
-        Promise.all(clips.map((clip) => renderCollaborativeOverlay(meta, clip, config))),
+        renderCollaborativeOverlays(meta, clips, config),
         renderClipImageOverlays(clips, config),
         renderClipTextBadgeOverlays(overlayClips, config, meta),
       ]);
@@ -217,7 +217,7 @@ export default function ExportButton({
     <>
       <div className="mb-2">
         <div className="text-xs text-ink-muted mb-1">Plataforma</div>
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-2 min-[320px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] gap-1">
           {Object.entries(PLATFORM_PRESETS).map(([key, preset]) => (
             <button
               key={key}
@@ -232,7 +232,7 @@ export default function ExportButton({
               ].join(' ')}
             >
               <PlatformIcon platform={key} />
-              <div className="truncate w-full text-center">{preset.label}</div>
+              <span className="text-center">{preset.label}</span>
             </button>
           ))}
         </div>
@@ -242,10 +242,10 @@ export default function ExportButton({
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2 mb-2">
+      <div className="grid grid-cols-1 gap-2 mb-2">
         <div>
           <label htmlFor="export-resolution" className="block text-xs text-ink-muted mb-0.5">Resolución</label>
-          <select id="export-resolution" value={config.resolution} onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }} className="w-full min-h-11 px-2 py-1 rounded text-sm">
+          <select id="export-resolution" value={config.resolution} onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }} className="w-full min-h-11 pl-2 pr-7 py-1 rounded text-sm max-[359px]:text-xs">
             {RESOLUTIONS.map((r) => (<option key={r.value} value={r.value}>{r.label}</option>))}
           </select>
         </div>

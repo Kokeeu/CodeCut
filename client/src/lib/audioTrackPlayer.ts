@@ -6,7 +6,7 @@ import {
   type TimelineInterval,
 } from './audioTracks.ts';
 import { getPlaybackClock, subscribePlaybackClock } from './playbackClock.ts';
-import { getTotalDuration, globalTimeFromClipOffset, type TransitionSpec } from './transitions.ts';
+import { getPlaybackTiming, globalTimeFromClipOffset, type TransitionSpec } from './transitions.ts';
 import type { ProjectClip } from './projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 
@@ -36,8 +36,8 @@ export function useAudioTrackPlayer({
   const ctxRef = useRef<AudioContext | null>(null);
   const poolRef = useRef<Map<string, PooledAudioNode>>(new Map());
 
-  const totalDuration = useMemo(
-    () => getTotalDuration(clips, transitions),
+  const timing = useMemo(
+    () => getPlaybackTiming(clips, transitions),
     [clips, transitions],
   );
   const audibleIntervals = useMemo<TimelineInterval[]>(
@@ -51,7 +51,7 @@ export function useAudioTrackPlayer({
     transitions,
     fileById,
     isPlaying,
-    totalDuration,
+    timing,
     audibleIntervals,
   });
   stateRef.current = {
@@ -60,7 +60,7 @@ export function useAudioTrackPlayer({
     transitions,
     fileById,
     isPlaying,
-    totalDuration,
+    timing,
     audibleIntervals,
   };
 
@@ -144,11 +144,6 @@ export function useAudioTrackPlayer({
 
     const syncAtClock = () => {
       const current = stateRef.current;
-      const clock = getPlaybackClock();
-      const globalTime = clock.clipId
-        ? globalTimeFromClipOffset(current.clips, current.transitions, clock.clipId, clock.offset)
-        : 0;
-
       if (!current.isPlaying || current.audioTrack.length === 0) {
         for (const node of poolRef.current.values()) {
           if (!node.audio.paused) node.audio.pause();
@@ -159,6 +154,10 @@ export function useAudioTrackPlayer({
         return;
       }
 
+      const clock = getPlaybackClock();
+      const globalTime = clock.clipId
+        ? globalTimeFromClipOffset(current.clips, current.transitions, clock.clipId, clock.offset, current.timing)
+        : 0;
       const ctx = ensureContext();
 
       for (const audioClip of current.audioTrack) {
@@ -181,7 +180,7 @@ export function useAudioTrackPlayer({
         const sample = sampleAudioClipPlayback(
           audioClip,
           globalTime,
-          current.totalDuration,
+          current.timing.total,
           current.audibleIntervals,
         );
 
@@ -221,5 +220,5 @@ export function useAudioTrackPlayer({
     return () => {
       unsub();
     };
-  }, [isPlaying, audioTrack, clips, transitions, fileById, totalDuration, audibleIntervals]);
+  }, [isPlaying, audioTrack, clips, transitions, fileById, timing, audibleIntervals]);
 }

@@ -26,12 +26,7 @@ export default function MobileHeader({ projectName, isDirty, playbackTime, onOpe
         aria-label={isDirty ? 'Abrir menú del proyecto. Cambios sin guardar' : 'Abrir menú del proyecto'}
         className="relative shrink-0 w-11 h-11 rounded-full inline-flex items-center justify-center text-white hover:bg-white/10 transition-colors focus-ring"
       >
-        <span className="text-signal font-mono" aria-hidden="true">[</span>
         <MenuIcon />
-        <span className="text-signal font-mono" aria-hidden="true">]</span>
-        {isDirty && (
-          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-accent" title="Cambios sin guardar" aria-label="Cambios sin guardar" />
-        )}
       </button>
       <div className="relative flex-1 min-w-0 flex flex-col justify-center h-11">
         <button

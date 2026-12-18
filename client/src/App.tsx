@@ -1853,21 +1853,21 @@ export default function App() {
         <dialog
           ref={exportDialog}
           data-modal-open="true"
-          aria-label="Exportaci?n de video"
+          aria-label="Exportación de video"
           onCancel={(event) => event.preventDefault()}
           className="m-auto w-80 max-w-[90vw] rounded-xl border border-editor-border bg-editor-panel p-5 text-ink backdrop:bg-black/70"
         >
           <p role="status" className="font-semibold">
-            {exportJob.status === 'downloading' ? 'Guardando video?' : exportJob.status === 'uploading' ? 'Preparando video?' : 'Exportando video?'}
+            {exportJob.status === 'downloading' ? 'Guardando video…' : exportJob.status === 'uploading' ? 'Preparando video…' : 'Exportando video…'}
           </p>
           {exportJob.status !== 'downloading' && (
             <>
               <div className="my-4 flex items-center gap-3">
-                <progress aria-label="Progreso de exportaci?n" className="min-w-0 flex-1 accent-accent" max={1} value={exportJob.progress} />
+                <progress aria-label="Progreso de exportación" className="min-w-0 flex-1 accent-accent" max={1} value={exportJob.progress} />
                 <span className="font-mono">{Math.round(exportJob.progress * 100)}%</span>
               </div>
               <button type="button" className="min-h-11 w-full rounded-md bg-flare-deep text-white focus-ring" onClick={exportJob.cancel}>
-                Cancelar exportaci?n
+                Cancelar exportación
               </button>
             </>
           )}

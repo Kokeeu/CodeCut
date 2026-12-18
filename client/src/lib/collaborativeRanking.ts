@@ -222,10 +222,24 @@ export async function resizeParticipantImage(file: Blob | null | undefined, size
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
+export async function renderCollaborativeOverlays(
+  meta: CollaborativeOverlayMeta | null | undefined,
+  clips: CollaborativeOverlayClip[],
+  exportConfig?: Parameters<typeof getExportEncodingSummary>[0],
+): Promise<Array<Blob | null>> {
+  const overlays: Array<Blob | null> = [];
+  const avatars = new Map<string, Promise<HTMLImageElement | null>>();
+  for (const clip of clips) {
+    overlays.push(await renderCollaborativeOverlay(meta, clip, exportConfig, avatars));
+  }
+  return overlays;
+}
+
 export async function renderCollaborativeOverlay(
   meta: CollaborativeOverlayMeta | null | undefined,
   clip: CollaborativeOverlayClip | null | undefined,
   exportConfig?: Parameters<typeof getExportEncodingSummary>[0],
+  avatars = new Map<string, Promise<HTMLImageElement | null>>(),
 ): Promise<Blob | null> {
   const ranking = meta?.collaborativeRanking;
   const rating = clip?.collaborativeRating;
@@ -243,7 +257,14 @@ export async function renderCollaborativeOverlay(
 
   const summary = getExportEncodingSummary(exportConfig);
   const scale = Math.max(0.5, Math.min(4, (summary.width || EXPORT_W) / EXPORT_W));
-  const images = await Promise.all(participants.map((participant) => loadImage(participant.image)));
+  const images = await Promise.all(participants.map(({ image }) => {
+    if (!image) return null;
+    const cached = avatars.get(image);
+    if (cached) return cached;
+    const loading = loadImage(image);
+    avatars.set(image, loading);
+    return loading;
+  }));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(EXPORT_W * scale);
   canvas.height = Math.round(EXPORT_H * scale);
@@ -340,5 +361,8 @@ export async function renderCollaborativeOverlay(
   ctx.fillText(totalText, EXPORT_W / 2, totalY + totalHeight / 2 + 2);
   ctx.restore();
 
-  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  canvas.width = 0;
+  canvas.height = 0;
+  return blob;
 }

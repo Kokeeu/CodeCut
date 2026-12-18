@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeYouTubeUrl, parseYouTubeInput } from './youtubeImport.js';
+import { normalizeYouTubeUrl, parseYouTubeInput } from './youtubeImport.ts';
 
 test('normalizes individual YouTube links', () => {
   assert.equal(normalizeYouTubeUrl('https://youtu.be/YE7VzlLtp-4?t=4'), 'https://www.youtube.com/watch?v=YE7VzlLtp-4');

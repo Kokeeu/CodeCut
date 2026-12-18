@@ -622,13 +622,22 @@ export async function renderClipTextBadgeOverlays(
     }
   }
 
+  const rendered = new Map<string, Promise<RenderedTextBadgeOverlay | null>>();
   const renderOne = (text: OverlayTextLike): Promise<ClipTextOverlayResult | null> | ClipTextOverlayResult | null => {
     if (text.hidden) return null;
     if (text.animation?.type === 'karaoke') {
       const karaokeBaseWidth = measureKaraokeTextWidth(text);
       return karaokeBaseWidth ? { karaokeBaseWidth } : null;
     }
-    return renderTextBadgeOverlay(text, scaleFactor, { themeId });
+    if (!isBadgeOverlayCandidate(text)) return null;
+    // La posición y el intervalo se aplican en FFmpeg, fuera del PNG.
+    const { id, x, y, startOffset, endOffset, ...appearance } = text;
+    const key = JSON.stringify(appearance);
+    const cached = rendered.get(key);
+    if (cached) return cached;
+    const overlay = renderTextBadgeOverlay(text, scaleFactor, { themeId });
+    rendered.set(key, overlay);
+    return overlay;
   };
 
   if (detectMobileMemoryProfile()) {

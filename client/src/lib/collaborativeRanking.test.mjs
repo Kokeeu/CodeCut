@@ -4,7 +4,7 @@ import {
   clampCollaborativeTotal,
   formatCollaborativeTotal,
   getCollaborativeTotal,
-} from './collaborativeRanking.js';
+} from './collaborativeRanking.ts';
 
 const participants = [
   { id: 'ana' },

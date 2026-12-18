@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import useThrottledCallback from '../hooks/useThrottledCallback.ts';
 import { normalizeCrop } from '../lib/crop.ts';
 import { getPreviewTransitionStyles } from '../lib/transitions.ts';
@@ -409,15 +410,17 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
 
   const DISPLAY_SCALE = cardH / EXPORT_H;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { height, width } = entry.contentRect;
-        const maxH = Math.min(height, width * 16 / 9);
-        setCardH(Math.max(1, Math.floor(maxH)));
-      }
+    let lastHeight = 0;
+    const ro = new ResizeObserver(([entry]) => {
+      const { height, width } = entry.contentRect;
+      const nextHeight = Math.max(1, Math.floor(Math.min(height, width * EXPORT_H / EXPORT_W)));
+      if (nextHeight === lastHeight) return;
+      lastHeight = nextHeight;
+      // El video y sus capas deben adoptar la misma escala antes del siguiente repintado.
+      flushSync(() => setCardH(nextHeight));
     });
     ro.observe(container);
     return () => ro.disconnect();
@@ -527,7 +530,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       if (!isPlayingRef.current) return;
       if (v.paused) {
         v.play().catch(() => {
-          if (isPlayingRef.current && v.paused) v.play().catch(() => {});
+          if (isPlayingRef.current && clipIdRef.current === clip.id && v.paused) v.play().catch(() => {});
         });
       }
       const pv = pipVideoRef.current;
@@ -537,7 +540,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       const targetOffset = Math.max(0, offsetRef.current || 0);
       const tt = (clip.sourceStart ?? 0) + targetOffset;
       const tolerance = !v.paused ? 0.18 : 0.04;
-      const alreadyAtTarget = v.readyState >= 2 && Math.abs(v.currentTime - tt) <= tolerance;
+      const alreadyAtTarget = Math.abs(v.currentTime - tt) <= (v.readyState >= 2 ? tolerance : 0.0005);
       if (!alreadyAtTarget) {
         v.currentTime = tt;
       }
@@ -589,7 +592,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const v = videoRef.current;
     if (!v || !clip) return;
     paintBackgroundFrame(bgCanvasRef.current, v, clip);
-  }, [clip?.id, clip?.sourceStart, clip?.crop, meta?.blurEnabled, meta?.background?.mode, activeSlot]);
+  }, [clip?.id, clip?.sourceStart, clip?.crop, clip?.videoLayout, meta?.blurEnabled, meta?.background?.mode, activeSlot]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -846,7 +849,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       }
       applyVideoAudioGain(iv, 0, true, false);
       if (iv.playbackRate !== rate) iv.playbackRate = rate;
-      if (Math.abs(iv.currentTime - targetStart) > 0.04) {
+      if (Math.abs(iv.currentTime - targetStart) > 0.0005) {
         iv.currentTime = targetStart;
       }
       const sp = inPipRef.current;
@@ -880,6 +883,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     nextClip?.clip?.sourceStart,
     nextClip?.clip?.speed,
     nextClip?.clip?.crop,
+    nextClip?.clip?.videoLayout,
     nextClip?.clip?.pip?.enabled,
     nextClip?.clip?.pip?.fileId,
     nextClip?.fileUrl,
@@ -1349,9 +1353,11 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
               type="button"
               onClick={() => onPlayStateChange(!isPlaying)}
               aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-              className="w-11 h-11 rounded-md bg-black/70 text-white focus-ring"
+              className="w-11 h-11 rounded-md bg-black/70 text-white inline-flex items-center justify-center focus-ring"
             >
-              {isPlaying ? '?' : '?'}
+              <svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d={isPlaying ? 'M3 2h4v12H3zM9 2h4v12H9z' : 'M4 2l10 6-10 6z'} />
+              </svg>
             </button>
           )}
           <button type="button" onClick={() => setExpanded(!expanded)} aria-label={expanded ? "Salir de pantalla completa" : "Pantalla completa"} aria-pressed={expanded} className="pointer-events-auto w-11 h-11 rounded-md bg-black/70 text-white inline-flex items-center justify-center focus-ring">
@@ -1366,7 +1372,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="monitor-frame relative select-none"
+        className="monitor-frame relative max-h-full max-w-full select-none"
         style={{
           aspectRatio: '9 / 16',
           height: `${cardH}px`,
@@ -1442,6 +1448,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
                       pipRef={slotPipRef}
                       meta={meta}
                       displayScale={DISPLAY_SCALE}
+                      fontsTick={fontsTick}
                       files={files}
                       currentOffset={slotOffset}
                       interactive={isActive}

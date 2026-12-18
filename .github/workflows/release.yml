@@ -441,15 +441,16 @@ jobs:
 
           ### Novedades
 
-          - En Android puedes ampliar la vista previa, reproducir, pausar y volver al editor.
-          - La edición se bloquea durante la exportación en móvil y escritorio. Puedes consultar el progreso y cancelar antes del guardado final.
-          - En escritorio queda un solo botón de guardado. Usa `Ctrl+Shift+S` para «Guardar como».
-          - Puedes desplazar la línea de tiempo de escritorio sin pausar la reproducción ni perder la posición elegida.
+          - Al ampliar la línea de tiempo, los textos conservan su posición y sus saltos de línea. Los puestos del ranking recuperan el contraste del degradado.
+          - En móvil, el botón de pantalla completa ya no tapa los ajustes de exportación. Se muestran completas las opciones de plataforma y resolución y se corrigieron los mensajes de progreso y cancelación.
+          - El menú móvil usa tres barras y los encabezados de panel prescinden de los prefijos decorativos.
+          - La vista previa prepara los textos del siguiente clip y aprovecha el primer fotograma precargado en los cortes directos.
+          - La exportación reutiliza textos y avatares repetidos y transfiere los PNG de uno en uno para reducir el consumo de memoria.
 
           Verifica las descargas con `SHA256SUMS.txt`. SiwoCut se distribuye bajo licencia **GPL-3.0-only**. Los binarios incluidos conservan sus licencias originales.
           EOF
 
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.3" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.4" ]]; then
             test -s release-assets/siwocut-android-arm64-release-signed.apk
             (cd release-assets && sha256sum --check SHA256SUMS.txt)
             gh release create "$TAG_NAME" release-assets/* \

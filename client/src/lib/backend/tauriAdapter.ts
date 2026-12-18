@@ -107,22 +107,15 @@ async function fetchHealth(): Promise<HealthInfo> {
   };
 }
 
-async function blobToRawBytes(blob: Blob): Promise<Uint8Array> {
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
 function uint8ArrayToBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
-  let binary = '';
+  // Los bloques intermedios deben ser múltiplos de tres para evitar relleno Base64.
+  const chunkSize = 3 * 4096;
+  const chunks: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
     const slice = bytes.subarray(offset, offset + chunkSize);
-    let chunk = '';
-    for (let i = 0; i < slice.length; i += 1) {
-      chunk += String.fromCharCode(slice[i]);
-    }
-    binary += chunk;
+    chunks.push(btoa(String.fromCharCode(...slice)));
   }
-  return btoa(binary);
+  return chunks.join('');
 }
 
 const MAX_RATING_OVERLAY_FILES = 120;
@@ -131,32 +124,24 @@ const MAX_TEXT_OVERLAY_FILES = 360;
 const MAX_OVERLAY_FILE_BYTES = 20 * 1024 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-function validateOverlayQuotas(kind: string, overlays: Uint8Array[], maxCount: number): void {
+function validateOverlayQuotas(kind: string, overlays: Blob[], maxCount: number): void {
   if (overlays.length > maxCount) {
     throw new Error(`Hay demasiados overlays ${kind}. El máximo es ${maxCount}.`);
   }
-  overlays.forEach((bytes, index) => {
-    if (bytes.byteLength > MAX_OVERLAY_FILE_BYTES) {
+  overlays.forEach((blob, index) => {
+    if (blob.size > MAX_OVERLAY_FILE_BYTES) {
       throw new Error(`El overlay ${kind} ${index + 1} supera el tamaño máximo permitido.`);
-    }
-    if (bytes.byteLength < PNG_SIGNATURE.length || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)) {
-      throw new Error(`El overlay ${kind} ${index + 1} no es un PNG válido.`);
     }
   });
 }
 
-function validateExportQuotas(
-  payload: TauriExportPayload,
-  rating: Uint8Array[],
-  image: Uint8Array[],
-  text: Uint8Array[],
-): void {
+function validateExportQuotas(payload: TauriExportPayload): void {
   if (payload.mediaIds.length > MAX_EXPORT_MEDIA_FILES) {
     throw new Error(`Hay demasiados archivos multimedia. El máximo es ${MAX_EXPORT_MEDIA_FILES}.`);
   }
-  validateOverlayQuotas('de ranking', rating, MAX_RATING_OVERLAY_FILES);
-  validateOverlayQuotas('de imagen', image, MAX_IMAGE_OVERLAY_FILES);
-  validateOverlayQuotas('de texto', text, MAX_TEXT_OVERLAY_FILES);
+  validateOverlayQuotas('de ranking', payload.ratingOverlays, MAX_RATING_OVERLAY_FILES);
+  validateOverlayQuotas('de imagen', payload.imageOverlays || [], MAX_IMAGE_OVERLAY_FILES);
+  validateOverlayQuotas('de texto', payload.textOverlays, MAX_TEXT_OVERLAY_FILES);
 }
 
 function normalizeEvent<T extends Record<string, unknown>>(event: unknown): T {
@@ -351,12 +336,8 @@ async function createExportJob(
 ): Promise<string> {
   if (signal?.aborted) throw createAbortError();
 
-  const [ratingOverlays, imageOverlays, textOverlays] = await Promise.all([
-    Promise.all(payload.ratingOverlays.map(blobToRawBytes)),
-    Promise.all((payload.imageOverlays || []).map(blobToRawBytes)),
-    Promise.all(payload.textOverlays.map(blobToRawBytes)),
-  ]);
-  validateExportQuotas(payload, ratingOverlays, imageOverlays, textOverlays);
+  validateExportQuotas(payload);
+  const { ratingOverlays, imageOverlays = [], textOverlays } = payload;
 
   const totalOverlays = ratingOverlays.length + imageOverlays.length + textOverlays.length;
   let stagingId: string | null = null;
@@ -372,8 +353,14 @@ async function createExportJob(
       stagingId = resolvedStagingId;
       let uploaded = 0;
 
-      const uploadOverlay = async (kind: 'rating' | 'image' | 'text', index: number, bytes: Uint8Array) => {
+      const uploadOverlay = async (kind: 'rating' | 'image' | 'text', index: number, blob: Blob) => {
         if (signal?.aborted) throw createAbortError();
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (signal?.aborted) throw createAbortError();
+        if (bytes.byteLength < PNG_SIGNATURE.length || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)) {
+          const label = { rating: 'ranking', image: 'imagen', text: 'texto' }[kind];
+          throw new Error(`El overlay de ${label} ${index + 1} no es un PNG válido.`);
+        }
         if (IS_ANDROID) {
           // Android WebView no expone cuerpos POST al custom protocol IPC y cae a postMessage JSON.
           await invoke('upload_export_overlay', {

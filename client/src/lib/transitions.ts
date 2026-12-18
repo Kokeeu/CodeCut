@@ -105,17 +105,18 @@ export function clipAdvanceSourceOffset(
   clipIndex: number,
 ): number {
   const base = clipSelectSourceOffset(clips, transitions, clipIndex);
-  if (!clips || clipIndex < 0 || clipIndex >= clips.length) return base;
+  // Un corte directo debe aprovechar el fotograma ya preparado en sourceStart.
+  if (base === 0) return 0;
   const speed = Number(clips[clipIndex].speed) || 1;
   const sourceDur = Math.max(0, Number(clips[clipIndex].sourceEnd) - Number(clips[clipIndex].sourceStart));
   const extra = FRAME_SEC * speed;
   return Math.min(base + extra, Math.max(0, sourceDur - extra));
 }
 
-export function getClipStarts(
+export function getPlaybackTiming(
   clips: ClipTiming[],
   transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
-): number[] {
+) {
   const starts: number[] = [];
   const durs = resolveTransitionDurations(clips, transitions);
   let cum = 0;
@@ -126,26 +127,28 @@ export function getClipStarts(
       cum -= durs[i] || 0;
     }
   }
-  return starts;
+  return { starts, transDurs: durs, total: cum };
+}
+
+export function getClipStarts(
+  clips: ClipTiming[],
+  transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
+): number[] {
+  return getPlaybackTiming(clips, transitions).starts;
 }
 
 export function getTotalDuration(
   clips: ClipTiming[],
   transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
 ): number {
-  if (!clips.length) return 0;
-  const starts = getClipStarts(clips, transitions);
-  const last = clips.length - 1;
-  return starts[last] + clipOutputDuration(clips[last]);
+  return getPlaybackTiming(clips, transitions).total;
 }
 
 export function getSnapPoints(
   clips: ClipTiming[],
   transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[] = [],
 ): number[] {
-  const starts = getClipStarts(clips, transitions);
-  const points = [...starts];
-  const total = getTotalDuration(clips, transitions);
+  const { starts: points, total } = getPlaybackTiming(clips, transitions);
   if (!points.length || Math.abs(points[points.length - 1] - total) > 1e-4) {
     points.push(total);
   }
@@ -157,12 +160,12 @@ export function globalTimeFromClipOffset(
   transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
   clipId: string | undefined,
   sourceOffset: number,
+  timing = getPlaybackTiming(clips, transitions),
 ): number {
   const idx = clips.findIndex((c) => c.id === clipId);
   if (idx < 0) return 0;
-  const starts = getClipStarts(clips, transitions);
   const speed = Number(clips[idx].speed) || 1;
-  return starts[idx] + Math.max(0, Number(sourceOffset) || 0) / speed;
+  return timing.starts[idx] + Math.max(0, Number(sourceOffset) || 0) / speed;
 }
 
 export interface PlaybackIncoming {
@@ -185,14 +188,13 @@ export function resolvePlayback(
   clips: ClipTiming[],
   transitions: ({ type?: unknown; durationSec?: unknown } | null | undefined)[],
   globalTime: number,
+  timing = getPlaybackTiming(clips, transitions),
 ): PlaybackResolution {
   if (!clips.length) {
     return { index: -1, sourceOffset: 0, outputOffset: 0, incoming: null };
   }
 
-  const starts = getClipStarts(clips, transitions);
-  const transDurs = resolveTransitionDurations(clips, transitions);
-  const total = getTotalDuration(clips, transitions);
+  const { starts, transDurs, total } = timing;
   const g = Math.max(0, Math.min(Number(globalTime) || 0, Math.max(0, total - 1e-4)));
 
   for (let i = 0; i < clips.length; i++) {

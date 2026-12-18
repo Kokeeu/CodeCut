@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exportJobReducer, INITIAL_EXPORT_STATE } from './exportJobState.js';
+import { exportJobReducer, INITIAL_EXPORT_STATE } from './exportJobState.ts';
 import {
   buildExportClips,
   buildExportTransitions,
   sanitizeExportMeta,
-} from './exportRequest.js';
+} from './exportRequest.ts';
 
 test('builds a stable server clip contract including PIP and overlays', () => {
   const files = [

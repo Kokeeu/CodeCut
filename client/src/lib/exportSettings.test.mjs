@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getExportEncodingSummary } from './exportSettings.js';
+import { getExportEncodingSummary } from './exportSettings.ts';
 
 test('uses the high 1080p TikTok defaults', () => {
   const settings = getExportEncodingSummary();

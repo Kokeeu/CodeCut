@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, type CSSProperties, type MouseEventHandler } from 'react';
 import { FONT_CSS } from '../lib/fonts.ts';
 import CollaborativeRatingOverlay from './CollaborativeRatingOverlay.tsx';
+import GradientText from './preview/GradientText.tsx';
 import { BG_BRIGHTNESS, BG_SATURATION, type TemplateTextDef, type TransformSpec } from '../lib/projectDefaults.ts';
 import {
   getPreviewBackgroundCss,
@@ -391,14 +392,6 @@ export default function CardTemplate({
             style.border = `${Math.max(0.75, bgBorderWidth)}px solid ${tx.bgBorderColor || '#22d3ee'}`;
           }
         }
-        const gradientInnerStyle: CSSProperties | undefined = tx.gradientEnabled && tx.gradientColor
-          ? {
-              backgroundImage: `linear-gradient(135deg, ${tx.color || '#ffffff'}, ${tx.gradientColor})`,
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }
-          : undefined;
         return (
           <div key={tx.id} className="pointer-events-none" style={style}>
             {hasAccentBar && (
@@ -414,7 +407,9 @@ export default function CardTemplate({
                 }}
               />
             )}
-            {gradientInnerStyle ? <span style={gradientInnerStyle}>{displayText}</span> : displayText}
+            {tx.gradientEnabled && tx.gradientColor ? (
+              <GradientText text={displayText} color={tx.color} endColor={tx.gradientColor} />
+            ) : displayText}
           </div>
         );
       })}
