@@ -264,18 +264,15 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   },
   ref
 ) {
-  const handleToggleFullscreen = () => {
-    try {
-      if (typeof document !== 'undefined' && document.fullscreenElement) {
-        void document.exitFullscreen();
-        return;
-      }
-      const result = containerRef.current?.requestFullscreen() as unknown as Promise<void> | undefined;
-      result?.catch(() => {});
-    } catch {
-      // Pantalla completa no disponible en este dispositivo.
-    }
-  };
+  const fullscreenDialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const dialog = fullscreenDialog.current;
+    if (!dialog) return;
+    if (expanded && showMobileOverlay) dialog.showModal();
+    else if (dialog.open) dialog.close();
+  }, [expanded, showMobileOverlay]);
+
   const slot0VideoRef = useRef<HTMLVideoElement>(null);
   const slot1VideoRef = useRef<HTMLVideoElement>(null);
   const slot0BgRef = useRef<HTMLCanvasElement>(null);
@@ -1320,6 +1317,13 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   };
 
   return (
+    <dialog
+      ref={fullscreenDialog}
+      aria-label="Vista previa a pantalla completa"
+      data-modal-open={expanded}
+      onClose={() => setExpanded(false)}
+      className="contents text-ink open:flex open:fixed open:inset-0 open:m-0 open:h-full open:w-full open:max-h-none open:max-w-none open:bg-black open:p-0"
+    >
     <div ref={containerRef} className="relative flex items-center justify-center w-full h-full p-2 md:p-3 fullscreen:bg-black">
       {playbackStatus !== 'ready' && (
         <div role="status" className="absolute z-[60] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-editor-panel border border-editor-border text-ink text-xs shadow-panel">
@@ -1339,10 +1343,20 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
         </div>
       )}
       {showMobileOverlay && (
-        <div className="absolute right-1 bottom-1 z-[55]">
-          <button type="button" onClick={handleToggleFullscreen} title="Pantalla completa" aria-label="Pantalla completa" className="pointer-events-auto w-11 h-11 rounded-md bg-black/70 text-white inline-flex items-center justify-center focus-ring">
+        <div className="absolute right-1 bottom-1 z-[55] flex gap-2" style={expanded ? { bottom: 'max(0.5rem, env(safe-area-inset-bottom))' } : undefined}>
+          {expanded && onPlayStateChange && (
+            <button
+              type="button"
+              onClick={() => onPlayStateChange(!isPlaying)}
+              aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+              className="w-11 h-11 rounded-md bg-black/70 text-white focus-ring"
+            >
+              {isPlaying ? '?' : '?'}
+            </button>
+          )}
+          <button type="button" onClick={() => setExpanded(!expanded)} aria-label={expanded ? "Salir de pantalla completa" : "Pantalla completa"} aria-pressed={expanded} className="pointer-events-auto w-11 h-11 rounded-md bg-black/70 text-white inline-flex items-center justify-center focus-ring">
             <svg width="19" height="19" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" stroke="currentColor" strokeWidth="1.4" />
+              <path d={expanded ? "M2 6h4V2m4 0v4h4m0 4h-4v4m-4 0v-4H2" : "M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"} stroke="currentColor" strokeWidth="1.4" />
             </svg>
           </button>
         </div>
@@ -1806,6 +1820,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       )}
       </div>
     </div>
+    </dialog>
   );
 });
 

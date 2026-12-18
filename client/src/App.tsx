@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NewProjectDialog, SaveProjectDialog } from './components/ProjectForms.tsx';
 import PreviewStage from './components/PreviewStage.tsx';
 import type { VideoPreviewHandle } from './components/VideoPreview.tsx';
@@ -329,6 +329,16 @@ export default function App() {
     previewRef.current?.stopRewind();
     setIsPlaying(false);
   }, []);
+
+  const exporting = ['uploading', 'processing', 'downloading'].includes(exportJob.status);
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = exportDialog.current;
+    if (!dialog || !exporting) return;
+    pauseForTimeline();
+    dialog.showModal();
+    return () => dialog.close();
+  }, [exporting, pauseForTimeline]);
 
   const handleUndo = useCallback(() => {
     pauseForTimeline();
@@ -974,6 +984,7 @@ export default function App() {
       }
     });
     const unsubscribe = backend.project.onOpenProjectRequested((filePath) => {
+      if (exportDialog.current?.open) return;
       runWithUnsavedGuard(async (discard) => {
         try {
           await openFromPath(filePath, { onExportConfigLoaded: applyLoadedExportConfig });
@@ -1047,6 +1058,7 @@ export default function App() {
       },
       onStart: () => setNativeDropBusy(true),
       onFiles: (metas) => {
+        if (exportDialog.current?.open) return;
         if (!metas || metas.length === 0) return;
         const result = handleFilesAddedRef.current(metas);
         if (result?.rejected > 0) {
@@ -1316,7 +1328,6 @@ export default function App() {
           onRenameProject={setProjectName}
           savingProject={savingProject}
           onSaveProject={openSaveDialog}
-          onSaveProjectAs={openSaveAsDialog}
           onOpenProjectFile={handleOpenExternalPicker}
           onOpenProjects={handleOpenProjectsModal}
           onReset={requestResetProject}
@@ -1838,6 +1849,30 @@ export default function App() {
       </Suspense>
       {nativeDropBusy && <FullscreenLoader message="Procesando videos…" />}
       {restoringProject && <FullscreenLoader message="Recuperando el proyecto…" />}
+      {exporting && (
+        <dialog
+          ref={exportDialog}
+          data-modal-open="true"
+          aria-label="Exportaci?n de video"
+          onCancel={(event) => event.preventDefault()}
+          className="m-auto w-80 max-w-[90vw] rounded-xl border border-editor-border bg-editor-panel p-5 text-ink backdrop:bg-black/70"
+        >
+          <p role="status" className="font-semibold">
+            {exportJob.status === 'downloading' ? 'Guardando video?' : exportJob.status === 'uploading' ? 'Preparando video?' : 'Exportando video?'}
+          </p>
+          {exportJob.status !== 'downloading' && (
+            <>
+              <div className="my-4 flex items-center gap-3">
+                <progress aria-label="Progreso de exportaci?n" className="min-w-0 flex-1 accent-accent" max={1} value={exportJob.progress} />
+                <span className="font-mono">{Math.round(exportJob.progress * 100)}%</span>
+              </div>
+              <button type="button" className="min-h-11 w-full rounded-md bg-flare-deep text-white focus-ring" onClick={exportJob.cancel}>
+                Cancelar exportaci?n
+              </button>
+            </>
+          )}
+        </dialog>
+      )}
       <ToastContainer />
     </div>
   );

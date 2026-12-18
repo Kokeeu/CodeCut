@@ -324,6 +324,8 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     if (!isPlaying && !centerEnabled) return undefined;
     const container = containerRef.current;
     if (!container || !clips.length) return undefined;
+    let expectedScroll = container.scrollLeft;
+    let following = true;
     const scrollToPlayhead = () => {
       const clock = getPlaybackClock();
       const time = clock.clipId
@@ -336,13 +338,21 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         return;
       }
       const clientWidth = container.clientWidth;
-      const buffer = 80;
+      const buffer = Math.min(80, clientWidth / 4);
+      if (Math.abs(container.scrollLeft - expectedScroll) > 0.5) following = false;
+      expectedScroll = container.scrollLeft;
+      if (!following) {
+        const x = playheadX - container.scrollLeft;
+        if (x < buffer || x > clientWidth - buffer) return;
+        following = true;
+      }
 
       if (playheadX < container.scrollLeft + buffer) {
         container.scrollLeft = Math.max(0, playheadX - buffer);
       } else if (playheadX > container.scrollLeft + clientWidth - buffer) {
         container.scrollLeft = playheadX - clientWidth + buffer;
       }
+      expectedScroll = container.scrollLeft;
     };
     scrollToPlayhead();
     const unsubscribe = subscribePlaybackClock(scrollToPlayhead);

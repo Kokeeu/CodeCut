@@ -116,6 +116,13 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 
 ## Versión
 
+### v0.20.3 · Correcciones del editor
+
+- En Android, la vista previa se amplía dentro de la aplicación e incluye controles de reproducción y salida.
+- Durante la exportación se bloquea la edición en móvil y escritorio.
+- En escritorio queda un único botón de guardado. `Ctrl+Shift+S` conserva la opción «Guardar como».
+- La línea de tiempo de escritorio permite desplazarse manualmente durante la reproducción.
+
 ### v0.20.2 · Nueva identidad visual
 
 - El icono de escritorio, el icono adaptable de Android y el favicon adoptan el símbolo azul `[▶]` del editor.

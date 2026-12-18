@@ -441,18 +441,15 @@ jobs:
 
           ### Novedades
 
-          - El nuevo icono azul `[▶]` identifica SiwoCut en Android, Windows, macOS y Linux.
-          - Desliza sobre las pistas, amplía el área de edición y comprueba el fotograma antes de soltar un recorte.
-          - Abre **Pistas y ritmo** para ajustar cortes fotograma a fotograma, cambiar el zoom, bloquear pistas y añadir marcas.
-          - Los audios simultáneos se muestran en filas separadas. El recorte del inicio conserva la sincronización con el video.
-          - Si la reproducción se interrumpe, puedes reintentarlo desde el mismo punto.
-
-          Los golpes detectados son estimaciones. Las marcas se guardan en este dispositivo por proyecto.
+          - En Android puedes ampliar la vista previa, reproducir, pausar y volver al editor.
+          - La edición se bloquea durante la exportación en móvil y escritorio. Puedes consultar el progreso y cancelar antes del guardado final.
+          - En escritorio queda un solo botón de guardado. Usa `Ctrl+Shift+S` para «Guardar como».
+          - Puedes desplazar la línea de tiempo de escritorio sin pausar la reproducción ni perder la posición elegida.
 
           Verifica las descargas con `SHA256SUMS.txt`. SiwoCut se distribuye bajo licencia **GPL-3.0-only**. Los binarios incluidos conservan sus licencias originales.
           EOF
 
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.2" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.3" ]]; then
             test -s release-assets/siwocut-android-arm64-release-signed.apk
             (cd release-assets && sha256sum --check SHA256SUMS.txt)
             gh release create "$TAG_NAME" release-assets/* \

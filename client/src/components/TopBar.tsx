@@ -16,7 +16,6 @@ export interface TopBarProps {
   onRenameProject: (nextName: string) => void;
   savingProject?: boolean;
   onSaveProject: () => unknown | Promise<unknown>;
-  onSaveProjectAs: () => unknown | Promise<unknown>;
   onOpenProjectFile: () => unknown | Promise<unknown>;
   onOpenProjects: () => void;
   onReset?: () => void;
@@ -95,7 +94,7 @@ function PanelRightIcon() {
 
 export default memo(function TopBar({
   projectSession, onRenameProject, savingProject,
-  onSaveProject, onSaveProjectAs, onOpenProjectFile, onOpenProjects, onReset,
+  onSaveProject, onOpenProjectFile, onOpenProjects, onReset,
   files, clips, audioTrack = [], transitions, meta, totalDuration,
   exportJob, exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
   onToggleLeftPanel, onToggleRightPanel, leftPanelOpen, rightPanelOpen,
@@ -248,7 +247,6 @@ export default memo(function TopBar({
             currentProjectPath={projectSession.currentProjectPath}
             saving={savingProject}
             onSave={onSaveProject}
-            onSaveAs={onSaveProjectAs}
             onOpenFile={onOpenProjectFile}
             onOpenProjects={onOpenProjects}
             onReset={onReset}

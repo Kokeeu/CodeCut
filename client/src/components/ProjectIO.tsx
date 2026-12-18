@@ -9,7 +9,6 @@ export interface ProjectIOProps {
   currentProjectPath: string | null;
   saving?: boolean;
   onSave: () => unknown | Promise<unknown>;
-  onSaveAs: () => unknown | Promise<unknown>;
   onOpenFile: () => unknown | Promise<unknown>;
   onOpenProjects: () => void;
   onReset?: () => void;
@@ -32,15 +31,6 @@ function SaveIcon() {
   );
 }
 
-function SaveAsIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <path d="M2.5 2h6.3l2.7 2.7v6.8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M7 6v4M5 8h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 function LoadIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
@@ -57,7 +47,6 @@ export default function ProjectIO({
   currentProjectPath,
   saving = false,
   onSave,
-  onSaveAs,
   onOpenFile,
   onOpenProjects,
   onReset,
@@ -83,9 +72,6 @@ export default function ProjectIO({
   const saveLabel = storageKind === 'external' && currentProjectPath
     ? 'Guardar .siwocut (Ctrl+S)'
     : 'Guardar en biblioteca (Ctrl+S)';
-  const saveAsLabel = isAndroid
-    ? 'Exportar .siwocut…'
-    : 'Guardar como .siwocut… (Ctrl+Shift+S)';
   const openLabel = isAndroid
     ? 'Importar .siwocut…'
     : 'Abrir proyecto (.siwocut / .codecut / .json)';
@@ -121,17 +107,6 @@ export default function ProjectIO({
           >
             <SaveIcon />
             <span className="hidden lg:inline">{saving ? 'Guardando…' : 'Guardar'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void runAction(onSaveAs, 'No se pudo exportar el archivo .siwocut')}
-            title={saveAsLabel}
-            aria-label={saveAsLabel}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring disabled:opacity-45"
-          >
-            <SaveAsIcon />
           </button>
         </>
       )}
