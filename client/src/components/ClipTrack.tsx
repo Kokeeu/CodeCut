@@ -1,4 +1,4 @@
-import { forwardRef, memo, useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { forwardRef, memo, useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import {
   DndContext,
   MouseSensor,
@@ -13,10 +13,11 @@ import { SortableContext, arrayMove, horizontalListSortingStrategy } from '@dnd-
 import ClipBlock from './ClipBlock.tsx';
 import TransitionPicker from './TransitionPicker.tsx';
 import AudioTrackLane from './AudioTrackLane.tsx';
+import MobileLayerTracks from './MobileLayerTracks.tsx';
+import { TRACK_NAMES, type AudioRange, type TimelinePrefs, type TrackKind } from '../lib/timelineTools.ts';
 import {
   getEffectivePxPerSec,
   getPlayheadLeft,
-  getTimeFromPlayheadLeft,
   MIN_CLIP_WIDTH,
 } from '../lib/timelineScale.ts';
 import {
@@ -34,6 +35,9 @@ import type { ProjectClip } from '../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 
 export interface ClipTrackProps {
+  prefs: TimelinePrefs;
+  magneticPoints: number[];
+  onExpand: (kind: TrackKind) => void;
   clips: ProjectClip[];
   audioTrack?: AudioTrackClip[];
   activeClipId: string | null;
@@ -48,7 +52,7 @@ export interface ClipTrackProps {
   onUpdateImageRange?: (clipId: string, imageId: string, partial: { startOffset?: number; endOffset?: number }) => void;
   onSelectAudioClip?: (clipId: string) => void;
   onMoveAudioClip?: (clipId: string, timelineStart: number) => void;
-  onTrimAudioClip?: (clipId: string, range: { sourceStart: number; sourceEnd: number }) => void;
+  onTrimAudioClip?: (clipId: string, range: AudioRange) => void;
   onImportAudio?: () => void;
   onUpdateTextRange?: (clipId: string, textId: string, partial: { startOffset?: number; endOffset?: number }) => void;
   onDelete: (clipId: string) => void;
@@ -64,7 +68,7 @@ export interface ClipTrackProps {
   mobile?: boolean;
   onAddClip?: () => void;
   centerPlayhead?: boolean;
-  onSeekCenter?: (globalTime: number) => void;
+  mobileClipSelected?: boolean;
 }
 
 interface TrackPlayheadProps {
@@ -137,6 +141,7 @@ const ClipSeam = memo(function ClipSeam({
 
 const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
   {
+    prefs, magneticPoints, onExpand,
     clips,
     audioTrack = [],
     activeClipId,
@@ -166,11 +171,14 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     mobile = false,
     onAddClip,
     centerPlayhead = false,
-    onSeekCenter,
+    mobileClipSelected,
   },
   forwardedRef
 ) {
   const centerEnabled = Boolean(mobile && centerPlayhead);
+  const videoLocked = prefs.locked.includes('video');
+  const audioLocked = prefs.locked.includes('audio');
+  const separateLayers = mobile || prefs.modes.video !== 'open';
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const centerPad = centerEnabled ? containerWidth / 2 : 0;
@@ -182,7 +190,6 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     dir: 0,
     speed: 0,
   });
-  // En táctil, arrastrar desplaza la pista; mantener pulsado 220 ms reordena el clip.
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
@@ -260,15 +267,16 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || mobile) return;
     const handler = (e: WheelEvent) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (container.scrollHeight > container.clientHeight + 1 && !e.shiftKey && !e.deltaX) return;
       e.preventDefault();
       container.scrollLeft += e.deltaY + e.deltaX;
     };
     container.addEventListener('wheel', handler, { passive: false });
     return () => container.removeEventListener('wheel', handler);
-  }, [clips.length]);
+  }, [clips.length, mobile]);
 
   const hasActiveTransitions = useMemo(
     () => (transitions || []).some((t) => t && t.type && t.type !== 'none' && (Number(t.durationSec) || 0) > 0),
@@ -300,7 +308,8 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     return () => { unsubscribe(); };
   }, [hasActiveTransitions, clips, transitions]);
 
-  useEffect(() => {
+  const hasClips = clips.length > 0;
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
     const updateWidth = () => setContainerWidth(container.clientWidth);
@@ -309,38 +318,9 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     const ro = new ResizeObserver(updateWidth);
     ro.observe(container);
     return () => ro.disconnect();
-  }, []);
+  }, [hasClips]);
 
-  useEffect(() => {
-    if (centerEnabled && onSeekCenter) {
-      const container = containerRef.current;
-      if (!container) return undefined;
-      let rafId: number | null = null;
-      const handleScroll = () => {
-        if (isPlaying || rafId !== null) return;
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          const time = Math.min(
-            getTotalDuration(clips, transitions),
-            getTimeFromPlayheadLeft(container.scrollLeft, timelineZoom),
-          );
-          const clock = getPlaybackClock();
-          const current = clock.clipId
-            ? globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset)
-            : 0;
-          if (Math.abs(time - current) > 0.02) onSeekCenter(time);
-        });
-      };
-      container.addEventListener('scroll', handleScroll, { passive: true });
-      return () => {
-        container.removeEventListener('scroll', handleScroll);
-        if (rafId !== null) cancelAnimationFrame(rafId);
-      };
-    }
-    return undefined;
-  }, [centerEnabled, onSeekCenter, isPlaying, clips, transitions, timelineZoom]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isPlaying && !centerEnabled) return undefined;
     const container = containerRef.current;
     if (!container || !clips.length) return undefined;
@@ -351,7 +331,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         : 0;
       const playheadX = getPlayheadLeft(clips, transitions || [], time, timelineZoom);
       if (centerEnabled) {
-        const target = Math.max(0, playheadX + centerPad - container.clientWidth / 2);
+        const target = Math.max(0, playheadX);
         if (Math.abs(container.scrollLeft - target) > 0.5) container.scrollLeft = target;
         return;
       }
@@ -377,7 +357,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     let cum = 0;
     for (let i = 0; i < clips.length; i += 1) {
       const outDur = clipOutputDuration(clips[i]);
-      const width = Math.max(MIN_CLIP_WIDTH, outDur * effectivePxPerSec);
+      const width = outDur * effectivePxPerSec;
       const overlapIn = i > 0 ? (transDurs[i - 1] || 0) * effectivePxPerSec : 0;
       const overlapOut = i < clips.length - 1 ? (transDurs[i] || 0) * effectivePxPerSec : 0;
       if (overlapIn > 0) cum -= overlapIn;
@@ -385,7 +365,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
       cum += width;
     }
     return list;
-  }, [clips, transitions, effectivePxPerSec]);
+  }, [clips, transitions, effectivePxPerSec, mobile]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -437,9 +417,15 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         forwardedRef.current = null;
       }
     };
-  }, [forwardedRef]);
+  }, [forwardedRef, hasClips]);
 
   const sortableItems = useMemo(() => clips.map((c) => c.id), [clips]);
+  const folded = (kind: TrackKind) => prefs.modes[kind] === 'folded' && (
+    <button type="button" className="sticky left-1 self-start shrink-0 mt-1 px-3 min-h-8 text-xs text-ink-muted bg-editor-surface border border-editor-border rounded-md focus-ring"
+      onClick={() => onExpand(kind)} aria-label={'Desplegar pista de ' + TRACK_NAMES[kind]}>
+      ▸ {TRACK_NAMES[kind]} {prefs.locked.includes(kind) ? '· bloqueada' : ''}
+    </button>
+  );
 
   if (clips.length === 0) {
     return (
@@ -481,17 +467,23 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         <SortableContext items={sortableItems} strategy={horizontalListSortingStrategy}>
           <div
             ref={containerRef}
-            className="h-full flex items-center overflow-x-auto pb-1.5 pt-1 scrollbar-thin timeline-scroll touch-pan-x"
+            className={['h-full pb-1.5 pt-1 scrollbar-thin timeline-scroll', mobile
+              ? 'overflow-x-hidden overflow-y-auto overscroll-none touch-none'
+              : 'flex items-start overflow-auto'].join(' ')}
             style={{
               backgroundImage: 'linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px)',
               backgroundSize: '24px 24px',
             }}
           >
             <div
-              className="relative flex flex-col justify-center min-w-full pr-12"
-              style={centerEnabled ? { paddingLeft: `${centerPad}px`, paddingRight: `${centerPad}px` } : undefined}
+              className={mobile ? 'relative flex flex-col min-h-full' : 'relative flex flex-col justify-center min-h-full min-w-full pr-12 shrink-0'}
+              style={centerEnabled ? {
+                width: containerWidth + totalMetricsWidth,
+                paddingInline: centerPad,
+              } : { width: totalMetricsWidth + 48 }}
             >
-              <div className="inline-flex items-center">
+              {folded('video')}
+              {prefs.modes.video === 'open' && <div className="inline-flex items-center shrink-0">
               {leadingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${leadingOffsetPx}px` }} aria-hidden="true" />
               )}
@@ -501,7 +493,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                 const nextClip = clips[i + 1];
                 const overlapInPx = metrics?.overlapIn || 0;
                 const overlapOutPx = metrics?.overlapOut || 0;
-                const width = metrics?.width || MIN_CLIP_WIDTH;
+                const width = metrics?.width ?? MIN_CLIP_WIDTH;
                 const outDur = metrics?.outDur || 0;
                 const seamMaxDur = nextClip
                   ? Math.max(0, Math.min(outDur, clipOutputDuration(nextClip)) - 0.02)
@@ -513,33 +505,39 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                     style={{ marginLeft: idx > 0 && overlapInPx > 0 ? -overlapInPx : 0 }}
                   >
                     <ClipBlock
+                      locked={videoLocked}
+                      prefs={prefs}
+                      startTime={metrics.startX / effectivePxPerSec}
+                      magneticPoints={magneticPoints}
                       clip={clip}
                       index={i}
                       width={width}
                       file={clip.fileId ? fileById[clip.fileId] : undefined}
                       isActive={clip.id === activeClipId || clip.id === incomingClipId}
+                      mobile={mobile}
+                      mobileSelected={mobileClipSelected && !isPlaying && clip.id === activeClipId}
                       selectedTextId={clip.id === activeClipId ? selectedTextId : null}
                       selectedImageId={clip.id === activeClipId ? selectedImageId : null}
-                      canDelete={clips.length > 1}
+                      canDelete={!videoLocked && clips.length > 1}
                       onSelect={onSelect}
                       onSelectText={onSelectText}
                       onUpdateTextRange={onUpdateTextRange}
                       onSelectImage={onSelectImage}
                       onUpdateImageRange={onUpdateImageRange}
                       onDelete={onDelete}
-                      onDuplicate={onDuplicate}
-                      onTrim={onTrimClip}
+                      onDuplicate={videoLocked ? undefined : onDuplicate}
+                      onTrim={videoLocked ? undefined : onTrimClip}
                       effectivePxPerSec={effectivePxPerSec}
                       overlapLeft={overlapInPx}
                       overlapRight={overlapOutPx}
                     />
-                    {nextClip && (
+                    {nextClip && !videoLocked && (
                       <div
                         className="relative shrink-0 z-[25]"
                         style={{ width: 0 }}
                       >
                         <div
-                          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
+                          className={['absolute -translate-x-1/2', mobile ? '-top-9' : 'top-1/2 -translate-y-1/2'].join(' ')}
                           style={{ left: overlapOutPx > 0 ? -overlapOutPx / 2 : 0 }}
                         >
                           <ClipSeam
@@ -560,7 +558,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
               {trailingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${trailingOffsetPx}px` }} aria-hidden="true" />
               )}
-              {mobile && onAddClip && (
+              {mobile && !videoLocked && onAddClip && (
                 <button
                   type="button"
                   onClick={onAddClip}
@@ -571,10 +569,33 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                   +
                 </button>
               )}
-              </div>
+              </div>}
 
-              {(onSelectAudioClip || audioTrack.length > 0 || onImportAudio) && (
+              {folded('text')}
+              {folded('image')}
+              {separateLayers && (
+                <MobileLayerTracks
+                  prefs={prefs}
+                  clips={clips}
+                  transitions={transitions}
+                  activeClipId={activeClipId}
+                  selectedTextId={selectedTextId}
+                  selectedImageId={selectedImageId}
+                  onSelectText={onSelectText}
+                  onSelectImage={onSelectImage}
+                  onUpdateTextRange={mobile ? onUpdateTextRange : undefined}
+                  onUpdateImageRange={mobile ? onUpdateImageRange : undefined}
+                  pxPerSecond={effectivePxPerSec}
+                  first={startIndex}
+                  last={endIndex}
+                />
+              )}
+
+              {folded('audio')}
+              {prefs.modes.audio === 'open' && (onSelectAudioClip || audioTrack.length > 0 || onImportAudio) && (
                 <AudioTrackLane
+                  locked={audioLocked}
+                  snapPoints={magneticPoints}
                   audioTrack={audioTrack}
                   fileById={fileById}
                   selectedAudioClipId={selectedAudioClipId}
@@ -583,7 +604,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                   onSelectAudioClip={(id) => onSelectAudioClip?.(id)}
                   onMoveAudioClip={(id, start) => onMoveAudioClip?.(id, start)}
                   onTrimAudioClip={(id, range) => onTrimAudioClip?.(id, range)}
-                  onImportAudio={onImportAudio}
+                  onImportAudio={audioLocked ? undefined : onImportAudio}
                   mobile={mobile}
                 />
               )}

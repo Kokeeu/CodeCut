@@ -8,6 +8,7 @@ import {
   type WorkspaceLayoutDimension,
 } from '../lib/workspaceLayout.ts';
 import { hydrateOrMigrateJsonPref, writeAppPref } from '../lib/prefsStorage.ts';
+import { EMPTY_TIMELINE_PREFS, type TimelinePrefs } from '../lib/timelineTools.ts';
 
 type WorkspacePanelKey = 'leftOpen' | 'rightOpen';
 
@@ -38,6 +39,8 @@ export interface WorkspaceLayoutController extends WorkspaceLayout {
   setLeftWidth: (value: number) => void;
   setRightWidth: (value: number) => void;
   setTimelineHeight: (value: number) => void;
+  setMobileTimelinePercent: (value: number) => void;
+  updateTimeline: (key: string, update: (previous: TimelinePrefs) => TimelinePrefs) => void;
   setLeftOpen: (open: boolean) => void;
   setRightOpen: (open: boolean) => void;
   toggleLeft: () => void;
@@ -99,6 +102,13 @@ export default function useWorkspaceLayout(): WorkspaceLayoutController {
   const setLeftWidth = useCallback((value: number) => setDimension('leftWidth', value), [setDimension]);
   const setRightWidth = useCallback((value: number) => setDimension('rightWidth', value), [setDimension]);
   const setTimelineHeight = useCallback((value: number) => setDimension('timelineHeight', value), [setDimension]);
+  const setMobileTimelinePercent = useCallback((value: number) => setDimension('mobileTimelinePercent', value), [setDimension]);
+  const updateTimeline = useCallback((key: string, update: (previous: TimelinePrefs) => TimelinePrefs) => {
+    setLayout((current) => ({
+      ...current,
+      timelines: { ...current.timelines, [key]: update(current.timelines[key] ?? EMPTY_TIMELINE_PREFS) },
+    }));
+  }, []);
   const setLeftOpen = useCallback((open: boolean) => setPanelOpen('leftOpen', open), [setPanelOpen]);
   const setRightOpen = useCallback((open: boolean) => setPanelOpen('rightOpen', open), [setPanelOpen]);
   const toggleLeft = useCallback(() => togglePanel('leftOpen'), [togglePanel]);
@@ -112,6 +122,8 @@ export default function useWorkspaceLayout(): WorkspaceLayoutController {
     setLeftWidth,
     setRightWidth,
     setTimelineHeight,
+    setMobileTimelinePercent,
+    updateTimeline,
     setLeftOpen,
     setRightOpen,
     toggleLeft,
@@ -129,6 +141,8 @@ export default function useWorkspaceLayout(): WorkspaceLayoutController {
     setRightOpen,
     setRightWidth,
     setTimelineHeight,
+    setMobileTimelinePercent,
+    updateTimeline,
     toggleLeft,
     toggleRight,
   ]);

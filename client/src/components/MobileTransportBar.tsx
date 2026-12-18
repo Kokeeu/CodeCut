@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.ts';
+import { formatZoom, sliderZoom, stepZoomValue, zoomSliderValue, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.ts';
 import RangeSlider from './RangeSlider.tsx';
 
 export interface MobileTransportBarProps {
@@ -13,6 +13,7 @@ export interface MobileTransportBarProps {
   onRedo: () => void;
   clipsCount: number;
   timelineZoom: number;
+  minimumZoom?: number;
   onTimelineZoomChange?: (zoom: number) => void;
 }
 
@@ -71,48 +72,51 @@ export default function MobileTransportBar({
   onRedo,
   clipsCount,
   timelineZoom,
+  minimumZoom = MIN_ZOOM,
   onTimelineZoomChange,
 }: MobileTransportBarProps) {
   const [showZoom, setShowZoom] = useState(false);
-  const stepZoom = (delta: number) => onTimelineZoomChange?.(clampZoom(timelineZoom + delta));
-  if (showZoom && onTimelineZoomChange) {
-    return (
-      <div role="group" aria-label="Zoom de la línea de tiempo" className="h-12 shrink-0 flex items-center px-1 bg-editor-panel border-y border-editor-border" onKeyDown={(e) => { if (e.key === 'Escape') setShowZoom(false); }}>
-        <TransportButton onClick={() => stepZoom(-0.5)} disabled={timelineZoom <= MIN_ZOOM} title="Alejar línea de tiempo">−</TransportButton>
-        <RangeSlider min={MIN_ZOOM} max={MAX_ZOOM} step={ZOOM_STEP} value={timelineZoom} aria-label="Zoom de la línea de tiempo" className="min-w-0 flex-1 !h-11" onChange={(e) => onTimelineZoomChange(Number(e.target.value))} />
-        <TransportButton onClick={() => stepZoom(0.5)} disabled={timelineZoom >= MAX_ZOOM} title="Acercar línea de tiempo">+</TransportButton>
-        <span className="font-mono text-xs text-signal">{timelineZoom.toFixed(1)}×</span>
-        <button type="button" autoFocus className="px-3 h-11 text-sm font-semibold focus-ring" onClick={() => setShowZoom(false)}>Listo</button>
-      </div>
-    );
-  }
+  const stepZoom = (delta: number) => onTimelineZoomChange?.(stepZoomValue(timelineZoom, delta, minimumZoom));
   return (
-    <div className="h-12 px-1 bg-editor-panel border-y border-editor-border flex items-center justify-evenly shrink-0" role="group" aria-label="Controles de reproducción y edición">
-      <TransportButton onClick={onUndo} disabled={!canUndo} title="Deshacer"><UndoIcon /></TransportButton>
-      <TransportButton onClick={onRedo} disabled={!canRedo} title="Rehacer"><RedoIcon /></TransportButton>
-      {onStepFrame && (
-        <TransportButton onClick={() => onStepFrame(-1)} disabled={isPlaying || clipsCount === 0} title="Fotograma anterior"><StepIcon direction={-1} /></TransportButton>
+    <div className="relative shrink-0" onKeyDown={(e) => { if (e.key === 'Escape') setShowZoom(false); }}>
+      {showZoom && onTimelineZoomChange && (
+        <div role="group" aria-label="Zoom de la línea de tiempo" className="absolute bottom-full inset-x-1 z-[60] h-12 rounded-t-lg flex items-center px-1 bg-editor-panel border border-editor-border shadow-panel">
+          <TransportButton onClick={() => stepZoom(-0.5)} disabled={timelineZoom <= minimumZoom} title="Alejar línea de tiempo">−</TransportButton>
+          <RangeSlider min={0} max={100} step={ZOOM_STEP} value={zoomSliderValue(timelineZoom, minimumZoom)}
+            aria-label="Zoom de la línea de tiempo" aria-valuetext={formatZoom(timelineZoom)}
+            className="min-w-0 flex-1 !h-11" onChange={(e) => onTimelineZoomChange(sliderZoom(Number(e.target.value), minimumZoom))} />
+          <TransportButton onClick={() => stepZoom(0.5)} disabled={timelineZoom >= MAX_ZOOM} title="Acercar línea de tiempo">+</TransportButton>
+          <span className="font-mono text-xs text-signal">{formatZoom(timelineZoom)}</span>
+          <button type="button" autoFocus className="px-3 h-11 text-sm font-semibold focus-ring" onClick={() => setShowZoom(false)}>Listo</button>
+        </div>
       )}
-      <button
-        type="button"
-        onClick={onPlayPause}
-        title={isPlaying ? 'Pausar' : 'Reproducir'}
-        aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-        className="w-11 h-11 shrink-0 rounded-full primary-action inline-flex items-center justify-center transition-colors focus-ring"
-      >
-        <PlayIcon paused={!isPlaying} />
-      </button>
-      {onStepFrame && (
-        <TransportButton onClick={() => onStepFrame(1)} disabled={isPlaying || clipsCount === 0} title="Fotograma siguiente"><StepIcon direction={1} /></TransportButton>
-      )}
-      <TransportButton onClick={onSplit} disabled={clipsCount === 0} title="Dividir clip"><SplitIcon /></TransportButton>
-      {onTimelineZoomChange && (
-        <TransportButton onClick={() => setShowZoom(true)} title="Zoom de la línea de tiempo">
-          <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <circle cx="8.5" cy="8.5" r="6" /><path d="m13 13 5 5M5 8.5h7M8.5 5v7" />
-          </svg>
-        </TransportButton>
-      )}
+      <div className="h-12 px-1 bg-editor-panel border-y border-editor-border flex items-center justify-evenly shrink-0" role="group" aria-label="Controles de reproducción y edición">
+        <TransportButton onClick={onUndo} disabled={!canUndo} title="Deshacer"><UndoIcon /></TransportButton>
+        <TransportButton onClick={onRedo} disabled={!canRedo} title="Rehacer"><RedoIcon /></TransportButton>
+        {onStepFrame && (
+          <TransportButton onClick={() => onStepFrame(-1)} disabled={isPlaying || clipsCount === 0} title="Fotograma anterior"><StepIcon direction={-1} /></TransportButton>
+        )}
+        <button
+          type="button"
+          onClick={onPlayPause}
+          title={isPlaying ? 'Pausar' : 'Reproducir'}
+          aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+          className="w-11 h-11 shrink-0 rounded-full primary-action inline-flex items-center justify-center transition-colors focus-ring"
+        >
+          <PlayIcon paused={!isPlaying} />
+        </button>
+        {onStepFrame && (
+          <TransportButton onClick={() => onStepFrame(1)} disabled={isPlaying || clipsCount === 0} title="Fotograma siguiente"><StepIcon direction={1} /></TransportButton>
+        )}
+        <TransportButton onClick={onSplit} disabled={clipsCount === 0} title="Dividir clip"><SplitIcon /></TransportButton>
+        {onTimelineZoomChange && (
+          <TransportButton onClick={() => setShowZoom((open) => !open)} active={showZoom} title="Zoom de la línea de tiempo">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="6" /><path d="m13 13 5 5M5 8.5h7M8.5 5v7" />
+            </svg>
+          </TransportButton>
+        )}
+      </div>
     </div>
   );
 }

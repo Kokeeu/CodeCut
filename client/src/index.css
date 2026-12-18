@@ -359,6 +359,14 @@ select option:disabled {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
   }
+  .timeline-grip {
+    @apply absolute inset-y-0 z-20 w-5 flex items-center justify-center bg-black/50 cursor-ew-resize;
+  }
+  .timeline-grip::before {
+    content: '';
+    @apply w-1 h-1/2 rounded-full bg-white;
+  }
+
   .timeline-scroll {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.3) rgba(255, 255, 255, 0.04);

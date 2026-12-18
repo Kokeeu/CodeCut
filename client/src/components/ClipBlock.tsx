@@ -11,15 +11,22 @@ import {
   type TimelineTileSlot,
 } from '../lib/timelineThumbnails.ts';
 import type { ClipImageLayer } from '../lib/imageLayers.ts';
+import { nearestTime, type TimelinePrefs } from '../lib/timelineTools.ts';
 import type { ProjectClip, ProjectText } from '../lib/projectDocument.ts';
 import type { ProjectMediaFile } from '../hooks/useProjectState.ts';
 
 export interface ClipBlockProps {
+  locked: boolean;
+  prefs: TimelinePrefs;
+  startTime: number;
+  magneticPoints: number[];
   clip: ProjectClip;
   index: number;
   width: number;
   file?: ProjectMediaFile | null;
   isActive: boolean;
+  mobile?: boolean;
+  mobileSelected?: boolean;
   selectedTextId?: string | null;
   selectedImageId?: string | null;
   canDelete: boolean;
@@ -115,8 +122,11 @@ const ClipBlock = memo(function ClipBlock({
   effectivePxPerSec = 26,
   overlapLeft = 0,
   overlapRight = 0,
+  mobile = false,
+  mobileSelected = false,
+  locked, prefs, startTime, magneticPoints,
 }: ClipBlockProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip.id, disabled: mobile || locked });
   const [trimHud, setTrimHud] = useState<TrimHudState | null>(null);
   const justTrimmedRef = useRef(false);
 
@@ -124,6 +134,8 @@ const ClipBlock = memo(function ClipBlock({
     transform: CSS.Transform.toString(transform),
     transition,
     width: `${width}px`,
+    height: mobile ? 'var(--mobile-clip-height)' : undefined,
+    borderWidth: width < 4 ? 0 : undefined,
     opacity: isDragging ? 0.72 : 1,
     zIndex: isDragging ? 30 : isActive ? 10 : undefined,
   };
@@ -276,7 +288,10 @@ const ClipBlock = memo(function ClipBlock({
 
     const applyMove = () => {
       const dx = latestClientX - startX;
-      const deltaSourceSec = (dx / Math.max(1, effectivePxPerSec)) * speed;
+      const anchor = startTime + (edge === 'left' ? 0 : (initEnd - initStart) / speed);
+      const candidate = anchor + dx / effectivePxPerSec;
+      const snapped = nearestTime(magneticPoints, candidate, Math.min(0.25, 7 / effectivePxPerSec));
+      const deltaSourceSec = ((snapped ?? candidate) - anchor) * speed;
       if (edge === 'left') {
         const nextStart = Math.max(0, Math.min(initEnd - minSourceSpan, initStart + deltaSourceSec));
         onTrim(clip.id, { sourceStart: nextStart, sourceEnd: initEnd });
@@ -348,12 +363,15 @@ const ClipBlock = memo(function ClipBlock({
 
     const applyMove = () => {
       const dx = latestClientX - startX;
-      const deltaSource = (dx / Math.max(1, width)) * sourceDuration;
+      const origin = startTime + (edge === 'start' ? initStart : initEnd) / speed;
+      const candidate = origin + dx / effectivePxPerSec;
+      const target = nearestTime(magneticPoints, candidate, Math.min(0.18, 6 / effectivePxPerSec));
+      const deltaSource = ((target ?? candidate) - origin) * speed;
       if (edge === 'start') {
-        const nextStart = Math.max(0, Math.min(initEnd - 0.1, Math.round((initStart + deltaSource) * 10) / 10));
+        const nextStart = Math.max(0, Math.min(initEnd - 0.1, initStart + deltaSource));
         updater(clip.id, layerId, { startOffset: nextStart });
       } else {
-        const nextEnd = Math.max(initStart + 0.1, Math.min(sourceDuration, Math.round((initEnd + deltaSource) * 10) / 10));
+        const nextEnd = Math.max(initStart + 0.1, Math.min(sourceDuration, initEnd + deltaSource));
         updater(clip.id, layerId, { endOffset: nextEnd });
       }
     };
@@ -395,14 +413,14 @@ const ClipBlock = memo(function ClipBlock({
   };
 
   const handleClick = () => {
-    if (justTrimmedRef.current) return;
+    if (justTrimmedRef.current || locked) return;
     onSelect(clip.id);
   };
 
   const thumbs = thumbStore.url === fileUrl ? thumbStore.map : {};
   const showDetails = width >= 96;
   const showFileName = width >= 180;
-  const showTrimHandles = Boolean(onTrim && fileDuration > 0 && width >= 44);
+  const showTrimHandles = Boolean(onTrim && fileDuration > 0 && (mobile ? mobileSelected && width >= 72 : width >= 44));
   const leftInset = overlapLeft > 0 ? Math.min(Math.round(overlapLeft) + 6, Math.floor(width * 0.28)) : 6;
   const rightInset = overlapRight > 0 ? Math.min(Math.round(overlapRight) + 6, Math.floor(width * 0.28)) : 6;
 
@@ -410,11 +428,20 @@ const ClipBlock = memo(function ClipBlock({
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
+      {...(mobile ? { role: 'button', tabIndex: 0 } : { ...attributes, ...listeners })}
+      data-timeline-clip={mobile && !locked ? clip.id : undefined}
+      aria-disabled={locked}
+      aria-label={mobile ? `Clip ${index + 1}, ${file?.name ?? ''}` : undefined}
+      aria-pressed={mobile ? mobileSelected : undefined}
+      onKeyDown={mobile ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleClick();
+        }
+      } : undefined}
       onClick={handleClick}
       className={[
-        'relative h-[88px] max-md:h-[76px] rounded-md overflow-hidden cursor-pointer select-none border-2 shrink-0',
+        'relative h-[88px] rounded-md overflow-hidden cursor-pointer select-none border-2 shrink-0',
         'transition-[border-color,box-shadow] duration-150 group',
         isActive
           ? 'border-accent ring-1 ring-signal/50'
@@ -562,7 +589,7 @@ const ClipBlock = memo(function ClipBlock({
       </div>
 
       {/* Subcarril escalonado interactivo de rangos de textos e imágenes */}
-      {(texts.length > 0 || imageLayers.length > 0) && width >= 40 && (() => {
+      {!mobile && (texts.length > 0 || imageLayers.length > 0) && width >= 40 && (() => {
         type LaneItem = {
           kind: 'text' | 'image';
           id: string;
@@ -573,22 +600,22 @@ const ClipBlock = memo(function ClipBlock({
           selected: boolean;
         };
         const items: LaneItem[] = [
-          ...texts.filter((t) => !t.hidden).map((t) => ({
+          ...texts.filter((t) => !t.hidden && prefs.modes.text === 'open').map((t) => ({
             kind: 'text' as const,
             id: t.id,
             startOffset: t.startOffset,
             endOffset: t.endOffset,
             label: String(t.text || '').replace(/\s+/g, ' ').trim() || 'Texto',
-            canUpdateRange: Boolean(onUpdateTextRange),
+            canUpdateRange: !prefs.locked.includes('text') && Boolean(onUpdateTextRange),
             selected: isActive && t.id === selectedTextId,
           })),
-          ...imageLayers.filter((img) => !img.hidden).map((img) => ({
+          ...imageLayers.filter((img) => !img.hidden && prefs.modes.image === 'open').map((img) => ({
             kind: 'image' as const,
             id: img.id,
             startOffset: img.startOffset,
             endOffset: img.endOffset,
             label: img.name || 'Imagen',
-            canUpdateRange: Boolean(onUpdateImageRange),
+            canUpdateRange: !prefs.locked.includes('image') && Boolean(onUpdateImageRange),
             selected: isActive && img.id === selectedImageId,
           })),
         ];
@@ -606,7 +633,7 @@ const ClipBlock = memo(function ClipBlock({
               const startFrac = Math.max(0, Math.min(1, tStart / sourceDuration));
               const endFrac = Math.max(startFrac, Math.min(1, tEnd / sourceDuration));
               const isSel = item.selected;
-              const selectFn = item.kind === 'text' ? onSelectText : onSelectImage;
+              const selectFn = prefs.locked.includes(item.kind) ? undefined : item.kind === 'text' ? onSelectText : onSelectImage;
               return (
                 <div
                   key={`${item.kind}-${item.id}`}
@@ -694,7 +721,11 @@ const ClipBlock = memo(function ClipBlock({
       </div>
 
       {/* Asas de recorte directo en el timeline */}
-      {showTrimHandles && (
+      {showTrimHandles && mobile && <>
+        <span className="timeline-grip left-0 my-3 rounded-r" data-trim="start" />
+        <span className="timeline-grip right-0 my-3 rounded-l" data-trim="end" />
+      </>}
+      {showTrimHandles && !mobile && (
         <>
           <div
             role="slider"

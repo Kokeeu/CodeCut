@@ -39,6 +39,14 @@ A partir de 1280 px, la barra de 56 px reúne el proyecto, el historial, el esta
 
 Un doble clic en un separador restaura su tamaño. Las flechas ajustan cada dimensión y Mayús aumenta el paso. El transporte adapta el zoom y el contador al espacio entre paneles. El tiempo de la cabecera del lienzo corresponde al clip y el del transporte al proyecto entero.
 
+## Pistas y ritmo
+
+El botón Pistas en móvil y ≡ en escritorio abren el mismo panel. Ver todo y Ver clip encuadran el proyecto y la selección. En móvil sitúan el cabezal en el centro de ese intervalo. Precisión mantiene el tiempo actual y amplía la escala a 12 px por fotograma de salida. El deslizador de zoom usa una escala logarítmica.
+
+Los audios simultáneos ocupan filas distintas. Cada forma de onda sigue el fragmento audible, incluidas sus repeticiones. Al recortar el inicio de un audio, el resto conserva su sincronía. Los bucles duran hasta el final del proyecto y su fragmento se ajusta en el inspector.
+
+Los rombos de la regla señalan marcas manuales y golpes estimados. El ajuste magnético acerca el corte a marcas y bordes próximos. Plegar conserva una fila compacta, ocultar libera ese espacio y bloquear protege la edición en la línea de tiempo. Estas preferencias y las marcas son locales por proyecto.
+
 ## Móvil
 
 Con menos de 768 px, el editor usa `100dvh` y respeta las áreas seguras del dispositivo.
@@ -46,8 +54,11 @@ Con menos de 768 px, el editor usa `100dvh` y respeta las áreas seguras del dis
 - La cabecera agrupa el menú del proyecto, el nombre, el tiempo actual y total y el botón Exportar. El menú contiene las acciones de archivo.
 - Exportar abre una hoja con los ajustes de plataforma, resolución, fotogramas por segundo y calidad. El proceso comienza al pulsar Iniciar exportación.
 - El video ocupa el espacio libre. El control de pantalla completa se sitúa abajo a la derecha.
-- Los botones de reproducción y edición miden 44 × 44 px. La lupa abre los botones de zoom y el deslizador. Listo devuelve los controles de reproducción.
-- El cabezal queda centrado mientras se desplazan las pistas. El zoom por pinza conserva el instante bajo el cabezal. La regla diferencia los segundos de las subdivisiones.
+- Los botones de reproducción y edición miden 44 × 44 px. La lupa abre el zoom encima del transporte y Listo lo cierra. Los controles de reproducción permanecen visibles.
+- El separador de Pistas permite arrastrar y cambiar la altura entre el 20 % y el 55 % de la pantalla, según el espacio disponible. Las miniaturas también crecen. Dos toques restablecen el 35 %. Ampliar y Reducir permiten cambiar el tamaño sin arrastrar. La preferencia se guarda por separado de la altura de escritorio.
+- La barra sobre la regla indica el progreso global. El cabezal queda centrado desde el inicio hasta el final. La pinza cambia el zoom alrededor del cabezal. Un deslizamiento horizontal pausa y busca en el video. El desplazamiento vertical recorre las filas de video, texto, imagen y audio.
+- Al deslizar rápido, el recorrido se frena de forma gradual. Un toque detiene el movimiento. Con movimiento reducido, el recorrido termina al levantar el dedo.
+- Un toque selecciona y amplía los clips cortos. Una pulsación larga permite mover un clip o un audio. Al arrastrar un tirador de video, una guía muestra el fotograma del material original y la duración resultante. El corte se aplica al soltar el dedo y se descarta si comienza una pinza. Ir a un clip y Ajustar corte permiten seleccionar y recortar incluso si el clip apenas se distingue.
 - La barra inferior ofrece iconos con etiquetas. Se puede desplazar o pulsar Más para ver todas las herramientas. Editar muestra las acciones del clip. Al seleccionar un texto, una imagen o un audio aparecen sus acciones y el botón Volver.
 - Las bibliotecas se abren en un panel lateral. Audio y Superponer llevan a sus controles específicos. Ajustar abre el inspector. Las hojas inferiores se pueden ampliar y reducir con botones o por arrastre.
 

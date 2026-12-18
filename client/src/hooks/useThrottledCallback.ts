@@ -28,11 +28,11 @@ export default function useThrottledCallback<Args extends unknown[]>(
     const now = Date.now();
     const timeSinceLastCall = now - lastCallRef.current;
 
+    cancel();
     if (timeSinceLastCall >= delay) {
       lastCallRef.current = now;
       callbackRef.current(...args);
     } else {
-      cancel();
       timeoutRef.current = setTimeout(() => {
         timeoutRef.current = null;
         lastCallRef.current = Date.now();

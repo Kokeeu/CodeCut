@@ -29,11 +29,12 @@ import useProjectAutosave from './hooks/useProjectAutosave.ts';
 import useExitConfirmation from './hooks/useExitConfirmation.ts';
 import useProjectState, { type ApplyTemplateOptions, type ProjectMediaFile } from './hooks/useProjectState.ts';
 import useWorkspaceLayout from './hooks/useWorkspaceLayout.ts';
-import { getTrackWidth, clampZoom, getFitZoom } from './lib/timelineScale.ts';
+import { getTrackWidth, clampZoom, getFitZoom, PX_PER_SEC, FIT_MIN_ZOOM, MIN_ZOOM, MAX_ZOOM } from './lib/timelineScale.ts';
+import { EMPTY_TIMELINE_PREFS, editPoints, sortedTimes, type TimelinePrefs } from './lib/timelineTools.ts';
 import { TEMPLATES, type TemplateDef } from './lib/projectDefaults.ts';
 import { getPlaybackClock } from './lib/playbackClock.ts';
 import { useAudioTrackPlayer } from './lib/audioTrackPlayer.ts';
-import { getClipStarts, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset } from './lib/transitions.ts';
+import { getClipStarts, globalTimeFromClipOffset, resolvePlayback, resolveTransitionDurations, clipSelectSourceOffset, clipAdvanceSourceOffset, clipOutputDuration } from './lib/transitions.ts';
 import { MAX_MEDIA_FILES } from './lib/mediaImport.ts';
 import { backend } from './lib/backend/index.ts';
 import type { ProjectSummary, Unsubscribe } from './lib/backend/adapter.ts';
@@ -130,13 +131,14 @@ export default function App() {
     handleAddText, handleAddTextsBatch, handleUpdateText, handleUpdateTextByClip, handleDeleteText, handleDuplicateText, handleReorderText,
     handleApplyTextStyleToAll, handleCopyTextToAll, handleSyncTextContentToAll, handleBatchUpdateTexts, handleAutofillTextsFromFiles, handleAutoStackTexts,
     handleChangeRankOrder, handleChangeClipPhase, handleApplyTemplateToClip,
-    handleSplit, handleTransitionChange, handleApplyTransitionToAll,
+    handleSplit: splitAtHead, handleTransitionChange, handleApplyTransitionToAll,
     handleSelectClip, handleApplyTemplate, handleApplyTheme, handleReset,
     saveToLibrary, saveExternal, openFromLibrary, openFromPath, openFromFilePicker, openOpenedPayload,
     handleRestore, handleRelinkFile, handleRelinkFolder,
   } = project;
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const isTablet = useMediaQuery('(min-width: 768px)');
   const [mediaPreviewId, setMediaPreviewId] = useState<string | null>(null);
   const mediaPreviewFile = mediaPreviewId ? fileById[mediaPreviewId] : undefined;
   const [timelineZoom, setTimelineZoom] = useState(1);
@@ -173,6 +175,14 @@ export default function App() {
     },
   });
   const workspaceLayout = useWorkspaceLayout();
+  const timelineKey = 'project-' + projectInfo.projectId;
+  const prefs = workspaceLayout.timelines[timelineKey] ?? EMPTY_TIMELINE_PREFS;
+  const { updateTimeline } = workspaceLayout;
+  const updateTracks = useCallback((update: (prev: TimelinePrefs) => TimelinePrefs) => {
+    updateTimeline(timelineKey, update);
+  }, [timelineKey, updateTimeline]);
+  const videoLocked = prefs.locked.includes('video');
+  const selectionLocked = prefs.locked.includes(selectedTextId ? 'text' : selectedImageId ? 'image' : selectedAudioClipId ? 'audio' : 'video');
   const previewRef = useRef<VideoPreviewHandle | null>(null);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -190,7 +200,6 @@ export default function App() {
   const handleFilesAddedRef = useRef(handleInitialFiles);
   handleFilesAddedRef.current = handleInitialFiles;
   const shuttleRef = useRef({ direction: 0, level: 0 });
-  const advancingRef = useRef(false);
   const textAnimationTimerRef = useRef<number | null>(null);
   const saveShortcutRef = useRef<() => void>(() => {});
   const saveAsShortcutRef = useRef<() => void>(() => {});
@@ -234,6 +243,21 @@ export default function App() {
   }, [handleApplyTemplate, handleOpenTopData, clips.length]);
 
   const { totalDuration, snapPoints } = useEditor(clips, transitions);
+  const [timelineWidth, setTimelineWidth] = useState(0);
+  useEffect(() => {
+    if (!timelineContainer) return;
+    const measure = () => setTimelineWidth(timelineContainer.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(timelineContainer);
+    return () => observer.disconnect();
+  }, [timelineContainer]);
+  const minimumZoom = Math.min(MIN_ZOOM, timelineZoom, getFitZoom(totalDuration, timelineWidth));
+  const markers = useMemo(() => sortedTimes([...prefs.marks, ...prefs.beats]).filter(t => t <= totalDuration),
+    [prefs.marks, prefs.beats, totalDuration]);
+  const magneticPoints = useMemo(() => prefs.magnet ? editPoints(clips, transitions, audioTrack, markers)
+    .filter(t => t <= totalDuration) : [], [prefs.magnet, clips, transitions, audioTrack, markers, totalDuration]);
 
   const trackWidth = useMemo(
     () => getTrackWidth(clips, transitions, timelineZoom),
@@ -293,8 +317,28 @@ export default function App() {
   );
 
   const handleTimelineZoomChange = useCallback((zoom: number) => {
-    setTimelineZoom(clampZoom(zoom));
+    setTimelineZoom(Math.max(FIT_MIN_ZOOM, Math.min(MAX_ZOOM, zoom)));
   }, []);
+
+  const pauseForTimeline = useCallback(() => {
+    if (textAnimationTimerRef.current) {
+      window.clearTimeout(textAnimationTimerRef.current);
+      textAnimationTimerRef.current = null;
+    }
+    shuttleRef.current = { direction: 0, level: 0 };
+    previewRef.current?.stopRewind();
+    setIsPlaying(false);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    pauseForTimeline();
+    undo.undo();
+  }, [pauseForTimeline, undo]);
+
+  const handleRedo = useCallback(() => {
+    pauseForTimeline();
+    undo.redo();
+  }, [pauseForTimeline, undo]);
 
   const handleToggleGuides = useCallback(() => {
     setShowGuides((guides) => !guides);
@@ -304,21 +348,19 @@ export default function App() {
     setShowSafeZone((safe) => !safe);
   }, []);
 
-  const handleFitZoom = useCallback(() => {
-    if (!timelineContainer || totalDuration <= 0) return;
-    setTimelineZoom(getFitZoom(totalDuration, timelineContainer.clientWidth));
-    timelineContainer.scrollLeft = 0;
-  }, [timelineContainer, totalDuration]);
-
-  const handleStepFrame = useCallback((direction: number) => {
-    if (isPlaying) return;
-    previewRef.current?.stepFrame(direction);
-  }, [isPlaying]);
+  const handleSplit = useCallback(() => {
+    if (videoLocked) {
+      toast.info('Desbloquea la pista de video para dividir.');
+      return;
+    }
+    pauseForTimeline();
+    splitAtHead();
+  }, [pauseForTimeline, splitAtHead, videoLocked, toast]);
 
   const handleDuplicateActiveClip = useCallback(() => {
-    if (!activeClip) return;
+    if (!activeClip || videoLocked) return;
     handleDuplicateClip(activeClip.id);
-  }, [activeClip, handleDuplicateClip]);
+  }, [activeClip, handleDuplicateClip, videoLocked]);
 
   const handleSeek = useCallback((offsetWithinClip: number) => {
     previewRef.current?.seekTo(offsetWithinClip);
@@ -360,18 +402,55 @@ export default function App() {
     const hit = resolvePlayback(clips, transitions, globalTime);
     if (hit.index < 0) return;
     const clip = clips[hit.index];
-    if (clip.id !== activeClipId) {
+    if (clip.id !== getPlaybackClock().clipId) {
       handleSelectClip(clip.id, hit.sourceOffset);
     } else {
-      setCurrentOffset(hit.sourceOffset);
-      previewRef.current?.seekTo(hit.sourceOffset);
+      setCurrentOffset(hit.sourceOffset, clip.id);
+      if (isPlaying) previewRef.current?.seekTo(hit.sourceOffset);
     }
-  }, [clips, transitions, activeClipId, handleSelectClip, setCurrentOffset]);
+  }, [clips, transitions, isPlaying, handleSelectClip, setCurrentOffset]);
+
+  const isPreviewSource = useCallback((id: string) => {
+    const clock = getPlaybackClock();
+    if (clock.clipId === id) return true;
+    if (!clock.clipId || clock.clipId !== activeClipId) return false;
+    // En el solapamiento puede estar seleccionado el entrante mientras reproduce el saliente.
+    const time = globalTimeFromClipOffset(clips, transitions, clock.clipId, clock.offset);
+    return clips[resolvePlayback(clips, transitions, time).index]?.id === id;
+  }, [activeClipId, clips, transitions]);
+
+  const handleStepFrame = useCallback((direction: number) => {
+    if (isPlaying || !clips.length) return;
+    const clock = getPlaybackClock();
+    const time = globalTimeFromClipOffset(clips, transitions, clock.clipId ?? undefined, clock.offset);
+    handleGlobalSeek(time + direction / exportConfig.fps);
+  }, [clips, transitions, isPlaying, handleGlobalSeek, exportConfig.fps]);
+
+  const handleZoomPreset = useCallback((mode: 'all' | 'clip' | 'precision') => {
+    if (!timelineContainer || totalDuration <= 0) return;
+    pauseForTimeline();
+    const width = timelineContainer.clientWidth;
+    const clock = getPlaybackClock();
+    const time = globalTimeFromClipOffset(clips, transitions, clock.clipId ?? undefined, clock.offset);
+    const duration = mode === 'clip' && activeClip ? clipOutputDuration(activeClip) : totalDuration;
+    const start = mode === 'clip' ? getClipStarts(clips, transitions)[activeClipIndex] ?? 0 : 0;
+    const zoom = mode === 'precision' ? clampZoom(exportConfig.fps * 12 / PX_PER_SEC) : getFitZoom(duration, width);
+    const center = mode === 'precision' ? time : start + duration / 2;
+    setTimelineZoom(zoom);
+    if (!isTablet) handleGlobalSeek(center);
+    else requestAnimationFrame(() => { timelineContainer.scrollLeft = Math.max(0, center * zoom * PX_PER_SEC - width / 2); });
+  }, [timelineContainer, totalDuration, pauseForTimeline, clips, transitions, activeClipIndex, activeClip, exportConfig.fps, isTablet, handleGlobalSeek]);
+
+  const handleFitZoom = useCallback(() => handleZoomPreset('all'), [handleZoomPreset]);
+  const ensureEditableWidth = useCallback((duration: number) => {
+    if (!isTablet && duration > 0) setTimelineZoom((current) =>
+      Math.max(current, Math.min(MAX_ZOOM, 100 / duration / PX_PER_SEC)));
+  }, [isTablet]);
 
   const handleClipEnded = useCallback((clipId?: string | null) => {
+    if (clipId && !isPreviewSource(clipId)) return;
     const idx = clips.findIndex((c) => c.id === (clipId || activeClipId));
     if (idx >= 0 && idx < clips.length - 1) {
-      advancingRef.current = true;
       handleSelectClip(clips[idx + 1].id, clipAdvanceSourceOffset(clips, transitions, idx + 1));
       return;
     }
@@ -385,42 +464,48 @@ export default function App() {
         handleSelectClip(first.id, 0);
       }
     }
-  }, [clips, transitions, activeClipId, handleSelectClip, setCurrentOffset]);
+  }, [clips, transitions, activeClipId, handleSelectClip, setCurrentOffset, isPreviewSource]);
 
   const handleTimelineSelect = useCallback((clipId: string) => {
     const idx = clips.findIndex((c) => c.id === clipId);
     if (idx < 0) return;
+    ensureEditableWidth(clipOutputDuration(clips[idx]));
     setSelectedTextId(null);
     setSelectedImageId(null);
     setSelectedAudioClipId(null);
     const sourceOffset = clipSelectSourceOffset(clips, transitions, idx);
     if (clipId === activeClipId) {
+      if (!isTablet) return;
       setCurrentOffset(sourceOffset);
       previewRef.current?.seekTo(sourceOffset);
       return;
     }
     handleSelectClip(clipId, sourceOffset);
-  }, [clips, transitions, activeClipId, handleSelectClip, setSelectedTextId, setSelectedImageId, setSelectedAudioClipId, setCurrentOffset]);
+  }, [clips, transitions, activeClipId, isTablet, handleSelectClip, setSelectedTextId, setSelectedImageId, setSelectedAudioClipId, setCurrentOffset, ensureEditableWidth]);
 
   const handleTimelineSelectText = useCallback((clipId: string, textId: string) => {
-    if (clipId !== activeClipId) {
-      const clip = clips.find((c) => c.id === clipId);
-      const text = clip?.texts?.find((t) => t.id === textId);
-      const offset = Math.max(0, Number(text?.startOffset) || 0);
-      handleSelectClip(clipId, offset);
-    }
+    const clip = clips.find(c => c.id === clipId);
+    const text = clip?.texts?.find(t => t.id === textId);
+    if (!clip || !text) return;
+    const start = text.startOffset ?? 0;
+    const end = text.endOffset ?? (clip.sourceEnd ?? 0) - (clip.sourceStart ?? 0);
+    const offset = getPlaybackClock().offset;
+    if (clipId !== activeClipId || offset < start || offset >= end) handleSelectClip(clipId, start);
+    ensureEditableWidth((end - start) / (clip.speed || 1));
     setSelectedTextId(textId);
-  }, [activeClipId, clips, handleSelectClip, setSelectedTextId]);
+  }, [activeClipId, clips, handleSelectClip, setSelectedTextId, ensureEditableWidth]);
 
   const handleTimelineSelectImage = useCallback((clipId: string, imageId: string) => {
-    if (clipId !== activeClipId) {
-      const clip = clips.find((c) => c.id === clipId);
-      const layer = clip?.imageLayers?.find((img) => img.id === imageId);
-      const offset = Math.max(0, Number(layer?.startOffset) || 0);
-      handleSelectClip(clipId, offset);
-    }
+    const clip = clips.find(c => c.id === clipId);
+    const layer = clip?.imageLayers?.find(img => img.id === imageId);
+    if (!clip || !layer) return;
+    const start = layer.startOffset ?? 0;
+    const end = layer.endOffset ?? (clip.sourceEnd ?? 0) - (clip.sourceStart ?? 0);
+    const offset = getPlaybackClock().offset;
+    if (clipId !== activeClipId || offset < start || offset >= end) handleSelectClip(clipId, start);
+    ensureEditableWidth((end - start) / (clip.speed || 1));
     setSelectedImageId(imageId);
-  }, [activeClipId, clips, handleSelectClip, setSelectedImageId]);
+  }, [activeClipId, clips, handleSelectClip, setSelectedImageId, ensureEditableWidth]);
 
   const handleImportImageFromSidebar = useCallback(() => {
     void handleImportImageLayers().then((res) => {
@@ -456,25 +541,14 @@ export default function App() {
   }, [clips, transitions, handleGlobalSeek]);
 
   const handlePreviewTime = useCallback((sourceOffset: number, clipId?: string | null) => {
-    if (advancingRef.current) return;
     const playClipId = clipId || activeClipId;
-    if (!playClipId) return;
-    if (playClipId !== activeClipId) {
-      const activeIdx = clips.findIndex((c) => c.id === activeClipId);
-      const playIdx = clips.findIndex((c) => c.id === playClipId);
-      if (isPlaying && activeIdx >= 0 && playIdx >= 0 && playIdx < activeIdx) return;
-      handleSelectClip(playClipId, sourceOffset);
-      return;
-    }
-    setCurrentOffset(sourceOffset, playClipId);
-  }, [clips, activeClipId, isPlaying, handleSelectClip, setCurrentOffset]);
-
-  useEffect(() => {
-    advancingRef.current = false;
-  }, [activeClipId]);
+    if (!playClipId || !isPreviewSource(playClipId)) return;
+    if (playClipId !== getPlaybackClock().clipId) handleSelectClip(playClipId, sourceOffset);
+    else setCurrentOffset(sourceOffset, playClipId);
+  }, [activeClipId, isPreviewSource, handleSelectClip, setCurrentOffset]);
 
   const requestDeleteClipById = useCallback((clipId: string) => {
-    if (clips.length <= 1) return;
+    if (videoLocked || clips.length <= 1) return;
     const index = clips.findIndex((c) => c.id === clipId);
     if (index < 0) return;
     setConfirmAction({
@@ -485,7 +559,7 @@ export default function App() {
         setConfirmAction(null);
       },
     });
-  }, [clips, handleDeleteClip]);
+  }, [clips, handleDeleteClip, videoLocked]);
 
   const requestDeleteClip = useCallback(() => {
     if (!activeClip) return;
@@ -505,12 +579,19 @@ export default function App() {
       const selectedImage = (activeClip?.imageLayers || []).find((layer) => layer.id === selectedImageId) || null;
       const withCtrl = e.ctrlKey || e.metaKey;
       const keyLower = e.key.toLowerCase();
+      const changesSelection = (withCtrl && keyLower === 'd') || e.key === 'Delete' || e.key === 'Backspace'
+        || (e.key.startsWith('Arrow') && (selected || selectedImage));
+      if ((changesSelection && selectionLocked) || (videoLocked && ['i', 'o', 'm'].includes(keyLower))) {
+        e.preventDefault();
+        toast.info('Desbloquea la pista en Pistas y ritmo para editarla.');
+        return;
+      }
       if (withCtrl && keyLower === 'z' && !e.shiftKey) {
         e.preventDefault();
-        undo.undo();
+        handleUndo();
       } else if (withCtrl && (keyLower === 'y' || (keyLower === 'z' && e.shiftKey))) {
         e.preventDefault();
-        undo.redo();
+        handleRedo();
       } else if (withCtrl && keyLower === 's' && e.shiftKey) {
         if (!backend.capabilities.keyboardShortcutsEnabled) return;
         e.preventDefault();
@@ -523,7 +604,7 @@ export default function App() {
         e.preventDefault();
         if (selected) handleDuplicateText(selected.id);
         else if (selectedImage) handleDuplicateImageLayer(selectedImage.id);
-        else if (activeClip) handleDuplicateClip(activeClip.id);
+        else if (activeClip && !videoLocked && !selectedAudioClipId) handleDuplicateClip(activeClip.id);
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         if (selected) handleDeleteText(selected.id);
@@ -567,7 +648,7 @@ export default function App() {
           });
         } else if (!isPlaying && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
           const frames = e.shiftKey ? 10 : 1;
-          previewRef.current?.stepFrame(e.key === 'ArrowLeft' ? -frames : frames);
+          handleStepFrame(e.key === 'ArrowLeft' ? -frames : frames);
         }
       } else if (e.key === 'i' || e.key === 'I') {
         if (!activeClip) return;
@@ -635,7 +716,8 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
-    handleSplit, undo, isPlaying, mediaPreviewFile, showTopData, showQuickTexts,
+    handleSplit, handleStepFrame, handleUndo, handleRedo, isPlaying, mediaPreviewFile, showTopData, showQuickTexts,
+    videoLocked, selectionLocked, toast,
     showShortcuts, confirmAction, meta.collaborativeRanking?.enabled, activeClip, activeClipIndex,
     restoringProject, clips, selectedTextId, selectedImageId, selectedAudioClipId, handleDeleteText, handleDeleteImageLayer, handleDeleteAudioClip,
     handleDuplicateText, handleDuplicateImageLayer, handleDuplicateClip,
@@ -991,14 +1073,21 @@ export default function App() {
   }, [toast]);
 
   const isDesktop = useMediaQuery('(min-width: 1280px)');
-  const isTablet = useMediaQuery('(min-width: 768px)');
   const { setLeftOpen, setRightOpen, toggleLeft, toggleRight } = workspaceLayout;
 
   const handleSelectAudioClipFromTimeline = useCallback((audioClipId: string) => {
+    const item = audioTrack.find(a => a.id === audioClipId);
+    if (item && !isTablet && item.timelineStart < totalDuration) {
+      const duration = Math.min(item.sourceEnd - item.sourceStart, totalDuration - item.timelineStart);
+      if (duration * timelineZoom * PX_PER_SEC < 68) {
+        handleGlobalSeek(item.timelineStart + duration / 2);
+        ensureEditableWidth(duration);
+      }
+    }
     setSelectedAudioClipId(audioClipId);
-    if (!isDesktop) setMobilePanel('inspector');
-    else setRightOpen(true);
-  }, [setSelectedAudioClipId, isDesktop, setRightOpen]);
+    if (isDesktop) setRightOpen(true);
+    else if (isTablet) setMobilePanel('inspector');
+  }, [audioTrack, totalDuration, timelineZoom, handleGlobalSeek, ensureEditableWidth, setSelectedAudioClipId, isDesktop, isTablet, setRightOpen]);
 
   const handleToolSelect = useCallback((tool: string) => {
     if (isDesktop) {
@@ -1089,6 +1178,10 @@ export default function App() {
   }, []);
 
   const handleMobileContextAction = useCallback((action: MobileContextActionId) => {
+    if (selectionLocked) {
+      toast.info('Desbloquea la pista en Pistas y ritmo para editarla.');
+      return;
+    }
     if (selectedTextId) {
       if (action === 'duplicate') handleDuplicateText(selectedTextId);
       else if (action === 'delete') handleDeleteText(selectedTextId);
@@ -1124,7 +1217,7 @@ export default function App() {
       setMobileLeftOpen(false);
       setMobilePanel('inspector');
     }
-  }, [selectedTextId, selectedImageId, selectedAudioClipId, handleDuplicateText, handleDeleteText, handleDuplicateImageLayer, handleDeleteImageLayer, handleReorderImageLayer, handleDeleteAudioClip, handleSplit, handleDuplicateActiveClip, requestDeleteClip]);
+  }, [selectedTextId, selectedImageId, selectedAudioClipId, handleDuplicateText, handleDeleteText, handleDuplicateImageLayer, handleDeleteImageLayer, handleReorderImageLayer, handleDeleteAudioClip, handleSplit, handleDuplicateActiveClip, requestDeleteClip, selectionLocked, toast]);
 
   const handleMobileDockBack = useCallback(() => {
     if (selectedTextId) setSelectedTextId(null);
@@ -1237,8 +1330,8 @@ export default function App() {
           onExportConfigChange={handleExportConfigChange}
           canUndo={undo.canUndo}
           canRedo={undo.canRedo}
-          onUndo={undo.undo}
-          onRedo={undo.redo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onToggleLeftPanel={handleToggleMedia}
           onToggleRightPanel={handleToggleProperties}
           onOpenShortcuts={backend.capabilities.keyboardShortcutsEnabled ? handleOpenShortcuts : undefined}
@@ -1360,14 +1453,20 @@ export default function App() {
                   onSplit={handleSplit}
                   canUndo={undo.canUndo}
                   canRedo={undo.canRedo}
-                  onUndo={undo.undo}
-                  onRedo={undo.redo}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
                   clipsCount={clips.length}
                   timelineZoom={timelineZoom}
+                  minimumZoom={minimumZoom}
                   onTimelineZoomChange={handleTimelineZoomChange}
                 />
               )}
               <TimelineDock
+                prefs={prefs}
+                updatePrefs={updateTracks}
+                onZoomPreset={handleZoomPreset}
+                fps={exportConfig.fps}
+                projectKey={timelineKey}
                 variant={!isTablet ? 'mobile' : 'desktop'}
                 onAddClip={() => {
                   setActiveTool('media');
@@ -1375,6 +1474,9 @@ export default function App() {
                   setMobileLeftOpen(true);
                 }}
                 height={workspaceLayout.timelineHeight}
+                mobilePercent={workspaceLayout.mobileTimelinePercent}
+                onMobilePercentChange={workspaceLayout.setMobileTimelinePercent}
+                onInteract={pauseForTimeline}
                 onHeightChange={workspaceLayout.setTimelineHeight}
                 onHeightReset={workspaceLayout.resetTimelineHeight}
                 transport={{
@@ -1382,15 +1484,16 @@ export default function App() {
                   onPlayPause: handlePlayPause,
                   onStepFrame: handleStepFrame,
                   onSplit: handleSplit,
-                  onDuplicate: handleDuplicateActiveClip,
+                  onDuplicate: videoLocked ? undefined : handleDuplicateActiveClip,
                   onDelete: requestDeleteClip,
                   onFitZoom: handleFitZoom,
                   clips,
                   transitions,
                   totalDuration,
                   clipsCount: clips.length,
-                  canDelete: clips.length > 1,
+                  canDelete: !videoLocked && clips.length > 1,
                   timelineZoom,
+                  minimumZoom,
                   onTimelineZoomChange: handleTimelineZoomChange,
                 }}
                 ruler={{
@@ -1400,11 +1503,17 @@ export default function App() {
                   trackWidth,
                   scrollContainer: timelineContainer,
                   snapPoints,
+                  magneticPoints,
+                  markers,
                   clips,
                   transitions,
                 }}
                 track={{
                   ref: setTimelineContainer,
+                  prefs,
+                  magneticPoints,
+                  onExpand: (kind) => updateTracks(p => ({ ...p, modes: { ...p.modes, [kind]: 'open' } })),
+                  mobileClipSelected: mobileDockContext === 'clip',
                   clips,
                   audioTrack,
                   activeClipId,
@@ -1421,7 +1530,7 @@ export default function App() {
                   onSelectImage: handleTimelineSelectImage,
                   onSelectAudioClip: handleSelectAudioClipFromTimeline,
                   onMoveAudioClip: handleMoveAudioClip,
-                  onTrimAudioClip: handleTrimAudioClip,
+                  onTrimAudioClip: handleUpdateAudioClip,
                   onImportAudio: handleImportAudioAtPlayhead,
                   onUpdateTextRange: handleUpdateTextByClip,
                   onUpdateImageRange: handleUpdateImageByClip,

@@ -1,11 +1,13 @@
 import type { ChangeEvent, ReactNode } from 'react';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.ts';
+import { formatZoom, sliderZoom, stepZoomValue, zoomSliderValue, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.ts';
 import RangeSlider from './RangeSlider.tsx';
 import PlaybackTime from './PlaybackTime.tsx';
 import type { ProjectClip } from '../lib/projectDocument.ts';
 import type { TransitionSpec } from '../lib/transitions.ts';
 
 export interface TransportBarProps {
+  onTracks?: () => void;
+  onMarker?: () => void;
   isPlaying: boolean;
   onPlayPause: () => void;
   onStepFrame?: (direction: number) => void;
@@ -19,6 +21,7 @@ export interface TransportBarProps {
   clipsCount: number;
   canDelete: boolean;
   timelineZoom: number;
+  minimumZoom?: number;
   onTimelineZoomChange?: (zoom: number) => void;
 }
 
@@ -109,6 +112,8 @@ function ToolButton({ onClick, disabled, title, children, danger = false }: Tool
 }
 
 export default function TransportBar({
+  onTracks,
+  onMarker,
   isPlaying,
   onPlayPause,
   onStepFrame,
@@ -122,19 +127,18 @@ export default function TransportBar({
   clipsCount,
   canDelete,
   timelineZoom,
+  minimumZoom = MIN_ZOOM,
   onTimelineZoomChange,
 }: TransportBarProps) {
   const stepZoom = (delta: number) => {
-    onTimelineZoomChange?.(clampZoom(timelineZoom + delta));
+    onTimelineZoomChange?.(stepZoomValue(timelineZoom, delta, minimumZoom));
   };
 
   return (
     <div className="transport-strip h-12 px-2 flex items-center gap-1 border-b border-editor-border bg-editor-panel shrink-0">
       <div className="flex items-center gap-1 shrink-0">
-        <div className="transport-heading mr-1">
-          <div className="panel-label">Línea de tiempo</div>
-          <div className="text-[10px] font-mono text-ink-subtle">{clipsCount} {clipsCount === 1 ? 'clip' : 'clips'}</div>
-        </div>
+        <ToolButton onClick={onTracks} title="Pistas y ritmo"><span className="font-mono text-sm">≡</span></ToolButton>
+        <ToolButton onClick={onMarker} title="Añadir o quitar marcador manual"><span className="text-signal">◆</span></ToolButton>
         <span className="transport-heading vdivider" />
         <ToolButton onClick={onSplit} title="Dividir clip (S)"><SplitIcon /></ToolButton>
         {onDuplicate && (
@@ -170,7 +174,7 @@ export default function TransportBar({
         <button
           type="button"
           onClick={() => stepZoom(-0.5)}
-          disabled={timelineZoom <= MIN_ZOOM}
+          disabled={timelineZoom <= minimumZoom}
           title="Alejar línea de tiempo"
           aria-label="Alejar línea de tiempo"
           className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
@@ -178,11 +182,12 @@ export default function TransportBar({
           −
         </button>
         <RangeSlider
-          min={MIN_ZOOM}
-          max={MAX_ZOOM}
+          min={0}
+          max={100}
           step={ZOOM_STEP}
-          value={timelineZoom}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onTimelineZoomChange?.(Number(event.target.value))}
+          value={zoomSliderValue(timelineZoom, minimumZoom)}
+          aria-valuetext={formatZoom(timelineZoom)}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onTimelineZoomChange?.(sliderZoom(Number(event.target.value), minimumZoom))}
           className="flex-1 min-w-0"
           aria-label="Zoom de la línea de tiempo"
           title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
@@ -197,7 +202,7 @@ export default function TransportBar({
         >
           +
         </button>
-        <span className="text-[10px] font-mono text-ink-muted transport-scale w-8 text-right tabular-nums shrink-0">{timelineZoom.toFixed(1)}×</span>
+        <span className="text-[10px] font-mono text-ink-muted transport-scale w-8 text-right tabular-nums shrink-0">{formatZoom(timelineZoom)}</span>
         {onFitZoom && (
           <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
             <FitZoomIcon />

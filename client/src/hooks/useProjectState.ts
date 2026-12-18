@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import useUndoableState, { type StateUpdater } from './useUndoableState.ts';
 import {
   DEFAULT_AUDIO,
@@ -602,7 +602,7 @@ export default function useProjectState() {
     setPlaybackClock(target, offset);
   }, [activeClipId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (clips.length === 0) {
       if (activeClipId !== null) setActiveClip(null, 0);
       if (selectedTextId !== null) setSelectedTextId(null);
@@ -613,6 +613,11 @@ export default function useProjectState() {
       setActiveClip(clips[0].id, 0);
       setSelectedTextId(null);
       return;
+    }
+    const clock = getPlaybackClock();
+    const lastOffset = Math.max(0, (current.sourceEnd ?? 0) - (current.sourceStart ?? 0) - 0.01);
+    if (clock.clipId === current.id && clock.offset > lastOffset) {
+      setPlaybackClock(current.id, lastOffset);
     }
     if (selectedTextId && !(current.texts || []).some((text) => text.id === selectedTextId)) {
       setSelectedTextId(null);
@@ -1442,7 +1447,7 @@ export default function useProjectState() {
     const sourceEnd = activeClip.sourceEnd ?? 0;
     const clipDur = sourceEnd - sourceStart;
     if (currentOffset <= 0.05 || currentOffset >= clipDur - 0.05) return;
-    const cut = sourceStart + Math.min(currentOffset, clipDur - 0.1);
+    const cut = sourceStart + currentOffset;
     const splitOffset = cut - sourceStart;
     const slicedImages = sliceClipImageLayers(activeClip.imageLayers, splitOffset, clipDur, () => nextId('img'));
     const leftClip: ProjectClip = {

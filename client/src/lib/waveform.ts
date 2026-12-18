@@ -1,3 +1,22 @@
+export function audioWaveform(
+  peaks: number[] | null, fileDuration: number, start: number, end: number,
+  audible: number, bars: number,
+): number[] {
+  if (!peaks?.length || !(fileDuration > 0 && end > start && audible > 0)) return [];
+  const fragment = sliceWaveformPeaks(peaks, start, Math.min(end, start + audible), fileDuration, bars);
+  const cycles = audible / (end - start);
+  if (cycles <= 1) return fragment;
+  return Array.from({ length: bars }, (_, i) => {
+    const from = Math.floor(i / bars * cycles * fragment.length);
+    const to = Math.ceil((i + 1) / bars * cycles * fragment.length);
+    let peak = 0;
+    for (let j = from; j < Math.min(to, from + fragment.length); j++) {
+      peak = Math.max(peak, fragment[j % fragment.length]);
+    }
+    return peak;
+  });
+}
+
 export function sliceWaveformPeaks(
   waveform: number[] | null | undefined,
   sourceStart: number,

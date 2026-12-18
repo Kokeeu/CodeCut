@@ -100,6 +100,14 @@ Se aceptan videos públicos individuales en 720p, 1080p, 1440p o 2160p. Un enlac
 - `Alt + rueda` (Windows) / `Option ⌥ + rueda` (Mac) — Zoom horizontal en el timeline conservando la posición bajo el cursor
 - `?` — Lista de atajos
 
+## Línea de tiempo
+
+- En móvil, desliza el dedo directamente sobre las pistas para pausar y recorrer el video. Desliza hacia arriba para descubrir más filas. Pellizca para cambiar el zoom. La barra sobre la regla indica el progreso del proyecto.
+- Arrastra el separador de **Pistas** para ampliar el espacio de edición. Dos toques recuperan el tamaño inicial. Mantén pulsado un clip o audio para moverlo.
+- Toca un clip corto para acercarlo. Arrastra un borde para ver el fotograma y la duración antes de soltar. Si cuesta seleccionar el clip, abre **Pistas → Ir a un clip**. **Ajustar corte** permite mover el inicio o el fin de fotograma en fotograma según los fps de exportación.
+- En **Pistas** (≡ en escritorio) puedes elegir **Ver todo**, **Ver clip** o **Precisión**, desactivar el ajuste magnético y plegar, ocultar o bloquear pistas. La vista y el bloqueo se aplican a la línea de tiempo. La exportación conserva el contenido de todas las pistas.
+- Pulsa **+ Marca** (◆ en escritorio) para poner o quitar una marca en el cabezal. **Detectar ritmo** estima los golpes del audio elegido. Puedes saltar entre marcas, quitar una o borrar solo las automáticas. Se guardan en este dispositivo por proyecto y quedan en el mismo instante aunque muevas los clips.
+
 ## Exportación y códecs
 
 `exportConfig` admite resoluciones `720`, `1080`, `1440`, `2160` y `2304`, `24`/`30`/`60` fps y calidades `medium`, `high` y `ultra`. El encoder usa H.264 con CRF y techo VBR adaptado a resolución/fps (o encoder GPU detectado en el equipo con fallback automático a `libx264`), AAC estéreo a 48 kHz y `faststart`. El preset de TikTok usa 1080×1920, 30 fps y calidad alta; 2304×4096 corresponde al máximo 9:16 dentro del límite de 4096 px por lado de la Content Posting API.
@@ -108,11 +116,18 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 
 ## Versión
 
+### v0.20.1-beta.1 · Prueba de la línea de tiempo
+
+- En Android se puede recorrer el video desde las pistas, ampliar el espacio de edición y ver el fotograma antes de soltar un recorte.
+- **Pistas y ritmo** reúne zoom, marcas, detección de golpes y controles de visibilidad y bloqueo por pista.
+- Los audios superpuestos ocupan filas separadas. El recorte de su inicio conserva la sincronización con el video.
+- El reproductor avisa si se interrumpe la carga y ofrece reintentar desde la posición actual.
+
 ### v0.20.0
 
 - **Mis proyectos** reúne la creación, la apertura de archivos y los proyectos recientes con portadas grandes, búsqueda y vistas de lista o cuadrícula.
 - **Guardar proyecto** permite revisar el nombre y el destino. En escritorio se avisa de cambios pendientes al cerrar y se protege el material original al guardar.
-- El editor incorpora controles táctiles, una línea de tiempo con cabezal centrado en móvil y detalles ASCII. En móvil, **Exportar** abre los ajustes antes de iniciar el renderizado.
+- En móvil, **Exportar** abre los ajustes antes de iniciar el renderizado.
 - El formato de proyecto 0.23 evita duplicar imágenes repetidas y mantiene la lectura de formatos anteriores.
 
 ### Versiones anteriores

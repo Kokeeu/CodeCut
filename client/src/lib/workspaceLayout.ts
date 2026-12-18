@@ -1,19 +1,25 @@
+import { sanitizeTimelinePrefs, type TimelinePrefs } from './timelineTools.ts';
+
 export const WORKSPACE_LAYOUT_STORAGE_KEY = 'codecut-workspace-layout-v1';
 
 export interface WorkspaceLayout {
   leftWidth: number;
   rightWidth: number;
   timelineHeight: number;
+  mobileTimelinePercent: number;
+  timelines: Record<string, TimelinePrefs>;
   leftOpen: boolean;
   rightOpen: boolean;
 }
 
-export type WorkspaceLayoutDimension = 'leftWidth' | 'rightWidth' | 'timelineHeight';
+export type WorkspaceLayoutDimension = 'leftWidth' | 'rightWidth' | 'timelineHeight' | 'mobileTimelinePercent';
 
 export const WORKSPACE_LAYOUT_DEFAULTS: WorkspaceLayout = Object.freeze({
   leftWidth: 288,
   rightWidth: 344,
   timelineHeight: 240,
+  mobileTimelinePercent: 35,
+  timelines: {},
   leftOpen: true,
   rightOpen: true,
 });
@@ -22,6 +28,7 @@ export const WORKSPACE_LAYOUT_LIMITS: Record<WorkspaceLayoutDimension, { min: nu
   leftWidth: Object.freeze({ min: 240, max: 380 }),
   rightWidth: Object.freeze({ min: 300, max: 440 }),
   timelineHeight: Object.freeze({ min: 180, max: 420 }),
+  mobileTimelinePercent: Object.freeze({ min: 20, max: 55 }),
 });
 
 export interface LayoutStorageLike {
@@ -38,10 +45,15 @@ export function clampLayoutValue(key: WorkspaceLayoutDimension, value: unknown):
 
 export function sanitizeWorkspaceLayout(value: unknown): WorkspaceLayout {
   const source = (value && typeof value === 'object' ? value : {}) as Partial<WorkspaceLayout>;
+  const timelines = Object.fromEntries(Object.entries(source.timelines ?? {})
+    .filter(([, prefs]) => prefs && typeof prefs === 'object')
+    .map(([id, prefs]) => [id, sanitizeTimelinePrefs(prefs)]));
   return {
+    timelines,
     leftWidth: clampLayoutValue('leftWidth', source.leftWidth),
     rightWidth: clampLayoutValue('rightWidth', source.rightWidth),
     timelineHeight: clampLayoutValue('timelineHeight', source.timelineHeight),
+    mobileTimelinePercent: clampLayoutValue('mobileTimelinePercent', source.mobileTimelinePercent),
     leftOpen: typeof source.leftOpen === 'boolean' ? source.leftOpen : WORKSPACE_LAYOUT_DEFAULTS.leftOpen,
     rightOpen: typeof source.rightOpen === 'boolean' ? source.rightOpen : WORKSPACE_LAYOUT_DEFAULTS.rightOpen,
   };

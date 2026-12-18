@@ -392,7 +392,7 @@ jobs:
           retention-days: 14
 
   publish-release:
-    name: Publicar borrador de GitHub Release
+    name: Preparar GitHub Release
     needs:
       - build-desktop
       - build-android
@@ -423,7 +423,7 @@ jobs:
           rm -f SHA256SUMS-*.txt
           ls -lh
 
-      - name: Crear o actualizar borrador de GitHub Release
+      - name: Crear o actualizar GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -441,17 +441,24 @@ jobs:
 
           ### Novedades
 
-          - Mis proyectos incluye portadas más grandes, búsqueda y vistas de lista y cuadrícula.
-          - El editor móvil tiene herramientas táctiles, cabezal centrado y ajustes al tocar Exportar.
-          - El guardado muestra el nombre y el destino. En escritorio se avisa de cambios pendientes antes de cerrar.
-          - Los proyectos `.siwocut` evitan duplicar imágenes repetidas. Se siguen abriendo archivos `.codecut`.
+          - Desliza sobre las pistas, amplía el área de edición y comprueba el fotograma antes de soltar un recorte.
+          - Abre **Pistas y ritmo** para ajustar cortes fotograma a fotograma, cambiar el zoom, bloquear pistas y añadir marcas.
+          - Los audios simultáneos se muestran en filas separadas. El recorte del inicio conserva la sincronización con el video.
+          - Si la reproducción se interrumpe, puedes reintentarlo desde el mismo punto.
 
-          Codecut pasa a llamarse **SiwoCut**. En escritorio, la biblioteca y las preferencias se migran al primer arranque.
+          Los golpes detectados son estimaciones. Las marcas se guardan en este dispositivo por proyecto.
 
           Verifica las descargas con `SHA256SUMS.txt`. SiwoCut se distribuye bajo licencia **GPL-3.0-only**. Los binarios incluidos conservan sus licencias originales.
           EOF
 
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.1-beta.1" ]]; then
+            test -s release-assets/siwocut-android-arm64-release-signed.apk
+            (cd release-assets && sha256sum --check SHA256SUMS.txt)
+            gh release create "$TAG_NAME" release-assets/* \
+              --verify-tag --prerelease --latest=false \
+              --title "SiwoCut 9:16 ${TAG_NAME} · Versión de prueba" \
+              --notes-file "$NOTES_FILE"
+          elif gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" release-assets/* --clobber
           else
             gh release create "$TAG_NAME" release-assets/* \

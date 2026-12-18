@@ -321,10 +321,10 @@ export default function ClipMedia({
       )}
       {!preloading && showProgressBar && (
         <div
-          className="absolute top-0 left-0 pointer-events-none"
+          className="absolute top-0 left-0 w-full origin-left pointer-events-none"
           style={{
             height: `${Math.max(2, 6 * displayScale)}px`,
-            width: `${(clipProgress * 100).toFixed(2)}%`,
+            transform: `scaleX(${clipProgress})`,
             backgroundColor: hexToRgba(progressBarColor, 0.92),
             zIndex: 16,
           }}

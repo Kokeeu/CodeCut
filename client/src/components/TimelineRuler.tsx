@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, useCallback, type PointerEvent } from 'react';
 import { getEffectivePxPerSec, getPlayheadLeft } from '../lib/timelineScale.ts';
 import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.ts';
+import { nearestTime } from '../lib/timelineTools.ts';
 import type { ProjectClip } from '../lib/projectDocument.ts';
 import type { TransitionSpec } from '../lib/transitions.ts';
 
@@ -11,6 +12,8 @@ export interface TimelineRulerProps {
   trackWidth: number;
   scrollContainer?: HTMLElement | null;
   snapPoints?: number[];
+  magneticPoints?: number[];
+  markers?: number[];
   clips: ProjectClip[];
   transitions?: TransitionSpec[];
   variant?: 'desktop' | 'mobile';
@@ -64,6 +67,19 @@ function formatHoverTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
 }
 
+const MobileProgress = memo(function MobileProgress({
+  clips, transitions, totalDuration,
+}: Pick<TimelineRulerProps, 'clips' | 'transitions' | 'totalDuration'>) {
+  const time = usePlaybackGlobalTime(clips, transitions);
+  const progress = totalDuration > 0 ? Math.min(1, time / totalDuration) : 0;
+  return (
+    <div role="progressbar" aria-label="Progreso del proyecto" aria-valuenow={Math.round(progress * 100)}
+      className="absolute inset-x-0 top-0 h-0.5 bg-editor-border pointer-events-none">
+      <div className="h-full origin-left bg-signal" style={{ transform: `scaleX(${progress})` }} />
+    </div>
+  );
+});
+
 const RulerPlayhead = memo(function RulerPlayhead({ clips, transitions, timelineZoom, scrollLeft }: RulerPlayheadProps) {
   const currentGlobalTime = usePlaybackGlobalTime(clips, transitions);
   const playheadLeft = clips && transitions
@@ -97,6 +113,8 @@ export default function TimelineRuler({
   trackWidth,
   scrollContainer,
   snapPoints,
+  magneticPoints = [],
+  markers = [],
   clips,
   transitions,
   variant = 'desktop',
@@ -134,18 +152,9 @@ export default function TimelineRuler({
     if (!el || totalDuration <= 0) return 0;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left + scrollLeft - centerPad;
-    let time = Math.max(0, Math.min(totalDuration, (x / Math.max(1, trackWidth)) * totalDuration));
-    if (snapPoints && snapPoints.length > 0) {
-      const threshold = 0.15;
-      for (const p of snapPoints) {
-        if (Math.abs(time - p) <= threshold) {
-          time = p;
-          break;
-        }
-      }
-    }
-    return time;
-  }, [totalDuration, trackWidth, scrollLeft, snapPoints, centerPad]);
+    const time = Math.max(0, Math.min(totalDuration, x / effectivePxPerSec));
+    return nearestTime(magneticPoints, time, Math.min(0.25, 7 / effectivePxPerSec)) ?? time;
+  }, [totalDuration, effectivePxPerSec, scrollLeft, magneticPoints, centerPad]);
 
   const handlePointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -180,7 +189,8 @@ export default function TimelineRuler({
   }, []);
 
   const labelWidth = totalDuration >= 3600 ? 64 : 52;
-  const tickInterval = [1, 2, 5, 10, 15, 30].find((step) => step * effectivePxPerSec >= labelWidth) ?? 60;
+  const tickInterval = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
+    .find((step) => step * effectivePxPerSec >= labelWidth) ?? Math.ceil(labelWidth / effectivePxPerSec);
   const tickWidth = tickInterval * effectivePxPerSec;
   const firstTick = Math.max(0, Math.floor((scrollLeft - centerPad) / tickWidth));
   const lastTick = Math.ceil((scrollLeft - centerPad + rulerWidth) / tickWidth);
@@ -192,13 +202,15 @@ export default function TimelineRuler({
   return (
     <div
       ref={rulerRef}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      onPointerLeave={handlePointerLeave}
+      data-mobile-ruler={isMobile ? '' : undefined}
+      onPointerDown={isMobile ? undefined : handlePointerDown}
+      onPointerMove={isMobile ? undefined : handlePointerMove}
+      onPointerUp={isMobile ? undefined : handlePointerUp}
+      onPointerCancel={isMobile ? undefined : handlePointerUp}
+      onPointerLeave={isMobile ? undefined : handlePointerLeave}
       className={['relative h-7 max-md:h-8 select-none overflow-x-hidden cursor-pointer touch-none', isMobile ? 'bg-black border-b border-white/10' : 'bg-glass-panel border-b border-glass-border backdrop-blur-sm'].join(' ')}
     >
+      {centerEnabled && <MobileProgress clips={clips} transitions={transitions} totalDuration={totalDuration} />}
       <div
         className="absolute top-0 bottom-0 left-0 pointer-events-none"
         style={{ width: Math.max(0, trackWidth), transform: `translateX(${centerPad - scrollLeft}px)` }}
@@ -212,11 +224,15 @@ export default function TimelineRuler({
           <div key={t} className="absolute top-0 bottom-0" style={{ left: t * effectivePxPerSec }}>
             <div className="absolute bottom-0 w-px h-2.5 bg-ink-subtle" />
             <span className="absolute top-1 left-1.5 text-[11px] font-mono text-ink-muted whitespace-nowrap tracking-tight">
-              {formatTime(t)}
+              {tickInterval < 1 ? formatHoverTime(t + 0.0001) : formatTime(t)}
             </span>
           </div>
         ))}
 
+        {markers.filter(t => t * effectivePxPerSec >= scrollLeft - centerPad - 5 &&
+          t * effectivePxPerSec <= scrollLeft - centerPad + rulerWidth + 5).map(t => (
+          <span key={'m' + t} className="absolute bottom-1 w-2 h-2 -ml-1 rotate-45 bg-amber-300 ring-1 ring-black" style={{ left: t * effectivePxPerSec }} />
+        ))}
         {(snapPoints || []).slice(1, -1).map((point) => {
           const left = totalDuration > 0 ? (point / totalDuration) * trackWidth : 0;
           return (

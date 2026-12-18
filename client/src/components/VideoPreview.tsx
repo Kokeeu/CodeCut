@@ -291,8 +291,8 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const endedRef = useRef(false);
   const isEndingRef = useRef(false);
   const isPlayingRef = useRef(isPlaying);
+  const [playbackStatus, setPlaybackStatus] = useState<'ready' | 'waiting' | 'failed'>('ready');
   const rewindRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const seekTargetRef = useRef<number | null>(null);
   const inlineInputRef = useRef<HTMLTextAreaElement>(null);
   const offsetRef = useRef(currentOffset);
   const clipRef = useRef<ProjectClip | null | undefined>(clip);
@@ -442,20 +442,22 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const editingText = editingTextId ? texts.find((item) => item.id === editingTextId) || null : null;
 
   const throttledTimeUpdate = useThrottledCallback((offset: number, clipId: string) => {
-    if (clipId !== clipIdRef.current) return;
+    if (!isPlayingRef.current || clipId !== clipIdRef.current) return;
     onTimeUpdate?.(offset, clipId);
   }, 33);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     throttledTimeUpdate.cancel?.();
-  }, [clip?.id, throttledTimeUpdate]);
+  }, [clip?.id, clip?.sourceStart, clip?.sourceEnd, isPlaying, throttledTimeUpdate]);
 
   useImperativeHandle(ref, () => ({
     seekTo: (offsetWithinClip: number) => {
       const v = videoRef.current;
       const tt = clip ? (clip.sourceStart ?? 0) + Math.max(0, offsetWithinClip) : 0;
-      seekTargetRef.current = tt;
-      if (v) v.currentTime = tt;
+      throttledTimeUpdate.cancel();
+      endedRef.current = false;
+      isEndingRef.current = false;
+      if (v && v.readyState >= 1 && (isPlayingRef.current || !v.seeking)) v.currentTime = tt;
       if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, offsetWithinClip);
       lastBgPaintRef.current = 0;
     },
@@ -466,7 +468,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       const sourceEnd = clip.sourceEnd ?? 0;
       const frameDuration = 1 / OUTPUT_FPS;
       const newTime = Math.max(sourceStart, Math.min(sourceEnd - 0.01, v.currentTime + direction * frameDuration));
-      seekTargetRef.current = newTime;
+      throttledTimeUpdate.cancel();
       v.currentTime = newTime;
       if (pipVideoRef.current) pipVideoRef.current.currentTime = Math.max(0, newTime - sourceStart);
       onTimeUpdate?.(Math.max(0, newTime - sourceStart), clip.id);
@@ -505,12 +507,11 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       v.playbackRate = safeRate;
       if (pipVideoRef.current) pipVideoRef.current.playbackRate = safeRate;
     },
-  }), [clip, activeSlot, onTimeUpdate]);
+  }), [clip, activeSlot, onTimeUpdate, throttledTimeUpdate]);
 
   useLayoutEffect(() => {
     endedRef.current = false;
     isEndingRef.current = false;
-    seekTargetRef.current = null;
     const v = videoRef.current;
     if (!v || !clip) return undefined;
     if (rewindRef.current) {
@@ -540,10 +541,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       const tt = (clip.sourceStart ?? 0) + targetOffset;
       const tolerance = !v.paused ? 0.18 : 0.04;
       const alreadyAtTarget = v.readyState >= 2 && Math.abs(v.currentTime - tt) <= tolerance;
-      if (alreadyAtTarget) {
-        seekTargetRef.current = null;
-      } else {
-        seekTargetRef.current = tt;
+      if (!alreadyAtTarget) {
         v.currentTime = tt;
       }
       const pv = pipVideoRef.current;
@@ -568,7 +566,27 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       v.removeEventListener('loadeddata', paint);
       v.removeEventListener('seeked', paint);
     };
-  }, [clip?.id, clip?.sourceStart, fileUrl, activeSlot]);
+  }, [clip?.id, clip?.sourceStart, clip?.sourceEnd, fileUrl, activeSlot]);
+
+  // Durante un arrastre, el decodificador termina la búsqueda en curso y salta al último destino.
+  useLayoutEffect(() => {
+    const video = videoRef.current;
+    if (!video || !clip || isPlaying) return;
+    endedRef.current = false;
+    isEndingRef.current = false;
+    const syncPausedFrame = () => {
+      if (video.seeking || video.readyState < 1 || isPlayingRef.current) return;
+      const target = (clip.sourceStart ?? 0) + offsetRef.current;
+      if (Math.abs(video.currentTime - target) > 0.0005) video.currentTime = target;
+      const pip = pipVideoRef.current;
+      if (pip && pip.readyState >= 1 && Math.abs(pip.currentTime - offsetRef.current) > 0.0005) {
+        pip.currentTime = offsetRef.current;
+      }
+    };
+    if (video.seeking) video.addEventListener('seeked', syncPausedFrame, { once: true });
+    else syncPausedFrame();
+    return () => video.removeEventListener('seeked', syncPausedFrame);
+  }, [activeSlot, clip?.id, clip?.sourceStart, fileUrl, currentOffset, isPlaying]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -641,7 +659,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const v = videoRef.current;
     if (!v || !clip) return undefined;
     const finishClip = () => {
-      if (endedRef.current) return;
+      if (!isPlayingRef.current || endedRef.current || clip.id !== clipIdRef.current || v.seeking) return;
       endedRef.current = true;
       isEndingRef.current = true;
       throttledTimeUpdate.cancel?.();
@@ -649,12 +667,7 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       onClipEnded?.(clip.id);
     };
     const onTime = () => {
-      if (endedRef.current) return;
-      if (seekTargetRef.current !== null) {
-        const diff = Math.abs(v.currentTime - seekTargetRef.current);
-        if (diff > 0.05) return;
-        seekTargetRef.current = null;
-      }
+      if (!isPlayingRef.current || endedRef.current || v.seeking || v.readyState < 2) return;
       const now = performance.now();
       if (now - lastBgPaintRef.current > 33) {
         lastBgPaintRef.current = now;
@@ -663,8 +676,8 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       const sourceStart = clip.sourceStart ?? 0;
       const sourceEnd = clip.sourceEnd ?? 0;
       const offset = v.currentTime - sourceStart;
-      if (offset >= 0) throttledTimeUpdate(offset, clip.id);
       if (v.currentTime >= sourceEnd - (1 / OUTPUT_FPS)) finishClip();
+      else if (offset >= 0) throttledTimeUpdate(offset, clip.id);
     };
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('ended', finishClip);
@@ -690,16 +703,15 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     const v = videoRef.current;
     if (!v || !clip) return;
     if (isPlaying) {
+      if (v.paused && v.readyState >= 1) {
+        const target = (clip.sourceStart ?? 0) + offsetRef.current;
+        if (Math.abs(v.currentTime - target) > 0.015) v.currentTime = target;
+      }
       if (sharedAudioCtxRef.current?.state === 'suspended') {
         sharedAudioCtxRef.current.resume().catch(() => {});
       }
       if (v.paused) {
-        const seeking = seekTargetRef.current !== null
-          && Math.abs(v.currentTime - seekTargetRef.current) > 0.05;
-        if (seeking) {
-          v.play().catch(() => {});
-          pipVideoRef.current?.play?.().catch(() => {});
-        } else if (v.currentTime >= (clip.sourceEnd ?? 0) - (1 / OUTPUT_FPS)) {
+        if (!v.seeking && v.readyState >= 2 && v.currentTime >= (clip.sourceEnd ?? 0) - (1 / OUTPUT_FPS)) {
           if (!endedRef.current) {
             endedRef.current = true;
             isEndingRef.current = true;
@@ -726,6 +738,48 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
       }
     }
   }, [isPlaying, clip?.id, incoming?.clip?.id, clip?.sourceEnd, activeSlot, throttledTimeUpdate, onClipEnded]);
+
+  useEffect(() => {
+    setPlaybackStatus('ready');
+  }, [clip?.id, fileUrl, activeSlot]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!isPlaying || !video || !clip || !fileUrl) {
+      setPlaybackStatus(status => status === 'waiting' ? 'ready' : status);
+      return;
+    }
+    setPlaybackStatus('ready');
+    let lastTime = video.currentTime;
+    let lastAdvance = performance.now();
+    let retried = false;
+    const monitor = window.setInterval(() => {
+      if (!isPlayingRef.current || clip.id !== clipIdRef.current || endedRef.current) return;
+      const now = performance.now();
+      if (document.hidden || Math.abs(video.currentTime - lastTime) > 0.005) {
+        lastTime = video.currentTime;
+        lastAdvance = now;
+        retried = false;
+        setPlaybackStatus('ready');
+        return;
+      }
+      const idle = now - lastAdvance;
+      if (idle < 600) return;
+      if (video.error || idle > 6500) {
+        window.clearInterval(monitor);
+        setPlaybackStatus('failed');
+        onPlayStateChange?.(false);
+        return;
+      }
+      setPlaybackStatus('waiting');
+      if (!retried && !video.seeking && idle > 1000 && video.readyState >= 1) {
+        retried = true;
+        if (!video.paused) video.currentTime = (clip.sourceStart ?? 0) + offsetRef.current;
+        void video.play().catch(() => {});
+      }
+    }, 250);
+    return () => window.clearInterval(monitor);
+  }, [isPlaying, clip?.id, clip?.sourceStart, fileUrl, activeSlot, onPlayStateChange]);
 
   // Cueing único al entrar en transición o pre-cueing en standby (evita re-seeks a 30 Hz durante playback).
   useLayoutEffect(() => {
@@ -1267,6 +1321,23 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
 
   return (
     <div ref={containerRef} className="relative flex items-center justify-center w-full h-full p-2 md:p-3 fullscreen:bg-black">
+      {playbackStatus !== 'ready' && (
+        <div role="status" className="absolute z-[60] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-editor-panel border border-editor-border text-ink text-xs shadow-panel">
+          {playbackStatus === 'waiting' ? 'Cargando video…' : <>
+            Reproducción interrumpida
+            <button type="button" className="min-h-10 px-2 text-signal font-semibold focus-ring" onClick={() => {
+              const video = videoRef.current;
+              if (!video || !clip) return;
+              const target = (clip.sourceStart ?? 0) + currentOffset;
+              video.load();
+              video.currentTime = target;
+              setPlaybackStatus('ready');
+              onPlayStateChange?.(true);
+            }}>Reintentar</button>
+            <button type="button" className="min-h-10 px-2 focus-ring" aria-label="Cerrar aviso" onClick={() => setPlaybackStatus('ready')}>×</button>
+          </>}
+        </div>
+      )}
       {showMobileOverlay && (
         <div className="absolute right-1 bottom-1 z-[55]">
           <button type="button" onClick={handleToggleFullscreen} title="Pantalla completa" aria-label="Pantalla completa" className="pointer-events-auto w-11 h-11 rounded-md bg-black/70 text-white inline-flex items-center justify-center focus-ring">
@@ -1370,9 +1441,12 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
                       onSelectImage={isActive ? onSelectImage : undefined}
                       startImageDrag={isActive ? startImageDrag : undefined}
                       imageRefs={isActive ? imageRefs : undefined}
-                      onPlay={isActive ? () => onPlayStateChange?.(true) : undefined}
+                      onPlay={isActive ? () => {
+                        if (isPlayingRef.current) onPlayStateChange?.(true);
+                        else videoRef.current?.pause();
+                      } : undefined}
                       onPause={isActive ? () => {
-                        if (isEndingRef.current || isPlayingRef.current || seekTargetRef.current !== null) {
+                        if (isEndingRef.current || isPlayingRef.current) {
                           return;
                         }
                         onPlayStateChange?.(false);
