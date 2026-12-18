@@ -17,6 +17,7 @@ export interface AudioTrackLaneProps {
   onMoveAudioClip: (clipId: string, timelineStart: number) => void;
   onTrimAudioClip: (clipId: string, range: { sourceStart: number; sourceEnd: number }) => void;
   onImportAudio?: () => void;
+  mobile?: boolean;
 }
 
 type LaneDragState =
@@ -56,6 +57,7 @@ export default memo(function AudioTrackLane({
   onMoveAudioClip,
   onTrimAudioClip,
   onImportAudio,
+  mobile = false,
 }: AudioTrackLaneProps) {
   const dragRef = useRef<LaneDragState | null>(null);
 
@@ -135,14 +137,14 @@ export default memo(function AudioTrackLane({
 
   return (
     <div
-      className="relative h-8 mt-1 rounded-lg bg-black/25 border border-white/[0.06] flex items-center shrink-0"
+      className={['relative mt-1 rounded-lg flex items-center shrink-0', mobile ? 'h-9 bg-[#161618] border border-white/10' : 'h-8 bg-black/25 border border-white/[0.06]'].join(' ')}
       style={{ width: `${trackWidth}px` }}
       aria-label="Pista de audio independiente"
     >
       {audioTrack.length === 0 ? (
         <div className="px-2 flex items-center gap-2 text-[10px] text-ink-subtle select-none">
           <MusicNoteIcon />
-          <span>Pista de audio BGM / SFX</span>
+          <span>{mobile ? 'Audio · Añadir sonido' : 'Pista de audio BGM / SFX'}</span>
           {onImportAudio && (
             <button
               type="button"
@@ -150,7 +152,7 @@ export default memo(function AudioTrackLane({
                 event.stopPropagation();
                 onImportAudio();
               }}
-              className="h-5 px-2 rounded bg-signal/15 border border-signal/35 text-signal hover:bg-signal/25 font-semibold transition-colors focus-ring"
+              className={['px-2 rounded bg-signal/15 border border-signal/35 text-signal hover:bg-signal/25 font-semibold transition-colors focus-ring', mobile ? 'h-7' : 'h-5'].join(' ')}
               title="Importar música o efecto de audio (.mp3, .wav, .m4a, .ogg, .flac)"
             >
               + Audio

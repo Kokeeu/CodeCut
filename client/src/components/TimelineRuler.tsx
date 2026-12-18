@@ -13,6 +13,8 @@ export interface TimelineRulerProps {
   snapPoints?: number[];
   clips: ProjectClip[];
   transitions?: TransitionSpec[];
+  variant?: 'desktop' | 'mobile';
+  centerPlayhead?: boolean;
 }
 
 interface RulerPlayheadProps {
@@ -97,7 +99,13 @@ export default function TimelineRuler({
   snapPoints,
   clips,
   transitions,
+  variant = 'desktop',
+  centerPlayhead = false,
 }: TimelineRulerProps) {
+  const isMobile = variant === 'mobile';
+  const centerEnabled = Boolean(isMobile && centerPlayhead);
+  const [rulerWidth, setRulerWidth] = useState(0);
+  const centerPad = centerEnabled ? rulerWidth / 2 : 0;
   const rulerRef = useRef<HTMLDivElement>(null);
   const moveRafRef = useRef<number | null>(null);
   const pendingMoveRef = useRef<PendingMove | null>(null);
@@ -110,11 +118,22 @@ export default function TimelineRuler({
     if (moveRafRef.current) cancelAnimationFrame(moveRafRef.current);
   }, []);
 
+  useEffect(() => {
+    const el = rulerRef.current;
+    if (!el) return undefined;
+    const updateWidth = () => setRulerWidth(el.clientWidth);
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const getTimeFromX = useCallback((clientX: number): number => {
     const el = rulerRef.current;
     if (!el || totalDuration <= 0) return 0;
     const rect = el.getBoundingClientRect();
-    const x = clientX - rect.left + scrollLeft;
+    const x = clientX - rect.left + scrollLeft - centerPad;
     let time = Math.max(0, Math.min(totalDuration, (x / Math.max(1, trackWidth)) * totalDuration));
     if (snapPoints && snapPoints.length > 0) {
       const threshold = 0.15;
@@ -126,7 +145,7 @@ export default function TimelineRuler({
       }
     }
     return time;
-  }, [totalDuration, trackWidth, scrollLeft, snapPoints]);
+  }, [totalDuration, trackWidth, scrollLeft, snapPoints, centerPad]);
 
   const handlePointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -184,11 +203,11 @@ export default function TimelineRuler({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerLeave}
-      className="relative h-7 max-md:h-9 bg-glass-panel border-b border-glass-border select-none backdrop-blur-sm overflow-x-hidden cursor-pointer touch-none"
+      className={['relative h-7 max-md:h-9 select-none overflow-x-hidden cursor-pointer touch-none', isMobile ? 'bg-black border-b border-white/10' : 'bg-glass-panel border-b border-glass-border backdrop-blur-sm'].join(' ')}
     >
       <div
         className="absolute top-0 bottom-0 left-0 pointer-events-none"
-        style={{ width: Math.max(0, trackWidth), transform: `translateX(-${scrollLeft}px)` }}
+        style={{ width: Math.max(0, trackWidth), transform: `translateX(${centerPad - scrollLeft}px)` }}
       >
         {ticks.map((t, i) => {
           const left = totalDuration > 0 ? (t / totalDuration) * trackWidth : 0;
@@ -229,12 +248,19 @@ export default function TimelineRuler({
         </div>
       )}
 
-      <RulerPlayhead
-        clips={clips}
-        transitions={transitions}
-        timelineZoom={timelineZoom}
-        scrollLeft={scrollLeft}
-      />
+      {centerEnabled ? (
+        <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 pointer-events-none z-20" aria-hidden="true">
+          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-white" style={{ boxShadow: '0 0 8px rgba(255,255,255,0.65)' }} />
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-2.5 bg-white rounded-b-sm" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)' }} />
+        </div>
+      ) : (
+        <RulerPlayhead
+          clips={clips}
+          transitions={transitions}
+          timelineZoom={timelineZoom}
+          scrollLeft={scrollLeft}
+        />
+      )}
     </div>
   );
 }

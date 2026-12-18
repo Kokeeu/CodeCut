@@ -44,9 +44,11 @@ El doble clic sobre un separador restaura su dimensión. Los separadores tambié
 ### Tablet y móvil
 
 - En tablet se conserva el rail y los paneles aparecen como overlays laterales.
-- En móvil, la biblioteca utiliza drawer y el inspector utiliza bottom sheet.
+- En móvil (menos de 768 px) el editor usa una cáscara propia estilo TikTok / CapCut sobre fondo negro, con altura `100dvh` y áreas seguras arriba y abajo. La cabecera muestra solo menú del proyecto, nombre, pastilla de resolución y fps, y Exportar siempre visible. Guardar, guardar como, abrir, proyectos, renombrar y nuevo proyecto viven en la hoja del menú del proyecto.
+- Bajo la cabecera, el lienzo ocupa el espacio libre sin cabecera interna, con pastilla `9:16`, tiempo y pantalla completa dentro del marco. La fila de transporte reúne deshacer, rehacer, dividir, pasos de fotograma, reproducir, contador con números tabulares y zoom.
+- El timeline móvil conserva regla, miniaturas y carriles de texto, imagen y audio, con botón `+` al final de la pista principal y cabezal blanco fijo en el centro: el contenido se desplaza bajo el cabezal, con relleno lateral de medio ancho, seek al arrastrar y zoom con pinza anclado al centro.
+- El dock inferior plano (icono y etiqueta de una palabra, 48 px, scroll horizontal sin barra) concentra Editar, Audio, Texto, Stickers, Superposición, Plantillas, Ajustar, Lienzo y Medios. Al seleccionar un clip, texto, imagen o audio, el dock entra en modo contextual con botón de volver fijo a la izquierda. Las bibliotecas abren `LeftSidebar` en drawer y los controles con deslizadores abren el inspector en bottom sheet.
 - Solo un panel superpuesto puede permanecer abierto a la vez.
-- La línea de tiempo reduce su altura y oculta el separador táctil innecesario.
 
 ## Inspector contextual
 

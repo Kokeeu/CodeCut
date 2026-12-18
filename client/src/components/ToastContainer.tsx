@@ -84,7 +84,7 @@ export default function ToastContainer(_props: ToastContainerProps) {
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-24px)] sm:max-w-sm pointer-events-none"
+      className="fixed left-3 right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:left-auto md:bottom-4 md:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-24px)] md:max-w-sm pointer-events-none"
     >
       {toasts.map((toast) => {
         const { Icon, color, bg } = config[toast.type] || config.info;
@@ -100,7 +100,7 @@ export default function ToastContainer(_props: ToastContainerProps) {
             <button
               type="button"
               onClick={() => removeToast(toast.id)}
-              className="shrink-0 w-6 h-6 rounded-md text-ink-muted hover:text-ink hover:bg-white/5 transition-colors inline-flex items-center justify-center focus-ring"
+              className="shrink-0 w-6 h-6 touch-target-mobile rounded-md text-ink-muted hover:text-ink hover:bg-white/5 transition-colors inline-flex items-center justify-center focus-ring"
               aria-label="Descartar"
             >
               <CloseIcon />

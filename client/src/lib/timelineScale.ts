@@ -54,6 +54,10 @@ export function getPlayheadLeft(
   return Math.max(0, Number(currentGlobalTime) || 0) * getEffectivePxPerSec(zoom);
 }
 
+export function getTimeFromPlayheadLeft(left: number, zoom: number): number {
+  return Math.max(0, Number(left) || 0) / getEffectivePxPerSec(zoom);
+}
+
 export function getFitZoom(totalDuration: number, viewportWidth: number, padding = 32): number {
   if (
     !Number.isFinite(totalDuration)

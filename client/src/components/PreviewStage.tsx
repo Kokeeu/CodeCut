@@ -60,6 +60,15 @@ export interface PreviewStageProps {
   onTimeUpdate: (sourceOffset: number, clipId?: string) => void;
   onClipEnded: (clipId?: string) => void;
   onPlayStateChange?: (playing: boolean) => void;
+  mobile?: boolean;
+}
+
+function formatMobileTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00.0';
+  const minutes = Math.floor(seconds / 60);
+  const wholeSeconds = Math.floor(seconds % 60);
+  const tenths = Math.floor((seconds % 1) * 10);
+  return `${minutes.toString().padStart(2, '0')}:${wholeSeconds.toString().padStart(2, '0')}.${tenths}`;
 }
 
 export default memo(function PreviewStage({
@@ -92,6 +101,7 @@ export default memo(function PreviewStage({
   onTimeUpdate,
   onClipEnded,
   onPlayStateChange,
+  mobile = false,
 }: PreviewStageProps) {
   const clock = usePlaybackClockSnapshot();
   const globalTime = clock.clipId
@@ -150,6 +160,7 @@ export default memo(function PreviewStage({
       onToggleSafeZone={onToggleSafeZone}
       resolutionLabel={resolutionLabel}
       clipStatus={clipStatus}
+      variant={mobile ? 'mobile' : 'desktop'}
     >
       <VideoPreview
         ref={previewRef}
@@ -179,6 +190,8 @@ export default memo(function PreviewStage({
         showGuides={showGuides}
         showSafeZone={showSafeZone}
         incoming={incoming}
+        showMobileOverlay={mobile}
+        mobileTimeLabel={formatMobileTime(globalTime)}
       />
     </CanvasWorkspace>
   );

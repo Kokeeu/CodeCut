@@ -22,6 +22,8 @@ export interface TimelineDockProps {
   transport: TimelineDockTransportProps;
   ruler: TimelineDockRulerProps;
   track: TimelineDockTrackProps;
+  variant?: 'desktop' | 'mobile';
+  onAddClip?: () => void;
 }
 
 type TimelineDockStyle = CSSProperties & { '--timeline-height'?: string };
@@ -33,7 +35,10 @@ export default function TimelineDock({
   transport,
   ruler,
   track,
+  variant = 'desktop',
+  onAddClip,
 }: TimelineDockProps) {
+  const isMobile = variant === 'mobile';
   const dockRef = useRef<HTMLElement>(null);
   const { timelineZoom = 1, onTimelineZoomChange } = transport;
   const zoomRef = useRef<number>(timelineZoom);
@@ -60,7 +65,8 @@ export default function TimelineDock({
       if (nextZoom === zoom) return;
       const rect = scrollContainer.getBoundingClientRect();
       const padding = parseFloat(getComputedStyle(scrollContainer).paddingLeft) || 0;
-      const pointerX = Math.max(0, Math.min(scrollContainer.clientWidth, event.clientX - rect.left - scrollContainer.clientLeft) - padding);
+      const rawPointerX = Math.max(0, Math.min(scrollContainer.clientWidth, event.clientX - rect.left - scrollContainer.clientLeft) - padding);
+      const pointerX = isMobile ? scrollContainer.clientWidth / 2 : rawPointerX;
       const scrollLeft = pendingScrollRef.current ?? scrollContainer.scrollLeft;
       pendingScrollRef.current = getZoomScrollLeft(scrollLeft, pointerX, zoom, nextZoom);
       zoomRef.current = nextZoom;
@@ -96,7 +102,8 @@ export default function TimelineDock({
       const midX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
       const rect = scrollContainer.getBoundingClientRect();
       const padding = parseFloat(getComputedStyle(scrollContainer).paddingLeft) || 0;
-      const pointerX = Math.max(0, Math.min(scrollContainer.clientWidth, midX - rect.left - scrollContainer.clientLeft) - padding);
+      const rawPointerX = Math.max(0, Math.min(scrollContainer.clientWidth, midX - rect.left - scrollContainer.clientLeft) - padding);
+      const pointerX = isMobile ? scrollContainer.clientWidth / 2 : rawPointerX;
       const scrollLeft = pendingScrollRef.current ?? scrollContainer.scrollLeft;
       pendingScrollRef.current = getZoomScrollLeft(scrollLeft, pointerX, zoom, nextZoom);
       zoomRef.current = nextZoom;
@@ -118,28 +125,30 @@ export default function TimelineDock({
       dock.removeEventListener('touchend', handleTouchEnd);
       dock.removeEventListener('touchcancel', handleTouchEnd);
     };
-  }, [scrollContainer, onTimelineZoomChange]);
+  }, [scrollContainer, onTimelineZoomChange, isMobile]);
 
   const dockStyle: TimelineDockStyle = { '--timeline-height': `${height}px` };
 
   return (
-    <section ref={dockRef} className="relative flex flex-col studio-timeline border-t shrink-0 backdrop-blur-md h-[var(--timeline-height)] max-md:h-44" style={dockStyle} aria-label="Línea de tiempo">
-      <div className="max-md:hidden">
-        <ResizeHandle
-          orientation="horizontal"
-          value={height}
-          min={180}
-          max={420}
-          onChange={onHeightChange}
-          onReset={onHeightReset}
-          label="Redimensionar línea de tiempo"
-          reverse
-        />
-      </div>
-      <TransportBar {...transport} />
-      <TimelineRuler {...ruler} />
-      <div className="flex-1 min-h-0 overflow-y-hidden py-1">
-        <ClipTrack {...track} />
+    <section ref={dockRef} className={['relative flex flex-col border-t shrink-0 backdrop-blur-md h-[var(--timeline-height)] max-md:h-44', isMobile ? 'bg-black border-white/10' : 'studio-timeline'].join(' ')} style={dockStyle} aria-label="Línea de tiempo">
+      {!isMobile && (
+        <div className="max-md:hidden">
+          <ResizeHandle
+            orientation="horizontal"
+            value={height}
+            min={180}
+            max={420}
+            onChange={onHeightChange}
+            onReset={onHeightReset}
+            label="Redimensionar línea de tiempo"
+            reverse
+          />
+        </div>
+      )}
+      {!isMobile && <TransportBar {...transport} />}
+      <TimelineRuler {...ruler} variant={isMobile ? 'mobile' : 'desktop'} centerPlayhead={isMobile} />
+      <div className={['flex-1 min-h-0 overflow-y-hidden py-1', isMobile ? 'bg-black' : ''].join(' ')}>
+        <ClipTrack {...track} mobile={isMobile} onAddClip={isMobile ? onAddClip : undefined} centerPlayhead={isMobile} onSeekCenter={ruler.onSeek} />
       </div>
     </section>
   );

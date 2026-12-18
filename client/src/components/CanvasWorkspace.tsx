@@ -22,6 +22,7 @@ export interface CanvasWorkspaceProps {
   onToggleSafeZone?: () => void;
   resolutionLabel?: string;
   clipStatus?: CanvasClipStatus | null;
+  variant?: 'desktop' | 'mobile';
 }
 
 function GuidesIcon() {
@@ -88,7 +89,17 @@ export default function CanvasWorkspace({
   onToggleSafeZone,
   resolutionLabel = '1080 × 1920',
   clipStatus = null,
+  variant = 'desktop',
 }: CanvasWorkspaceProps) {
+  if (variant === 'mobile') {
+    return (
+      <section className="flex-1 min-h-0 flex flex-col bg-black overflow-hidden" aria-label="Lienzo">
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative bg-black">
+          {children}
+        </div>
+      </section>
+    );
+  }
   const shortClipLabel = activeClipIndex >= 0 ? `${activeClipIndex + 1}/${clipsCount}` : '—';
   const fullClipLabel = activeClipIndex >= 0 ? `Clip ${activeClipIndex + 1} de ${clipsCount}` : 'Sin clip seleccionado';
   const transitionLabel = clipStatus?.transitionType

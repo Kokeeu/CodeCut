@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.ts';
 import { renderClipImageOverlays } from '../lib/imageLayerOverlay.ts';
 import { renderClipTextBadgeOverlays, type OverlayTextLike } from '../lib/textBadgeOverlay.ts';
+import BottomSheet from './BottomSheet.tsx';
 import useExportJob from '../hooks/useExportJob.ts';
 import useToast from '../hooks/useToast.ts';
 import { backend } from '../lib/backend/index.ts';
@@ -35,6 +36,7 @@ export interface ExportButtonProps {
   meta: ProjectMeta;
   exportConfig?: ExportConfig | null;
   onExportConfigChange?: (next: ExportConfig) => void;
+  variant?: 'desktop' | 'mobile';
 }
 
 function PlatformIcon({ platform }: { platform: string }) {
@@ -100,7 +102,9 @@ export default function ExportButton({
   meta,
   exportConfig,
   onExportConfigChange,
+  variant = 'desktop',
 }: ExportButtonProps) {
+  const isMobileVariant = variant === 'mobile';
   const [showSettings, setShowSettings] = useState(false);
   const [gpuEncoder, setGpuEncoder] = useState<GpuEncoderInfo | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -129,7 +133,7 @@ export default function ExportButton({
   const progressLabel = formatProgress(progress);
 
   useEffect(() => {
-    if (!showSettings) return undefined;
+    if (!showSettings || isMobileVariant) return undefined;
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !(e.target instanceof Node && containerRef.current.contains(e.target))) {
         setShowSettings(false);
@@ -144,7 +148,7 @@ export default function ExportButton({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [showSettings]);
+  }, [showSettings, isMobileVariant]);
 
   const updateConfig = (partial: Partial<ExportConfig>) => {
     const next: ExportConfig = { ...config, ...partial };
@@ -214,6 +218,117 @@ export default function ExportButton({
     downloading: 'Guardando…',
     done: 'Listo ✓',
   };
+
+  const settingsBody = (
+    <>
+      <div className="mb-2">
+        <div className="text-[10px] text-ink-muted mb-1">Plataforma</div>
+        <div className="grid grid-cols-4 gap-1">
+          {Object.entries(PLATFORM_PRESETS).map(([key, preset]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={config.platform === key}
+              onClick={() => applyPreset(key)}
+              className={[
+                'min-h-[44px] px-1.5 py-2 rounded-lg text-[10px] font-medium transition-colors border focus-ring flex flex-col items-center justify-center gap-1',
+                config.platform === key
+                  ? 'border-accent/45 bg-accent/15 text-signal'
+                  : 'border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong',
+              ].join(' ')}
+            >
+              <PlatformIcon platform={key} />
+              <div className="truncate w-full text-center">{preset.label}</div>
+            </button>
+          ))}
+        </div>
+        {config.platform === 'tiktok' && (
+          <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
+            Ajuste recomendado: 1080×1920. Límite de la API de TikTok: 2304×4096 en 9:16 y 60 fps.
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2 mb-2">
+        <div>
+          <label htmlFor="export-resolution" className="block text-[10px] text-ink-muted mb-0.5">Resolución</label>
+          <select id="export-resolution" value={config.resolution} onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+            {RESOLUTIONS.map((r) => (<option key={r.value} value={r.value}>{r.label}</option>))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="export-fps" className="block text-[10px] text-ink-muted mb-0.5">Fotogramas</label>
+          <select id="export-fps" value={config.fps} onChange={(e) => { updateConfig({ fps: Number(e.target.value), platform: 'custom' }); }} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+            {FPS_OPTIONS.map((f) => (<option key={f.value} value={f.value}>{f.label}</option>))}
+          </select>
+        </div>
+      </div>
+      <div className="mb-3">
+        <label htmlFor="export-quality" className="block text-[10px] text-ink-muted mb-0.5">Calidad</label>
+        <select id="export-quality" value={config.quality} onChange={(e) => updateConfig({ quality: e.target.value })} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+          {QUALITY_OPTIONS.map((q) => (<option key={q.value} value={q.value}>{q.label} · {q.description}</option>))}
+        </select>
+        <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
+          H.264 VBR · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps · AAC {encodingSummary.audioBitrateKbps} kbps · ≤~{encodingSummary.maxMegabytesPerMinute} MB/min
+        </div>
+        {encodingSummary.width >= 2160 && (
+          <div className="mt-1.5 px-2 py-1 rounded-md border border-flare/25 bg-flare/[0.08] text-[10px] leading-relaxed text-flare-soft">
+            Exportar 4K exige más CPU. Usa 1080p en calidad alta para obtener antes un archivo listo para TikTok.
+          </div>
+        )}
+        {gpuEncoder && (
+          <label className="mt-2 pt-2 border-t border-glass-border flex items-start gap-2 cursor-pointer select-none">
+            <input type="checkbox" checked={Boolean(config.hardwareAcceleration)} onChange={(e) => updateConfig({ hardwareAcceleration: e.target.checked })} className="mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold text-ink leading-tight">Aceleración GPU ({gpuEncoder.label})</div>
+              <div className="text-[10px] text-ink-muted leading-snug mt-0.5">Más rápido; vuelve a CPU automáticamente si falla.</div>
+            </div>
+          </label>
+        )}
+      </div>
+      <button type="button" onClick={onExport} disabled={disabled} className="w-full min-h-[48px] py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring">
+        Exportar
+      </button>
+    </>
+  );
+
+  if (isMobileVariant) {
+    const isBusy = status === 'uploading' || status === 'processing';
+    return (
+      <div ref={containerRef} className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={showSettings}
+          aria-haspopup="dialog"
+          onClick={() => setShowSettings((s) => !s)}
+          disabled={disabled || status !== 'idle'}
+          title="Ajustes de exportación"
+          className="h-11 px-2.5 rounded-lg bg-[#1F1F23] border border-white/10 text-[11px] font-semibold text-white tabular-nums inline-flex items-center gap-1 transition-colors focus-ring disabled:opacity-40"
+        >
+          {config.resolution}P · {config.fps}fps
+          <span aria-hidden="true" className="text-[9px] text-ink-muted">▾</span>
+        </button>
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={disabled || status !== 'idle'}
+          className="h-11 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {isBusy ? progressLabel : status === 'downloading' ? 'Guardando…' : status === 'done' ? 'Listo ✓' : 'Exportar'}
+        </button>
+        {isBusy && (
+          <button type="button" onClick={cancelExport} aria-label="Cancelar exportación" title="Cancelar exportación" className="w-11 h-11 shrink-0 rounded-full bg-flare text-white inline-flex items-center justify-center text-base font-semibold focus-ring">
+            ×
+          </button>
+        )}
+        <BottomSheet open={showSettings && status === 'idle'} onClose={() => setShowSettings(false)} title="Ajustes de exportación">
+          <div className="px-4 pb-4">{settingsBody}</div>
+        </BottomSheet>
+        <BottomSheet open={Boolean(error) && status === 'idle' && !showSettings} onClose={clearError} title="No se pudo exportar">
+          <div role="alert" className="px-4 pb-4 text-sm leading-relaxed text-flare-soft">{error}</div>
+        </BottomSheet>
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative">

@@ -15,6 +15,11 @@ import ConfirmDialog from './components/ConfirmDialog.tsx';
 import ToastContainer from './components/ToastContainer.tsx';
 import MobileDrawer from './components/MobileDrawer.tsx';
 import BottomSheet from './components/BottomSheet.tsx';
+import MobileHeader from './components/MobileHeader.tsx';
+import MobileToolDock, { type MobileContextActionId, type MobileDockContext, type MobileRootToolId } from './components/MobileToolDock.tsx';
+import MobileTransportBar from './components/MobileTransportBar.tsx';
+import ProjectMenuSheet from './components/ProjectMenuSheet.tsx';
+import ExportButton from './components/ExportButton.tsx';
 import PendingFilesBanner from './components/PendingFilesBanner.tsx';
 import FullscreenLoader from './components/FullscreenLoader.tsx';
 import useToast from './hooks/useToast.ts';
@@ -151,6 +156,8 @@ export default function App() {
   }));
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
+  const [mobileProjectMenuOpen, setMobileProjectMenuOpen] = useState(false);
+  const [mobileClipContext, setMobileClipContext] = useState(false);
   const [activeTool, setActiveTool] = useState('media');
   const [timelineContainer, setTimelineContainer] = useState<HTMLDivElement | null>(null);
   const [nativeDropBusy, setNativeDropBusy] = useState(false);
@@ -994,6 +1001,86 @@ export default function App() {
     }
   }, [isDesktop, setRightOpen]);
 
+  const mobileDockContext: MobileDockContext = selectedTextId
+    ? 'text'
+    : selectedImageId
+      ? 'image'
+      : selectedAudioClipId
+        ? 'audio'
+        : mobileClipContext
+          ? 'clip'
+          : 'root';
+
+  const handleMobileRootTool = useCallback((tool: MobileRootToolId) => {
+    if (tool === 'edit') {
+      setMobileClipContext(true);
+      return;
+    }
+    if (tool === 'audio' || tool === 'overlay' || tool === 'adjust') {
+      setMobileLeftOpen(false);
+      setMobileRightOpen(true);
+      return;
+    }
+    const tabByTool: Partial<Record<MobileRootToolId, string>> = {
+      text: 'text',
+      stickers: 'images',
+      templates: 'templates',
+      canvas: 'canvas',
+      media: 'media',
+    };
+    const tab = tabByTool[tool];
+    if (tab) {
+      setActiveTool(tab);
+      setMobileRightOpen(false);
+      setMobileLeftOpen(true);
+    }
+  }, []);
+
+  const handleMobileContextAction = useCallback((action: MobileContextActionId) => {
+    if (selectedTextId) {
+      if (action === 'duplicate') handleDuplicateText(selectedTextId);
+      else if (action === 'delete') handleDeleteText(selectedTextId);
+      else {
+        setMobileLeftOpen(false);
+        setMobileRightOpen(true);
+      }
+      return;
+    }
+    if (selectedImageId) {
+      if (action === 'duplicate') handleDuplicateImageLayer(selectedImageId);
+      else if (action === 'delete') handleDeleteImageLayer(selectedImageId);
+      else if (action === 'front') handleReorderImageLayer(selectedImageId, 1);
+      else if (action === 'back') handleReorderImageLayer(selectedImageId, -1);
+      else {
+        setMobileLeftOpen(false);
+        setMobileRightOpen(true);
+      }
+      return;
+    }
+    if (selectedAudioClipId) {
+      if (action === 'delete') handleDeleteAudioClip(selectedAudioClipId);
+      else {
+        setMobileLeftOpen(false);
+        setMobileRightOpen(true);
+      }
+      return;
+    }
+    if (action === 'split') handleSplit();
+    else if (action === 'duplicate') handleDuplicateActiveClip();
+    else if (action === 'delete') requestDeleteClip();
+    else {
+      setMobileLeftOpen(false);
+      setMobileRightOpen(true);
+    }
+  }, [selectedTextId, selectedImageId, selectedAudioClipId, handleDuplicateText, handleDeleteText, handleDuplicateImageLayer, handleDeleteImageLayer, handleReorderImageLayer, handleDeleteAudioClip, handleSplit, handleDuplicateActiveClip, requestDeleteClip]);
+
+  const handleMobileDockBack = useCallback(() => {
+    if (selectedTextId) setSelectedTextId(null);
+    else if (selectedImageId) setSelectedImageId(null);
+    else if (selectedAudioClipId) setSelectedAudioClipId(null);
+    else setMobileClipContext(false);
+  }, [selectedTextId, selectedImageId, selectedAudioClipId, setSelectedTextId, setSelectedImageId, setSelectedAudioClipId]);
+
   const handlePlayPause = useCallback(() => {
     if (textAnimationTimerRef.current) {
       window.clearTimeout(textAnimationTimerRef.current);
@@ -1018,42 +1105,77 @@ export default function App() {
   }, [runWithUnsavedGuard, handleReset, autosaveState]);
 
   return (
-    <div className="h-full flex flex-col bg-editor-bg studio-shell">
+    <div className={[!isTablet ? 'mobile-editor-shell' : 'h-full', 'flex flex-col bg-editor-bg studio-shell'].join(' ')}>
       <RestoreBanner onRestore={onRestore} onDismiss={autosaveState.dismiss} hasData={autosaveState.hasSavedData} />
       <PendingFilesBanner
         files={pendingFiles}
         onRelinkFile={onRelinkFile}
         onRelinkFolder={backend.project.relinkMediaFolder ? onRelinkFolder : undefined}
       />
-      <TopBar
-        projectSession={projectSession}
-        onRenameProject={setProjectName}
-        savingProject={savingProject}
-        onSaveProject={handleUnifiedSave}
-        onSaveProjectAs={handleSaveAs}
-        onOpenProjectFile={handleOpenExternalPicker}
-        onOpenProjects={handleOpenProjectsModal}
-        onReset={requestResetProject}
-        files={files}
-        clips={clips}
-        audioTrack={audioTrack}
-        transitions={transitions}
-        meta={meta}
-        totalDuration={totalDuration}
-        exportConfig={exportConfig}
-        onExportConfigChange={handleExportConfigChange}
-        canUndo={undo.canUndo}
-        canRedo={undo.canRedo}
-        onUndo={undo.undo}
-        onRedo={undo.redo}
-        onToggleLeftPanel={handleToggleMedia}
-        onToggleRightPanel={handleToggleProperties}
-        onOpenShortcuts={backend.capabilities.keyboardShortcutsEnabled ? handleOpenShortcuts : undefined}
-        leftPanelOpen={isDesktop ? workspaceLayout.leftOpen : mobileLeftOpen}
-        rightPanelOpen={isDesktop ? workspaceLayout.rightOpen : mobileRightOpen}
-        hasFiles={hasFiles}
-        autosaveStatus={autosaveState.status}
-      />
+      {!isTablet && hasFiles ? (
+        <>
+          <MobileHeader
+            projectName={projectSession.currentProjectName}
+            isDirty={projectSession.isDirty}
+            onOpenProjectMenu={() => setMobileProjectMenuOpen(true)}
+            exportButton={(
+              <ExportButton
+                variant="mobile"
+                files={files}
+                clips={clips}
+                audioTrack={audioTrack}
+                transitions={transitions}
+                meta={meta}
+                exportConfig={exportConfig}
+                onExportConfigChange={handleExportConfigChange}
+              />
+            )}
+          />
+          <ProjectMenuSheet
+            open={mobileProjectMenuOpen}
+            onClose={() => setMobileProjectMenuOpen(false)}
+            projectName={projectSession.currentProjectName}
+            isDirty={projectSession.isDirty}
+            saving={savingProject}
+            onRenameProject={setProjectName}
+            onSaveProject={handleUnifiedSave}
+            onSaveProjectAs={handleSaveAs}
+            onOpenProjectFile={handleOpenExternalPicker}
+            onOpenProjects={handleOpenProjectsModal}
+            onReset={requestResetProject}
+          />
+        </>
+      ) : (
+        <TopBar
+          projectSession={projectSession}
+          onRenameProject={setProjectName}
+          savingProject={savingProject}
+          onSaveProject={handleUnifiedSave}
+          onSaveProjectAs={handleSaveAs}
+          onOpenProjectFile={handleOpenExternalPicker}
+          onOpenProjects={handleOpenProjectsModal}
+          onReset={requestResetProject}
+          files={files}
+          clips={clips}
+          audioTrack={audioTrack}
+          transitions={transitions}
+          meta={meta}
+          totalDuration={totalDuration}
+          exportConfig={exportConfig}
+          onExportConfigChange={handleExportConfigChange}
+          canUndo={undo.canUndo}
+          canRedo={undo.canRedo}
+          onUndo={undo.undo}
+          onRedo={undo.redo}
+          onToggleLeftPanel={handleToggleMedia}
+          onToggleRightPanel={handleToggleProperties}
+          onOpenShortcuts={backend.capabilities.keyboardShortcutsEnabled ? handleOpenShortcuts : undefined}
+          leftPanelOpen={isDesktop ? workspaceLayout.leftOpen : mobileLeftOpen}
+          rightPanelOpen={isDesktop ? workspaceLayout.rightOpen : mobileRightOpen}
+          hasFiles={hasFiles}
+          autosaveStatus={autosaveState.status}
+        />
+      )}
 
       {!hasFiles ? (
         <div className="flex-1 flex justify-center p-4 sm:p-8 overflow-y-auto relative">
@@ -1242,10 +1364,36 @@ export default function App() {
               onTimeUpdate={handlePreviewTime}
               onClipEnded={handleClipEnded}
               onPlayStateChange={setIsPlaying}
+              mobile={!isTablet}
             />
           )}
           timeline={(
+            <>
+              {!isTablet && (
+                <MobileTransportBar
+                  isPlaying={isPlaying}
+                  onPlayPause={handlePlayPause}
+                  onStepFrame={handleStepFrame}
+                  onSplit={handleSplit}
+                  canUndo={undo.canUndo}
+                  canRedo={undo.canRedo}
+                  onUndo={undo.undo}
+                  onRedo={undo.redo}
+                  clips={clips}
+                  transitions={transitions}
+                  totalDuration={totalDuration}
+                  clipsCount={clips.length}
+                  timelineZoom={timelineZoom}
+                  onTimelineZoomChange={handleTimelineZoomChange}
+                />
+              )}
             <TimelineDock
+              variant={!isTablet ? 'mobile' : 'desktop'}
+              onAddClip={() => {
+                setActiveTool('media');
+                setMobileRightOpen(false);
+                setMobileLeftOpen(true);
+              }}
               height={workspaceLayout.timelineHeight}
               onHeightChange={workspaceLayout.setTimelineHeight}
               onHeightReset={workspaceLayout.resetTimelineHeight}
@@ -1285,7 +1433,10 @@ export default function App() {
                 selectedAudioClipId,
                 transitions,
                 fileById,
-                onSelect: handleTimelineSelect,
+                onSelect: (clipId: string) => {
+                  handleTimelineSelect(clipId);
+                  setMobileClipContext(true);
+                },
                 onSelectText: handleTimelineSelectText,
                 onSelectImage: handleTimelineSelectImage,
                 onSelectAudioClip: handleSelectAudioClipFromTimeline,
@@ -1306,6 +1457,15 @@ export default function App() {
                 isPlaying,
               }}
             />
+              {!isTablet && (
+                <MobileToolDock
+                  context={mobileDockContext}
+                  onRootTool={handleMobileRootTool}
+                  onContextAction={handleMobileContextAction}
+                  onBack={handleMobileDockBack}
+                />
+              )}
+            </>
           )}
           inspector={(
             <PropertiesPanel

@@ -66,6 +66,8 @@ export interface VideoPreviewProps {
   showGuides?: boolean;
   showSafeZone?: boolean;
   incoming?: VideoPreviewIncoming | null;
+  showMobileOverlay?: boolean;
+  mobileTimeLabel?: string;
 }
 
 type CornerKey = 'nw' | 'ne' | 'sw' | 'se';
@@ -259,9 +261,22 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
     meta, onTransformChange, selectedTextId, onSelectText, onUpdateText, onDuplicateText, onDeleteText,
     selectedImageId, onSelectImage, onUpdateImage, onDuplicateImage, onDeleteImage, onReorderImage,
     currentOffset, files, showGuides, showSafeZone = false, incoming,
+    showMobileOverlay = false, mobileTimeLabel,
   },
   ref
 ) {
+  const handleToggleFullscreen = () => {
+    try {
+      if (typeof document !== 'undefined' && document.fullscreenElement) {
+        void document.exitFullscreen();
+        return;
+      }
+      const result = stageBoxRef.current?.requestFullscreen() as unknown as Promise<void> | undefined;
+      result?.catch(() => {});
+    } catch {
+      // Pantalla completa no disponible en este dispositivo.
+    }
+  };
   const slot0VideoRef = useRef<HTMLVideoElement>(null);
   const slot1VideoRef = useRef<HTMLVideoElement>(null);
   const slot0BgRef = useRef<HTMLCanvasElement>(null);
@@ -1496,6 +1511,29 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
           </>
         )}
       </div>
+
+      {showMobileOverlay && (
+        <div className="absolute inset-x-2 bottom-2 z-[55] flex items-end justify-between gap-2 pointer-events-none">
+          <span className="h-7 px-2 rounded-md bg-black/55 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center backdrop-blur-sm">9:16</span>
+          <div className="flex items-center gap-1.5">
+            {mobileTimeLabel && (
+              <span className="h-7 px-2 rounded-md bg-black/55 border border-white/15 text-[11px] font-mono font-semibold text-white tabular-nums inline-flex items-center backdrop-blur-sm">{mobileTimeLabel}</span>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              onPointerDown={(e) => e.stopPropagation()}
+              title="Pantalla completa"
+              aria-label="Pantalla completa"
+              className="pointer-events-auto w-11 h-11 rounded-full bg-black/55 border border-white/15 text-white inline-flex items-center justify-center backdrop-blur-sm focus-ring"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2 6V2.5A.5.5 0 0 1 2.5 2H6M10 2h3.5a.5.5 0 0 1 .5.5V6M14 10v3.5a.5.5 0 0 1-.5.5H10M6 14H2.5a.5.5 0 0 1-.5-.5V10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Controles de texto o imagen fuera del overflow-hidden del video para evitar recortes */}
       {handles && ((selectedTextId && !editingText) || selectedImageId) && (

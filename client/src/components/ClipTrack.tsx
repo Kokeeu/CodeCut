@@ -16,6 +16,7 @@ import AudioTrackLane from './AudioTrackLane.tsx';
 import {
   getEffectivePxPerSec,
   getPlayheadLeft,
+  getTimeFromPlayheadLeft,
   MIN_CLIP_WIDTH,
 } from '../lib/timelineScale.ts';
 import {
@@ -60,6 +61,10 @@ export interface ClipTrackProps {
   timelineZoom?: number;
   trackWidth?: number;
   isPlaying?: boolean;
+  mobile?: boolean;
+  onAddClip?: () => void;
+  centerPlayhead?: boolean;
+  onSeekCenter?: (globalTime: number) => void;
 }
 
 interface TrackPlayheadProps {
@@ -99,6 +104,26 @@ const TrackPlayhead = memo(function TrackPlayhead({ clips, transitions, timeline
         boxShadow: '0 0 10px rgba(34, 211, 238, 0.85), 0 0 4px rgba(22, 136, 255, 0.9)',
       }}
     />
+  );
+});
+
+function formatCenterTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00.0';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  const tenths = Math.floor((seconds % 1) * 10);
+  return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
+}
+
+const CenterPlayhead = memo(function CenterPlayhead({ clips, transitions }: TrackPlayheadProps) {
+  const currentGlobalTime = usePlaybackGlobalTime(clips, transitions);
+  return (
+    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 pointer-events-none z-40" aria-hidden="true">
+      <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-white" style={{ boxShadow: '0 0 8px rgba(255,255,255,0.65)' }} />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-white text-black text-[9px] font-mono font-semibold tabular-nums whitespace-nowrap">
+        {formatCenterTime(currentGlobalTime)}
+      </div>
+    </div>
   );
 });
 
@@ -154,10 +179,17 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     onPreviewTransition,
     timelineZoom = 1,
     isPlaying = false,
+    mobile = false,
+    onAddClip,
+    centerPlayhead = false,
+    onSeekCenter,
   },
   forwardedRef
 ) {
+  const centerEnabled = Boolean(mobile && centerPlayhead);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const centerPad = centerEnabled ? containerWidth / 2 : 0;
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: clips.length });
   const [incomingClipId, setIncomingClipId] = useState<string | null>(null);
   const incomingIdRef = useRef<string | null>(null);
@@ -285,7 +317,47 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
   }, [hasActiveTransitions, clips, transitions]);
 
   useEffect(() => {
-    if (!isPlaying) return undefined;
+    const container = containerRef.current;
+    if (!container) return undefined;
+    const updateWidth = () => setContainerWidth(container.clientWidth);
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (centerEnabled && onSeekCenter) {
+      const container = containerRef.current;
+      if (!container) return undefined;
+      let rafId: number | null = null;
+      const handleScroll = () => {
+        if (isPlaying || rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          const time = Math.min(
+            getTotalDuration(clips, transitions),
+            getTimeFromPlayheadLeft(container.scrollLeft, timelineZoom),
+          );
+          const clock = getPlaybackClock();
+          const current = clock.clipId
+            ? globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset)
+            : 0;
+          if (Math.abs(time - current) > 0.02) onSeekCenter(time);
+        });
+      };
+      container.addEventListener('scroll', handleScroll, { passive: true });
+      return () => {
+        container.removeEventListener('scroll', handleScroll);
+        if (rafId !== null) cancelAnimationFrame(rafId);
+      };
+    }
+    return undefined;
+  }, [centerEnabled, onSeekCenter, isPlaying, clips, transitions, timelineZoom]);
+
+  useEffect(() => {
+    if (!isPlaying && !centerEnabled) return undefined;
     const container = containerRef.current;
     if (!container || !clips.length) return undefined;
     const scrollToPlayhead = () => {
@@ -294,6 +366,11 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         ? globalTimeFromClipOffset(clips, transitions || [], clock.clipId, clock.offset)
         : 0;
       const playheadX = getPlayheadLeft(clips, transitions || [], time, timelineZoom);
+      if (centerEnabled) {
+        const target = Math.max(0, playheadX + centerPad - container.clientWidth / 2);
+        if (Math.abs(container.scrollLeft - target) > 0.5) container.scrollLeft = target;
+        return;
+      }
       const clientWidth = container.clientWidth;
       const buffer = 80;
 
@@ -306,7 +383,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     scrollToPlayhead();
     const unsubscribe = subscribePlaybackClock(scrollToPlayhead);
     return () => { unsubscribe(); };
-  }, [isPlaying, clips, transitions, timelineZoom]);
+  }, [isPlaying, centerEnabled, centerPad, clips, transitions, timelineZoom]);
 
   const effectivePxPerSec = getEffectivePxPerSec(timelineZoom);
 
@@ -338,10 +415,11 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
 
       for (let i = 0; i < clipMetrics.length; i += 1) {
         const { startX, width } = clipMetrics[i];
-        if (startIdx === -1 && startX + width > scrollLeft - 240) {
+        const metricX = startX + centerPad;
+        if (startIdx === -1 && metricX + width > scrollLeft - 240) {
           startIdx = Math.max(0, i - 2);
         }
-        if (startX > scrollLeft + clientWidth + 240) {
+        if (metricX > scrollLeft + clientWidth + 240) {
           endIdx = Math.min(clips.length, i + 2);
           break;
         }
@@ -358,7 +436,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     updateVisibleRange();
     container.addEventListener('scroll', updateVisibleRange);
     return () => container.removeEventListener('scroll', updateVisibleRange);
-  }, [clips.length, clipMetrics]);
+  }, [clips.length, clipMetrics, centerPad]);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -408,7 +486,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
     : 0;
 
   return (
-    <div className="h-full">
+    <div className="h-full relative">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -425,7 +503,10 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
               backgroundSize: '24px 24px',
             }}
           >
-            <div className="relative flex flex-col justify-center min-w-full pr-12">
+            <div
+              className="relative flex flex-col justify-center min-w-full pr-12"
+              style={centerEnabled ? { paddingLeft: `${centerPad}px`, paddingRight: `${centerPad}px` } : undefined}
+            >
               <div className="inline-flex items-center">
               {leadingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${leadingOffsetPx}px` }} aria-hidden="true" />
@@ -495,6 +576,17 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
               {trailingOffsetPx > 0 && (
                 <div className="shrink-0" style={{ width: `${trailingOffsetPx}px` }} aria-hidden="true" />
               )}
+              {mobile && onAddClip && (
+                <button
+                  type="button"
+                  onClick={onAddClip}
+                  title="Añadir clip"
+                  aria-label="Añadir clip"
+                  className="ml-3 mr-1 shrink-0 self-center w-12 h-12 rounded-full bg-white text-black text-[26px] leading-none font-medium inline-flex items-center justify-center shadow-panel hover:bg-neutral-200 transition-colors focus-ring"
+                >
+                  +
+                </button>
+              )}
               </div>
 
               {(onSelectAudioClip || audioTrack.length > 0 || onImportAudio) && (
@@ -508,19 +600,25 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
                   onMoveAudioClip={(id, start) => onMoveAudioClip?.(id, start)}
                   onTrimAudioClip={(id, range) => onTrimAudioClip?.(id, range)}
                   onImportAudio={onImportAudio}
+                  mobile={mobile}
                 />
               )}
 
               {/* Cabezal vertical continuo sobre los clips y la pista de audio */}
-              <TrackPlayhead
-                clips={clips}
-                transitions={transitions}
-                timelineZoom={timelineZoom}
-              />
+              {!centerEnabled && (
+                <TrackPlayhead
+                  clips={clips}
+                  transitions={transitions}
+                  timelineZoom={timelineZoom}
+                />
+              )}
             </div>
           </div>
         </SortableContext>
       </DndContext>
+      {centerEnabled && (
+        <CenterPlayhead clips={clips} transitions={transitions} timelineZoom={timelineZoom} />
+      )}
     </div>
   );
 });
