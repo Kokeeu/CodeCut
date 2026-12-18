@@ -116,6 +116,10 @@ Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`,
 
 ## Versión
 
+### v0.20.2 · Nueva identidad visual
+
+- El icono de escritorio, el icono adaptable de Android y el favicon adoptan el símbolo azul `[▶]` del editor.
+
 ### v0.20.1-beta.1 · Prueba de la línea de tiempo
 
 - En Android se puede recorrer el video desde las pistas, ampliar el espacio de edición y ver el fotograma antes de soltar un recorte.

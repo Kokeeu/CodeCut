@@ -38,6 +38,15 @@ async function patchManifest(manifestPath) {
   let appTag = appTagMatch[0];
   let changed = false;
 
+  for (const name of ['icon', 'roundIcon']) {
+    const attr = new RegExp('android:' + name + '="[^"]*"');
+    const value = `android:${name}="@mipmap/siwocut"`;
+    if (!appTag.includes(value)) {
+      appTag = attr.test(appTag) ? appTag.replace(attr, value) : appTag.replace(/>$/, `\n        ${value}>`);
+      changed = true;
+    }
+  }
+
   if (!/android:extractNativeLibs=/.test(appTag)) {
     appTag = appTag.replace(/>$/, '\n        android:extractNativeLibs="true">');
     changed = true;
@@ -54,7 +63,7 @@ async function patchManifest(manifestPath) {
   if (changed) {
     xml = xml.replace(appTagMatch[0], appTag);
     await writeFile(manifestPath, xml, 'utf8');
-    console.log('ok AndroidManifest.xml actualizado (extractNativeLibs + networkSecurityConfig)');
+    console.log('ok AndroidManifest.xml actualizado');
   } else {
     console.log('ok AndroidManifest.xml ya estaba configurado');
   }
@@ -188,6 +197,12 @@ async function main() {
   const netCfgSrc = path.join(templatesDir, 'res', 'xml', 'network_security_config.xml');
   const netCfgDest = path.join(genAppDir, 'src', 'main', 'res', 'xml', 'network_security_config.xml');
   await copyIfExists(netCfgSrc, netCfgDest);
+  for (const resource of ['mipmap-anydpi-v26/siwocut.xml', 'drawable/siwocut_foreground.xml']) {
+    await copyIfExists(
+      path.join(templatesDir, 'res', resource),
+      path.join(genAppDir, 'src', 'main', 'res', resource),
+    );
+  }
   console.log('ok network_security_config.xml copiado');
 
   await syncProguard(
