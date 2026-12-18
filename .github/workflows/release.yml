@@ -342,7 +342,7 @@ jobs:
             trap 'rm -f "${KEYSTORE_PATH:-}" "${ALIGNED_APK:-}"' EXIT
             (
               umask 077
-              echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+              printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
             )
             chmod 600 "$KEYSTORE_PATH"
             BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
