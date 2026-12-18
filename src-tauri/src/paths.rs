@@ -132,6 +132,49 @@ pub fn media_cache_root(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+#[cfg(not(target_os = "android"))]
+pub fn check_output_path(
+    target: &Path,
+    protected: &std::collections::HashSet<PathBuf>,
+) -> Result<(), String> {
+    let conflict = || "Elige otro destino para conservar el archivo original.".to_string();
+    if protected.contains(target) {
+        return Err(conflict());
+    }
+    if !target.try_exists().map_err(crate::errors::public_error)? {
+        return Ok(());
+    }
+    let destination = same_file::Handle::from_path(target).map_err(crate::errors::public_error)?;
+    for path in protected {
+        match same_file::Handle::from_path(path) {
+            Ok(source) if source == destination => return Err(conflict()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("No se pudo verificar el destino. Elige un nombre nuevo.".into()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn copy_export_atomic(
+    source: &Path,
+    target: &Path,
+    protected: &std::collections::HashSet<PathBuf>,
+) -> Result<(), String> {
+    check_output_path(target, protected)?;
+    let temp = target.with_file_name(format!(".siwocut-{}.tmp", uuid::Uuid::new_v4()));
+    let mut input = std::fs::File::open(source).map_err(crate::errors::public_error)?;
+    let mut output = std::fs::File::create_new(&temp).map_err(crate::errors::public_error)?;
+    let result = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+    drop(output);
+    if let Err(error) = result.and_then(|_| std::fs::rename(&temp, target)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(crate::errors::public_error(error));
+    }
+    Ok(())
+}
+
 pub fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let Some(parent) = target.parent() else {
         return Err("La ruta de destino no es válida.".to_string());

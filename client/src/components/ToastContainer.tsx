@@ -84,7 +84,7 @@ export default function ToastContainer(_props: ToastContainerProps) {
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className="fixed left-3 right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:left-auto md:bottom-4 md:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-24px)] md:max-w-sm pointer-events-none"
+      className="fixed left-3 right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:left-auto md:bottom-4 md:right-4 z-[240] flex flex-col gap-2 max-w-[calc(100vw-24px)] md:max-w-sm pointer-events-none"
     >
       {toasts.map((toast) => {
         const { Icon, color, bg } = config[toast.type] || config.info;

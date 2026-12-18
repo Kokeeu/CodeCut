@@ -240,6 +240,8 @@ export interface ProjectFilePayload {
 }
 
 export interface ProjectAdapter {
+  onCloseRequested(onClose: () => void): Promise<Unsubscribe>;
+  confirmClose(): Promise<void>;
   saveProjectFile(suggestedName: string, contents: string): Promise<string | null>;
   writeProjectPath(path: string, contents: string): Promise<void>;
   openProjectFile(): Promise<ProjectFilePayload | null>;

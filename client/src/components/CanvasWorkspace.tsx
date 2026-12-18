@@ -108,10 +108,9 @@ export default function CanvasWorkspace({
 
   return (
     <section className="flex-1 min-h-0 flex flex-col bg-editor-bg overflow-hidden">
-      <div className="h-11 flex items-center gap-2 px-3 sm:px-4 border-b border-glass-border bg-editor-panel/70 backdrop-blur-md shrink-0 overflow-hidden">
+      <div className="h-11 flex items-center gap-2 px-3 sm:px-4 border-b border-glass-border bg-editor-panel shrink-0 overflow-hidden">
         <div className="min-w-0 flex-1 flex items-center gap-2 overflow-hidden">
-          <span className="w-1.5 h-1.5 rounded-full bg-signal shadow-[0_0_9px_rgba(34,211,238,0.8)] shrink-0" />
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted shrink-0">Lienzo</span>
+          <span className="panel-label shrink-0">Lienzo</span>
           <span className="text-ink-subtle shrink-0">/</span>
           <span className="text-[11px] font-medium text-ink truncate min-w-0" title={activeFileName || ''}>
             {activeFileName || 'Proyecto sin título'}
@@ -178,8 +177,6 @@ export default function CanvasWorkspace({
         </div>
       </div>
       <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative canvas-stage">
-        <div className="absolute left-5 top-5 w-10 h-px bg-gradient-to-r from-flare/70 to-transparent pointer-events-none" />
-        <div className="absolute right-5 bottom-5 w-10 h-px bg-gradient-to-l from-signal/70 to-transparent pointer-events-none" />
         {children}
       </div>
     </section>

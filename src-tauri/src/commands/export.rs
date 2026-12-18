@@ -409,6 +409,11 @@ pub async fn start_export_command(
 
     let detected_gpu = state.engine.detected_gpu().await;
 
+    let staging = crate::state::ExportStaging {
+        temp_dir: staging_dir,
+        #[cfg(not(target_os = "android"))]
+        sources: media.iter().map(UserMediaPath::as_path_buf).collect(),
+    };
     let inputs = ExportInputs {
         media,
         rating_overlays: rating_paths,
@@ -430,9 +435,7 @@ pub async fn start_export_command(
     .await
     .map_err(crate::errors::core_error)?;
 
-    if let Some(staging) = staging_dir {
-        state.keep_export_staging(&started.job_id.0, staging);
-    }
+    state.keep_export_staging(&started.job_id.0, staging);
 
     Ok(StartedExportDto {
         job_id: started.job_id.0,
@@ -499,9 +502,9 @@ pub async fn save_export(
         let destination: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let destination_for_copy = destination.clone();
         let source_for_copy = source.clone();
+        let protected = state.protected_media_paths()?;
         tauri::async_runtime::spawn_blocking(move || {
-            std::fs::copy(&source_for_copy, &destination_for_copy)
-                .map_err(crate::errors::public_error)
+            crate::paths::copy_export_atomic(&source_for_copy, &destination_for_copy, &protected)
         })
         .await
         .map_err(crate::errors::public_error)??;

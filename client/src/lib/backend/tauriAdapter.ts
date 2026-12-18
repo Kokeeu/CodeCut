@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
@@ -713,6 +713,19 @@ export const tauriBackend: BackendAdapter = {
     cancel: async (jobId) => { await callCommand('cancelYoutubeImport', jobId); },
   },
   project: {
+    onCloseRequested: async (onClose) => {
+      const unlisten = await listen('siwocut-close-requested', onClose);
+      try {
+        await emit('siwocut-close-guard', true);
+      } catch (error) {
+        unlisten();
+        throw error;
+      }
+      return () => {
+        void emit('siwocut-close-guard', false).finally(unlisten);
+      };
+    },
+    confirmClose: () => emit('siwocut-close-confirmed'),
     saveProjectFile: (suggestedName, contents) => callCommand<string | null>('saveProjectFile', suggestedName, contents),
     writeProjectPath: async (path, contents) => {
       await callOptionalCommand<null>('writeProjectPath', 'write_project_path', { path, contents }, [path, contents]);

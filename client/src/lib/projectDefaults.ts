@@ -228,7 +228,7 @@ export const DEFAULT_TEXT_STYLE: TextStyleDefaults = {
   karaokeBgColor: null,
   outAnimation: null,
 };
-export const PROJECT_VERSION = '0.22';
+export const PROJECT_VERSION = '0.23';
 
 export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
   { id: 'all', label: 'Todas' },

@@ -1,8 +1,6 @@
-import type { ReactNode } from 'react';
-import usePlaybackGlobalTime from '../hooks/usePlaybackGlobalTime.ts';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM } from '../lib/timelineScale.ts';
-import type { ProjectClip } from '../lib/projectDocument.ts';
-import type { TransitionSpec } from '../lib/transitions.ts';
+import { useState, type ReactNode } from 'react';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../lib/timelineScale.ts';
+import RangeSlider from './RangeSlider.tsx';
 
 export interface MobileTransportBarProps {
   isPlaying: boolean;
@@ -13,9 +11,6 @@ export interface MobileTransportBarProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  clips: ProjectClip[];
-  transitions: TransitionSpec[];
-  totalDuration: number;
   clipsCount: number;
   timelineZoom: number;
   onTimelineZoomChange?: (zoom: number) => void;
@@ -36,21 +31,13 @@ function TransportButton({ onClick, disabled, title, children, active }: {
       title={title}
       aria-label={title}
       className={[
-        'w-10 h-11 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors focus-ring disabled:opacity-30 disabled:pointer-events-none',
+        'w-11 h-11 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors focus-ring disabled:opacity-30 disabled:pointer-events-none',
         active ? 'bg-accent text-white' : 'text-white/85 hover:text-white hover:bg-white/10',
       ].join(' ')}
     >
       {children}
     </button>
   );
-}
-
-function formatTransportTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00.0';
-  const minutes = Math.floor(seconds / 60);
-  const wholeSeconds = Math.floor(seconds % 60);
-  const tenths = Math.floor((seconds % 1) * 10);
-  return `${minutes.toString().padStart(2, '0')}:${wholeSeconds.toString().padStart(2, '0')}.${tenths}`;
 }
 
 function UndoIcon() {
@@ -82,21 +69,27 @@ export default function MobileTransportBar({
   canRedo,
   onUndo,
   onRedo,
-  clips,
-  transitions,
-  totalDuration,
   clipsCount,
   timelineZoom,
   onTimelineZoomChange,
 }: MobileTransportBarProps) {
-  const currentTime = usePlaybackGlobalTime(clips, transitions);
+  const [showZoom, setShowZoom] = useState(false);
   const stepZoom = (delta: number) => onTimelineZoomChange?.(clampZoom(timelineZoom + delta));
+  if (showZoom && onTimelineZoomChange) {
+    return (
+      <div role="group" aria-label="Zoom de la línea de tiempo" className="h-12 shrink-0 flex items-center px-1 bg-editor-panel border-y border-editor-border" onKeyDown={(e) => { if (e.key === 'Escape') setShowZoom(false); }}>
+        <TransportButton onClick={() => stepZoom(-0.5)} disabled={timelineZoom <= MIN_ZOOM} title="Alejar línea de tiempo">−</TransportButton>
+        <RangeSlider min={MIN_ZOOM} max={MAX_ZOOM} step={ZOOM_STEP} value={timelineZoom} aria-label="Zoom de la línea de tiempo" className="min-w-0 flex-1 !h-11" onChange={(e) => onTimelineZoomChange(Number(e.target.value))} />
+        <TransportButton onClick={() => stepZoom(0.5)} disabled={timelineZoom >= MAX_ZOOM} title="Acercar línea de tiempo">+</TransportButton>
+        <span className="font-mono text-xs text-signal">{timelineZoom.toFixed(1)}×</span>
+        <button type="button" autoFocus className="px-3 h-11 text-sm font-semibold focus-ring" onClick={() => setShowZoom(false)}>Listo</button>
+      </div>
+    );
+  }
   return (
-    <div className="h-12 px-1 bg-black border-t border-white/10 flex items-center gap-0 shrink-0" aria-label="Transporte">
+    <div className="h-12 px-1 bg-editor-panel border-y border-editor-border flex items-center justify-evenly shrink-0" role="group" aria-label="Controles de reproducción y edición">
       <TransportButton onClick={onUndo} disabled={!canUndo} title="Deshacer"><UndoIcon /></TransportButton>
       <TransportButton onClick={onRedo} disabled={!canRedo} title="Rehacer"><RedoIcon /></TransportButton>
-      <TransportButton onClick={onSplit} disabled={clipsCount === 0} title="Dividir clip"><SplitIcon /></TransportButton>
-      <div className="flex-1" />
       {onStepFrame && (
         <TransportButton onClick={() => onStepFrame(-1)} disabled={isPlaying || clipsCount === 0} title="Fotograma anterior"><StepIcon direction={-1} /></TransportButton>
       )}
@@ -105,23 +98,20 @@ export default function MobileTransportBar({
         onClick={onPlayPause}
         title={isPlaying ? 'Pausar' : 'Reproducir'}
         aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-        className="w-11 h-11 shrink-0 rounded-full bg-accent text-white inline-flex items-center justify-center hover:bg-accent-hover transition-colors focus-ring"
+        className="w-11 h-11 shrink-0 rounded-full primary-action inline-flex items-center justify-center transition-colors focus-ring"
       >
         <PlayIcon paused={!isPlaying} />
       </button>
       {onStepFrame && (
         <TransportButton onClick={() => onStepFrame(1)} disabled={isPlaying || clipsCount === 0} title="Fotograma siguiente"><StepIcon direction={1} /></TransportButton>
       )}
-      <div className="min-w-0 px-0.5 font-mono tabular-nums whitespace-nowrap text-[11px]">
-        <span className="font-semibold text-white">{formatTransportTime(currentTime)}</span>
-        <span className="text-white/40"> / </span>
-        <span className="text-white/60">{formatTransportTime(totalDuration)}</span>
-      </div>
+      <TransportButton onClick={onSplit} disabled={clipsCount === 0} title="Dividir clip"><SplitIcon /></TransportButton>
       {onTimelineZoomChange && (
-        <>
-          <TransportButton onClick={() => stepZoom(-0.5)} disabled={timelineZoom <= MIN_ZOOM} title="Alejar línea de tiempo"><span className="text-base font-mono leading-none">−</span></TransportButton>
-          <TransportButton onClick={() => stepZoom(0.5)} disabled={timelineZoom >= MAX_ZOOM} title="Acercar línea de tiempo"><span className="text-base font-mono leading-none">+</span></TransportButton>
-        </>
+        <TransportButton onClick={() => setShowZoom(true)} title="Zoom de la línea de tiempo">
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="6" /><path d="m13 13 5 5M5 8.5h7M8.5 5v7" />
+          </svg>
+        </TransportButton>
       )}
     </div>
   );

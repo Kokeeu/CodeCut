@@ -181,35 +181,27 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             void openNativePicker();
           }
         }}
-        className="group relative cursor-pointer rounded-2xl border-2 border-dashed p-10 sm:p-12 text-center transition-all duration-200 overflow-hidden focus-ring border-glass-border bg-glass-panel hover:border-accent/40 hover:bg-glass-strong"
+        className="group relative cursor-pointer rounded-lg border border-dashed px-4 py-7 sm:p-9 text-center transition-colors focus-ring border-glass-border-strong bg-glass-panel hover:border-signal hover:bg-glass-strong"
       >
-        <div className="absolute inset-0 bg-gradient-radial from-accent/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
         <div className="relative">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-accent-soft border border-accent/20 mb-4 group-hover:scale-110 transition-transform duration-300">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" className="text-accent">
-              <rect x="3" y="6" width="22" height="16" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
-              <path d="M11 11l6 3-6 3v-6z" fill="currentColor" />
-              <path d="M19 19l3 2M19 21l3-2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.6" />
-            </svg>
-          </div>
-          <p className="text-base sm:text-lg font-semibold text-neutral-100">
+          <div aria-hidden="true" className="font-mono text-3xl leading-none text-signal mb-4">[+]</div>
+          <p className="inline-flex items-center primary-action min-h-11 px-5 rounded-md text-sm">
             {busy
               ? 'Leyendo videos…'
               : dragDropEnabled
-                ? 'Arrastra tus videos o una carpeta aquí'
-                : 'Selecciona tus videos'}
+                ? 'Seleccionar videos'
+                : 'Elegir videos de la galería'}
           </p>
-          <p className="text-sm text-neutral-400 mt-1.5">
-            {dragDropEnabled
-              ? 'o haz clic para seleccionar videos · incluye videos de subcarpetas'
-              : 'Toca aquí para elegir videos desde tu galería'}
-          </p>
-          <div className="flex items-center justify-center gap-1.5 mt-4 text-[10px] text-neutral-500">
+          {dragDropEnabled && (
+            <p className="text-sm text-ink-muted mt-3">
+              También puedes arrastrar videos o una carpeta aquí.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-4 text-xs text-ink-muted">
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">MP4</span>
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">MOV</span>
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">WebM</span>
             <span className="px-1.5 py-0.5 rounded bg-glass-panel border border-glass-border font-mono">MKV</span>
-            <span className="mx-1 text-neutral-700">·</span>
             <span>
               {isAndroid
                 ? `hasta ${MAX_MEDIA_FILES} archivos · caché máx. 2 GB`
@@ -224,7 +216,7 @@ const VideoUploader = forwardRef<VideoUploaderHandle, VideoUploaderProps>(functi
             type="button"
             disabled={busy || remainingSlots <= 0}
             onClick={() => { void openNativeFolder(); }}
-            className="px-3 py-2 rounded-xl border border-glass-border text-sm text-accent hover:bg-accent/10 disabled:opacity-50 focus-ring"
+            className="project-action w-full border border-editor-border text-ink hover:bg-editor-hover disabled:opacity-50"
           >
             Seleccionar carpeta
           </button>

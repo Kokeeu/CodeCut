@@ -26,6 +26,8 @@ use codecut_engine_android::AndroidEngine;
 use codecut_engine_cli::CliEngine;
 use codecut_media_server::{MediaRegistry, MediaServer, MediaServerConfig};
 use tauri::Manager;
+#[cfg(desktop)]
+use tauri::{Emitter, Listener};
 use tauri_specta::{collect_commands, collect_events, Builder, Event as SpectaEvent};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -342,6 +344,8 @@ pub fn run() {
                 pending_export_staging: Mutex::new(HashMap::new()),
                 export_staging: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
+                #[cfg(desktop)]
+                close_guard_ready: AtomicBool::new(false),
                 temp_root,
                 fonts_dir,
                 data_dir,
@@ -355,6 +359,26 @@ pub fn run() {
                 android_runtime: tokio::sync::OnceCell::new(),
             };
             app.manage(state);
+            #[cfg(desktop)]
+            {
+                let handle = app.handle().clone();
+                app.listen("siwocut-close-guard", move |event| {
+                    handle
+                        .state::<AppState>()
+                        .close_guard_ready
+                        .store(event.payload() == "true", Ordering::SeqCst);
+                });
+                let handle = app.handle().clone();
+                app.listen("siwocut-close-confirmed", move |_| {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let state = handle.state::<AppState>();
+                        state.close_guard_ready.store(false, Ordering::SeqCst);
+                        if window.close().is_err() {
+                            state.close_guard_ready.store(true, Ordering::SeqCst);
+                        }
+                    }
+                });
+            }
             #[cfg(not(target_os = "android"))]
             if let Some(app_state) = app.try_state::<AppState>() {
                 for arg in std::env::args_os().skip(1) {
@@ -390,6 +414,13 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(state) = window.try_state::<AppState>() {
                     api.prevent_close();
+                    #[cfg(desktop)]
+                    if state.close_guard_ready.load(Ordering::SeqCst) {
+                        if let Err(error) = window.emit("siwocut-close-requested", ()) {
+                            tracing::warn!(%error, "No se pudo solicitar el cierre al editor");
+                        }
+                        return;
+                    }
                     if state.shutting_down.swap(true, Ordering::SeqCst) {
                         return;
                     }

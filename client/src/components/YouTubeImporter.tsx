@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../hooks/useDialogFocus.ts';
 import {
   MAX_MEDIA_FILES,
   probeMediaUrl,
@@ -361,17 +362,7 @@ function YouTubeImporterContent({
     setOpen(false);
   };
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !running) {
-        event.preventDefault();
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, running]);
+  const panelRef = useDialogFocus(open, closeDialog);
 
   useEffect(() => () => {
     sourcesRef.current.forEach((unsubscribe) => unsubscribe());
@@ -401,6 +392,8 @@ function YouTubeImporterContent({
         <div data-modal-open="true" className="fixed inset-0 z-[210] flex items-center justify-center p-3 sm:p-6">
           <button type="button" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={closeDialog} aria-label="Cerrar importador" />
           <div
+            ref={panelRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="youtube-importer-title"

@@ -179,20 +179,14 @@ export default function TimelineRuler({
     setHoverInfo(null);
   }, []);
 
-  const tickInterval = (() => {
-    const targetPx = 80;
-    const secondsPerTick = targetPx / effectivePxPerSec;
-    if (secondsPerTick <= 1) return 1;
-    if (secondsPerTick <= 2.5) return 2;
-    if (secondsPerTick <= 5) return 5;
-    if (secondsPerTick <= 15) return 10;
-    if (secondsPerTick <= 40) return 30;
-    return 60;
-  })();
-
+  const labelWidth = totalDuration >= 3600 ? 64 : 52;
+  const tickInterval = [1, 2, 5, 10, 15, 30].find((step) => step * effectivePxPerSec >= labelWidth) ?? 60;
+  const tickWidth = tickInterval * effectivePxPerSec;
+  const firstTick = Math.max(0, Math.floor((scrollLeft - centerPad) / tickWidth));
+  const lastTick = Math.ceil((scrollLeft - centerPad + rulerWidth) / tickWidth);
   const ticks: number[] = [];
-  for (let t = 0; t <= totalDuration; t += tickInterval) {
-    ticks.push(t);
+  for (let i = firstTick; i <= lastTick && i * tickInterval <= totalDuration; i++) {
+    ticks.push(i * tickInterval);
   }
 
   return (
@@ -203,26 +197,25 @@ export default function TimelineRuler({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerLeave}
-      className={['relative h-7 max-md:h-9 select-none overflow-x-hidden cursor-pointer touch-none', isMobile ? 'bg-black border-b border-white/10' : 'bg-glass-panel border-b border-glass-border backdrop-blur-sm'].join(' ')}
+      className={['relative h-7 max-md:h-8 select-none overflow-x-hidden cursor-pointer touch-none', isMobile ? 'bg-black border-b border-white/10' : 'bg-glass-panel border-b border-glass-border backdrop-blur-sm'].join(' ')}
     >
       <div
         className="absolute top-0 bottom-0 left-0 pointer-events-none"
         style={{ width: Math.max(0, trackWidth), transform: `translateX(${centerPad - scrollLeft}px)` }}
       >
-        {ticks.map((t, i) => {
-          const left = totalDuration > 0 ? (t / totalDuration) * trackWidth : 0;
-          const isMajor = i % 5 === 0;
-          return (
-            <div key={t} className="absolute top-0 bottom-0" style={{ left }}>
-              <div className={['w-px h-full', isMajor ? 'bg-white/15' : 'bg-white/5'].join(' ')} />
-              {isMajor && (
-                <span className="absolute top-1 left-1.5 text-[9px] font-mono text-neutral-400 whitespace-nowrap tracking-tight">
-                  {formatTime(t)}
-                </span>
-              )}
-            </div>
-          );
-        })}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-1"
+          style={{ background: `repeating-linear-gradient(to right, #555 0 1px, transparent 1px ${tickWidth / 5}px)` }}
+        />
+        {ticks.map((t) => (
+          <div key={t} className="absolute top-0 bottom-0" style={{ left: t * effectivePxPerSec }}>
+            <div className="absolute bottom-0 w-px h-2.5 bg-ink-subtle" />
+            <span className="absolute top-1 left-1.5 text-[11px] font-mono text-ink-muted whitespace-nowrap tracking-tight">
+              {formatTime(t)}
+            </span>
+          </div>
+        ))}
 
         {(snapPoints || []).slice(1, -1).map((point) => {
           const left = totalDuration > 0 ? (point / totalDuration) * trackWidth : 0;
@@ -250,7 +243,7 @@ export default function TimelineRuler({
 
       {centerEnabled ? (
         <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 pointer-events-none z-20" aria-hidden="true">
-          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-white" style={{ boxShadow: '0 0 8px rgba(255,255,255,0.65)' }} />
+          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-white" />
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-2.5 bg-white rounded-b-sm" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%)' }} />
         </div>
       ) : (

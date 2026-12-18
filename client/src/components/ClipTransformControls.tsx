@@ -12,7 +12,7 @@ const OUTPUT_H = 1920;
 const MAIN_VIDEO_Y = 360;
 const FILL_16_9_SCALE = Math.round((OUTPUT_H / (OUTPUT_W * (9 / 16))) * 100) / 100;
 
-const ACTION_CLASS = 'h-7 rounded-lg border border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:bg-white/[0.06] text-[10px] font-semibold transition-colors focus-ring';
+const ACTION_CLASS = 'h-8 rounded-md border border-editor-border bg-glass-panel text-ink-muted hover:text-ink hover:bg-white/[0.06] text-xs font-semibold transition-colors focus-ring';
 
 export default function ClipTransformControls({ transform, onTransformChange }: ClipTransformControlsProps) {
   const t = transform || { x: 0, y: 0, scale: 1 };

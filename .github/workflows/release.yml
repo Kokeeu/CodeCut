@@ -435,15 +435,20 @@ jobs:
             exit 1
           fi
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          cat > "$NOTES_FILE" <<EOF
-          ## SiwoCut 9:16 ${TAG_NAME}
+          printf '## SiwoCut 9:16 %s\n\n' "$TAG_NAME" > "$NOTES_FILE"
+          cat >> "$NOTES_FILE" <<'EOF'
+          **Android ARM64** · El APK firmado termina en `-signed.apk` e incluye FFmpeg y FFprobe. También hay instaladores para Windows, macOS y Linux.
 
-          Instaladores nativos multiplataforma (Tauri v2 + Rust + TypeScript estricto) y APK Android ARM64 (offline con FFmpeg/MediaCodec).
+          ### Novedades
 
-          > **Cambio de nombre:** Codecut pasa a llamarse **SiwoCut**. En escritorio la biblioteca y las preferencias se migran solas al primer arranque y los archivos `.codecut` se siguen abriendo (el guardado nuevo usa `.siwocut`).
+          - Mis proyectos incluye portadas más grandes, búsqueda y vistas de lista y cuadrícula.
+          - El editor móvil tiene herramientas táctiles, cabezal centrado y ajustes al tocar Exportar.
+          - El guardado muestra el nombre y el destino. En escritorio se avisa de cambios pendientes antes de cerrar.
+          - Los proyectos `.siwocut` evitan duplicar imágenes repetidas. Se siguen abriendo archivos `.codecut`.
 
-          - Verifica la integridad de las descargas con \`SHA256SUMS.txt\`.
-          - Distribuido bajo licencia **GPL-3.0-only** (compatible con compilaciones GPL de FFmpeg + libx264; los binarios sidecar conservan sus licencias originales).
+          Codecut pasa a llamarse **SiwoCut**. En escritorio, la biblioteca y las preferencias se migran al primer arranque.
+
+          Verifica las descargas con `SHA256SUMS.txt`. SiwoCut se distribuye bajo licencia **GPL-3.0-only**. Los binarios incluidos conservan sus licencias originales.
           EOF
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then

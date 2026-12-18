@@ -98,7 +98,7 @@ function ToolButton({ onClick, disabled, title, children, danger = false }: Tool
       title={title}
       aria-label={title}
       className={[
-        'w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent transition-colors focus-ring',
+        'w-8 h-8 shrink-0 rounded-md inline-flex items-center justify-center border border-transparent transition-colors focus-ring',
         danger ? 'text-ink-muted hover:text-flare-soft hover:bg-flare/10 hover:border-flare/25' : 'text-ink-muted hover:text-ink hover:bg-white/5 hover:border-glass-border',
         'disabled:opacity-30 disabled:pointer-events-none',
       ].join(' ')}
@@ -129,13 +129,13 @@ export default function TransportBar({
   };
 
   return (
-    <div className="h-12 px-2.5 flex items-center gap-2 border-b border-glass-border bg-editor-panel/80 shrink-0">
-      <div className="flex items-center gap-1 min-w-0">
-        <div className="hidden sm:block min-w-16 mr-1">
-          <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">Línea de tiempo</div>
+    <div className="transport-strip h-12 px-2 flex items-center gap-1 border-b border-editor-border bg-editor-panel shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
+        <div className="transport-heading mr-1">
+          <div className="panel-label">Línea de tiempo</div>
           <div className="text-[10px] font-mono text-ink-subtle">{clipsCount} {clipsCount === 1 ? 'clip' : 'clips'}</div>
         </div>
-        <span className="hidden sm:block vdivider" />
+        <span className="transport-heading vdivider" />
         <ToolButton onClick={onSplit} title="Dividir clip (S)"><SplitIcon /></ToolButton>
         {onDuplicate && (
           <ToolButton onClick={onDuplicate} disabled={clipsCount === 0} title="Duplicar clip activo"><DuplicateIcon /></ToolButton>
@@ -143,7 +143,7 @@ export default function TransportBar({
         <ToolButton onClick={onDelete} disabled={!canDelete} title="Eliminar clip" danger><TrashIcon /></ToolButton>
       </div>
 
-      <div className="flex-1 flex items-center justify-center gap-1.5 min-w-0">
+      <div className="flex-1 flex items-center justify-center gap-1 shrink-0">
         {onStepFrame && (
           <ToolButton onClick={() => onStepFrame(-1)} disabled={isPlaying || clipsCount === 0} title="Fotograma anterior (←)">
             <StepFrameIcon direction={-1} />
@@ -154,7 +154,7 @@ export default function TransportBar({
           onClick={onPlayPause}
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
           aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-          className="w-10 h-10 rounded-xl inline-flex items-center justify-center bg-gradient-to-br from-signal via-accent to-accent-dim text-white shadow-glow-accent-sm hover:shadow-glow-accent hover:scale-105 transition-all focus-ring"
+          className="w-10 h-10 shrink-0 rounded-md inline-flex items-center justify-center primary-action focus-ring"
         >
           <PlayIcon paused={!isPlaying} />
         </button>
@@ -163,77 +163,46 @@ export default function TransportBar({
             <StepFrameIcon direction={1} />
           </ToolButton>
         )}
-        <PlaybackTime clips={clips} transitions={transitions} totalDuration={totalDuration} />
+        <div className="transport-clock"><PlaybackTime clips={clips} transitions={transitions} totalDuration={totalDuration} /></div>
       </div>
 
-      <div className="flex items-center justify-end gap-1 min-w-0">
-        {onTimelineZoomChange && (
-          <div className="flex md:hidden items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => stepZoom(-0.5)}
-              disabled={timelineZoom <= MIN_ZOOM}
-              title="Alejar línea de tiempo"
-              aria-label="Alejar línea de tiempo"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={() => stepZoom(0.5)}
-              disabled={timelineZoom >= MAX_ZOOM}
-              title="Acercar línea de tiempo"
-              aria-label="Acercar línea de tiempo"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring"
-            >
-              +
-            </button>
-            {onFitZoom && (
-              <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
-                <FitZoomIcon />
-              </ToolButton>
-            )}
-          </div>
+      <div className="transport-zoom flex items-center justify-end gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => stepZoom(-0.5)}
+          disabled={timelineZoom <= MIN_ZOOM}
+          title="Alejar línea de tiempo"
+          aria-label="Alejar línea de tiempo"
+          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
+        >
+          −
+        </button>
+        <RangeSlider
+          min={MIN_ZOOM}
+          max={MAX_ZOOM}
+          step={ZOOM_STEP}
+          value={timelineZoom}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onTimelineZoomChange?.(Number(event.target.value))}
+          className="flex-1 min-w-0"
+          aria-label="Zoom de la línea de tiempo"
+          title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
+        />
+        <button
+          type="button"
+          onClick={() => stepZoom(0.5)}
+          disabled={timelineZoom >= MAX_ZOOM}
+          title="Acercar línea de tiempo"
+          aria-label="Acercar línea de tiempo"
+          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
+        >
+          +
+        </button>
+        <span className="text-[10px] font-mono text-ink-muted transport-scale w-8 text-right tabular-nums shrink-0">{timelineZoom.toFixed(1)}×</span>
+        {onFitZoom && (
+          <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
+            <FitZoomIcon />
+          </ToolButton>
         )}
-        <div className="hidden md:flex items-center gap-1 w-44 lg:w-52">
-          <button
-            type="button"
-            onClick={() => stepZoom(-0.5)}
-            disabled={timelineZoom <= MIN_ZOOM}
-            title="Alejar línea de tiempo"
-            aria-label="Alejar línea de tiempo"
-            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
-          >
-            −
-          </button>
-          <RangeSlider
-            min={MIN_ZOOM}
-            max={MAX_ZOOM}
-            step={ZOOM_STEP}
-            value={timelineZoom}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => onTimelineZoomChange?.(Number(event.target.value))}
-            className="flex-1 min-w-0"
-            aria-label="Zoom de la línea de tiempo"
-            title="Zoom: Alt + rueda en Windows u Option ⌥ + rueda en Mac. Arriba amplía; abajo reduce."
-          />
-          <button
-            type="button"
-            onClick={() => stepZoom(0.5)}
-            disabled={timelineZoom >= MAX_ZOOM}
-            title="Acercar línea de tiempo"
-            aria-label="Acercar línea de tiempo"
-            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-xs font-mono text-ink-muted hover:text-ink hover:bg-white/5 disabled:opacity-30 transition-colors focus-ring shrink-0"
-          >
-            +
-          </button>
-          <span className="text-[10px] font-mono text-ink-muted w-8 text-right tabular-nums shrink-0">{timelineZoom.toFixed(1)}×</span>
-          {onFitZoom && (
-            <ToolButton onClick={onFitZoom} disabled={clipsCount === 0} title="Ajustar todo el proyecto en pantalla">
-              <FitZoomIcon />
-            </ToolButton>
-          )}
-        </div>
       </div>
     </div>
   );

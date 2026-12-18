@@ -67,7 +67,7 @@ class SiwoCutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     private val ioExecutor = Executors.newFixedThreadPool(4)
 
     companion object {
-        private const val MAX_PROJECT_TEXT_BYTES = 25L * 1024L * 1024L
+        private const val MAX_PROJECT_TEXT_BYTES = 32L * 1024L * 1024L
         private const val MAX_FILENAME_BYTES = 180
     }
 

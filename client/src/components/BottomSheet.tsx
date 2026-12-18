@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus.ts';
 
 export type BottomSheetSnap = 'half' | 'full';
 
@@ -16,35 +17,21 @@ interface DragState {
   basePx: number;
 }
 
-const SNAP_POINTS: Record<BottomSheetSnap, string> = {
-  half: '60vh',
-  full: '92vh',
-};
-
 const SNAP_RATIOS: Record<BottomSheetSnap, number> = {
   half: 0.6,
   full: 0.92,
 };
 
 export default function BottomSheet({ open, onClose, children, title, initialSnap = 'half' }: BottomSheetProps) {
-  const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useDialogFocus(open, onClose);
   const dragRef = useRef<DragState | null>(null);
   const [snap, setSnap] = useState<BottomSheetSnap>(initialSnap);
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   const onTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
     const measuredHeight = sheetRef.current?.getBoundingClientRect().height;
     const basePx = measuredHeight || (window.innerHeight * (SNAP_RATIOS[snap] || 0.6));
     dragRef.current = { startY: t.clientY, currentY: t.clientY, basePx };
-    setDragging(true);
   };
 
   const onTouchMove = (e: TouchEvent<HTMLDivElement>) => {
@@ -63,7 +50,6 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
     const delta = dragRef.current.startY - dragRef.current.currentY;
     const heightPx = parseFloat(sheetRef.current.style.height) || sheetRef.current.getBoundingClientRect().height;
     const vh = window.innerHeight || 1;
-    setDragging(false);
     if (delta > 100) {
       setSnap('full');
     } else if (delta < -100) {
@@ -106,29 +92,41 @@ export default function BottomSheet({ open, onClose, children, title, initialSna
       <div
         ref={sheetRef}
         role="dialog"
+        tabIndex={-1}
+        data-modal-open="true"
         aria-modal="true"
         aria-label={title || 'Inspector'}
         className={[
-          'absolute bottom-0 left-0 right-0 glass-floating rounded-t-2xl flex flex-col overflow-hidden animate-slide-in-bottom',
-          dragging ? '' : 'transition-[height] duration-200',
+          'absolute bottom-0 left-0 right-0 safe-area-bottom glass-floating rounded-t-2xl flex flex-col overflow-hidden animate-slide-in-bottom',
+          snap === 'full' ? 'h-[92dvh]' : 'h-[60dvh]',
         ].join(' ')}
-        style={{ height: SNAP_POINTS[snap] }}
       >
         <div
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
-          className="shrink-0 pt-2 pb-3 cursor-grab active:cursor-grabbing select-none"
+          onTouchCancel={() => {
+            dragRef.current = null;
+            if (sheetRef.current) sheetRef.current.style.height = '';
+          }}
+          className="shrink-0 pt-2 pb-2 cursor-grab active:cursor-grabbing select-none touch-none"
         >
           <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
         </div>
         {title && (
-          <div className="flex items-center justify-between px-4 pb-3 border-b border-white/5 shrink-0">
-            <h2 className="text-sm font-semibold text-ink">{title}</h2>
+          <div className="flex items-center gap-1 pl-4 pr-2 pb-1 border-b border-editor-border shrink-0">
+            <h2 className="panel-label flex-1">{title}</h2>
+            <button
+              type="button"
+              onClick={() => setSnap((value) => value === 'full' ? 'half' : 'full')}
+              className="min-h-11 px-2 rounded-md text-xs text-signal hover:bg-white/5 focus-ring"
+            >
+              {snap === 'full' ? 'Reducir' : 'Ampliar'}
+            </button>
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
+              className="w-11 h-11 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
               aria-label="Cerrar"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">

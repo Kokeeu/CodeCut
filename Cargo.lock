@@ -438,6 +438,7 @@ dependencies = [
  "codecut-engine-android",
  "codecut-engine-cli",
  "codecut-media-server",
+ "same-file",
  "serde",
  "serde_json",
  "specta",

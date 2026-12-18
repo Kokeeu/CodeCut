@@ -1,5 +1,6 @@
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import ExportButton from './ExportButton.tsx';
+import type { ExportJobController } from '../hooks/useExportJob.ts';
 import ProjectIO from './ProjectIO.tsx';
 import UndoRedoButtons from './UndoRedoButtons.tsx';
 import type { ProjectClip, ProjectMeta } from '../lib/projectDocument.ts';
@@ -10,6 +11,7 @@ import type { ProjectMediaFile, ProjectSessionState } from '../hooks/useProjectS
 import type { AutosaveStatus } from '../hooks/useProjectAutosave.ts';
 
 export interface TopBarProps {
+  exportJob: ExportJobController;
   projectSession: ProjectSessionState;
   onRenameProject: (nextName: string) => void;
   savingProject?: boolean;
@@ -54,23 +56,6 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-function LogoMark({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="logo-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#22d3ee" />
-          <stop offset="0.48" stopColor="#1688ff" />
-          <stop offset="1" stopColor="#0a66d8" />
-        </linearGradient>
-      </defs>
-      <path d="M5 2h12l5 5v12a3 3 0 01-3 3H5a3 3 0 01-3-3V5a3 3 0 013-3z" fill="url(#logo-grad)" />
-      <path d="M9 7.8l7.2 4.2L9 16.2V7.8z" fill="white" />
-      <path d="M18.2 3.2l2.6 2.6-2.6 1.1V3.2z" fill="#ff2d78" />
-    </svg>
-  );
-}
-
 function IconButton({ onClick, title, children, pressed, className = '' }: IconButtonProps) {
   return (
     <button
@@ -112,7 +97,7 @@ export default memo(function TopBar({
   projectSession, onRenameProject, savingProject,
   onSaveProject, onSaveProjectAs, onOpenProjectFile, onOpenProjects, onReset,
   files, clips, audioTrack = [], transitions, meta, totalDuration,
-  exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
+  exportJob, exportConfig, onExportConfigChange, canUndo, canRedo, onUndo, onRedo,
   onToggleLeftPanel, onToggleRightPanel, leftPanelOpen, rightPanelOpen,
   onOpenShortcuts, hasFiles, autosaveStatus,
 }: TopBarProps) {
@@ -136,7 +121,7 @@ export default memo(function TopBar({
   };
 
   return (
-    <header className="h-16 studio-topbar backdrop-blur-xl border-b flex items-center px-2.5 sm:px-5 gap-1.5 sm:gap-3 shrink-0 relative z-30">
+    <header className="h-14 studio-topbar border-b flex items-center px-2.5 xl:px-4 gap-1.5 xl:gap-3 shrink-0 relative z-30">
       {hasFiles && (
         <IconButton
           onClick={onToggleLeftPanel}
@@ -148,18 +133,9 @@ export default memo(function TopBar({
         </IconButton>
       )}
 
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="relative shrink-0">
-          <LogoMark size={28} />
-          <span className="absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full bg-signal border-2 border-editor-panel shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
-        </div>
-        <div className="hidden sm:flex flex-col leading-none">
-          <div className="flex items-baseline gap-1.5">
-            <span className="display-font text-[13px] font-bold tracking-[0.08em] text-ink">SIWOCUT</span>
-            <span className="text-[10px] text-signal font-mono tracking-[0.14em]">9:16</span>
-          </div>
-          <span className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">Estudio vertical</span>
-        </div>
+      <div className="flex items-center gap-2 shrink-0" aria-label="SiwoCut">
+        <span className="font-mono text-lg font-bold text-signal leading-none" aria-hidden="true">[▶]</span>
+        <span className={`display-font font-bold text-base tracking-wide ${hasFiles ? 'hidden lg:inline' : ''}`}>SiwoCut<span className="text-signal" aria-hidden="true">_</span></span>
       </div>
 
       {hasFiles && (
@@ -204,7 +180,7 @@ export default memo(function TopBar({
                 <span className="truncate">{projectSession.currentProjectName}</span>
                 {projectSession.isDirty && (
                   <span
-                    className="w-2 h-2 rounded-full bg-signal shrink-0 shadow-[0_0_6px_rgba(34,211,238,0.85)]"
+                    className="w-2 h-2 rounded-full bg-signal shrink-0"
                     title="Cambios sin guardar"
                     aria-label="Cambios sin guardar"
                   />
@@ -214,19 +190,11 @@ export default memo(function TopBar({
           </div>
           <div className="vdivider hidden sm:block" />
           <UndoRedoButtons canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
-          <div className="vdivider hidden lg:block" />
-          <div className="hidden lg:flex items-center gap-1.5 text-[10px] text-ink-muted">
-            <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
-              <span className="text-ink-muted uppercase tracking-wider">Medios</span>
-              <span className="ml-1.5 font-mono text-ink font-semibold">{files.length}</span>
-            </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
-              <span className="text-ink-muted uppercase tracking-wider">Clips</span>
-              <span className="ml-1.5 font-mono text-ink font-semibold">{clips.length}</span>
-            </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-accent/[0.08] border border-accent/20 font-mono text-signal font-semibold tabular-nums">
-              {formatTime(totalDuration)}
-            </div>
+          <div className="hidden 2xl:flex items-center gap-3 text-xs font-mono text-ink-muted">
+            <span>{files.length} {files.length === 1 ? 'medio' : 'medios'}</span>
+            <span aria-hidden="true">/</span>
+            <span>{clips.length} {clips.length === 1 ? 'clip' : 'clips'}</span>
+            <span className="text-signal">[{formatTime(totalDuration)}]</span>
           </div>
         </>
       )}
@@ -234,20 +202,20 @@ export default memo(function TopBar({
       <div className="flex-1" />
 
       {hasFiles && (
-        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-glass-panel border border-glass-border">
+        <div className="hidden xl:flex items-center gap-1.5 px-1 py-1.5">
           <span
             className={[
               'w-1.5 h-1.5 rounded-full',
               autosaveStatus === 'error'
                 ? 'bg-flare'
                 : !projectSession.isDirty && projectSession.lastSavedAt
-                  ? 'bg-emerald-400 shadow-[0_0_7px_rgba(52,211,153,0.65)]'
+                  ? 'bg-success'
                   : autosaveStatus === 'saved'
-                    ? 'bg-signal shadow-[0_0_7px_rgba(34,211,238,0.65)]'
+                    ? 'bg-signal'
                     : 'bg-ink-subtle',
             ].join(' ')}
           />
-          <span className="text-[10px] font-semibold text-ink-muted uppercase tracking-wider">
+          <span className="text-[11px] font-mono text-ink-muted">
             {autosaveStatus === 'error'
               ? 'Error al guardar'
               : !projectSession.isDirty && projectSession.lastSavedAt
@@ -271,23 +239,22 @@ export default memo(function TopBar({
         </IconButton>
       )}
 
-      <ProjectIO
-        hasFiles={hasFiles}
-        isDirty={projectSession.isDirty}
-        storageKind={projectSession.storageKind}
-        currentProjectPath={projectSession.currentProjectPath}
-        saving={savingProject}
-        onSave={onSaveProject}
-        onSaveAs={onSaveProjectAs}
-        onOpenFile={onOpenProjectFile}
-        onOpenProjects={onOpenProjects}
-        onReset={hasFiles ? onReset : undefined}
-      />
-
       {hasFiles && (
         <>
+          <ProjectIO
+            hasFiles={hasFiles}
+            isDirty={projectSession.isDirty}
+            storageKind={projectSession.storageKind}
+            currentProjectPath={projectSession.currentProjectPath}
+            saving={savingProject}
+            onSave={onSaveProject}
+            onSaveAs={onSaveProjectAs}
+            onOpenFile={onOpenProjectFile}
+            onOpenProjects={onOpenProjects}
+            onReset={onReset}
+          />
           <div className="vdivider hidden sm:block" />
-          <ExportButton files={files} clips={clips} audioTrack={audioTrack} transitions={transitions} meta={meta} exportConfig={exportConfig} onExportConfigChange={onExportConfigChange} />
+          <ExportButton exportJob={exportJob} files={files} clips={clips} audioTrack={audioTrack} transitions={transitions} meta={meta} exportConfig={exportConfig} onExportConfigChange={onExportConfigChange} />
           <IconButton
             onClick={onToggleRightPanel}
             title={rightPanelOpen ? 'Cerrar inspector' : 'Abrir inspector'}

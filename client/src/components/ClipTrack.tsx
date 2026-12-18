@@ -107,25 +107,9 @@ const TrackPlayhead = memo(function TrackPlayhead({ clips, transitions, timeline
   );
 });
 
-function formatCenterTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00.0';
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  const tenths = Math.floor((seconds % 1) * 10);
-  return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
+function CenterPlayhead() {
+  return <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 bg-white pointer-events-none z-40" aria-hidden="true" />;
 }
-
-const CenterPlayhead = memo(function CenterPlayhead({ clips, transitions }: TrackPlayheadProps) {
-  const currentGlobalTime = usePlaybackGlobalTime(clips, transitions);
-  return (
-    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 pointer-events-none z-40" aria-hidden="true">
-      <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-white" style={{ boxShadow: '0 0 8px rgba(255,255,255,0.65)' }} />
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-white text-black text-[9px] font-mono font-semibold tabular-nums whitespace-nowrap">
-        {formatCenterTime(currentGlobalTime)}
-      </div>
-    </div>
-  );
-});
 
 const ClipSeam = memo(function ClipSeam({
   index,
@@ -617,7 +601,7 @@ const ClipTrack = forwardRef<HTMLDivElement, ClipTrackProps>(function ClipTrack(
         </SortableContext>
       </DndContext>
       {centerEnabled && (
-        <CenterPlayhead clips={clips} transitions={transitions} timelineZoom={timelineZoom} />
+        <CenterPlayhead />
       )}
     </div>
   );

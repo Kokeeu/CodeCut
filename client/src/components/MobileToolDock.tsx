@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import BottomSheet from './BottomSheet.tsx';
 
 export type MobileDockContext = 'root' | 'clip' | 'text' | 'image' | 'audio';
 export type MobileRootToolId = 'edit' | 'audio' | 'text' | 'stickers' | 'overlay' | 'templates' | 'adjust' | 'canvas' | 'media';
@@ -29,7 +30,7 @@ const ROOT_TOOLS: Array<{ id: MobileRootToolId; label: string; icon: ReactNode }
   { id: 'audio', label: 'Audio', icon: icon(<><path d="M7 15V6l8-1.5V13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="5" cy="15" r="2" stroke="currentColor" strokeWidth="1.4" /><circle cx="13" cy="13" r="2" stroke="currentColor" strokeWidth="1.4" /></>) },
   { id: 'text', label: 'Texto', icon: icon(<path d="M4 4.5h12M10 4.5v11M7.5 15.5h5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />) },
   { id: 'stickers', label: 'Stickers', icon: icon(<><rect x="2.5" y="3.5" width="15" height="13" rx="2.2" stroke="currentColor" strokeWidth="1.4" /><circle cx="7" cy="7.5" r="1.4" fill="currentColor" /><path d="M3.5 14l4.2-3.5 2.8 2.2 3-3 4 4.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></>) },
-  { id: 'overlay', label: 'Superposición', icon: icon(<><rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.4" /><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="#161618" stroke="currentColor" strokeWidth="1.4" /></>) },
+  { id: 'overlay', label: 'Superponer', icon: icon(<><rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.4" /><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="#161618" stroke="currentColor" strokeWidth="1.4" /></>) },
   { id: 'templates', label: 'Plantillas', icon: icon(<><rect x="2.5" y="2.5" width="6" height="6" rx="1.4" stroke="currentColor" strokeWidth="1.4" /><rect x="11.5" y="2.5" width="6" height="6" rx="1.4" stroke="currentColor" strokeWidth="1.4" /><rect x="2.5" y="11.5" width="6" height="6" rx="1.4" stroke="currentColor" strokeWidth="1.4" /><path d="M14.5 11.5v6M11.5 14.5h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></>) },
   { id: 'adjust', label: 'Ajustar', icon: icon(<><path d="M3 6h9M16 6h1M3 10h3M10 10h7M3 14h11M18 14h-1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="14" cy="6" r="2" stroke="currentColor" strokeWidth="1.4" /><circle cx="8" cy="10" r="2" stroke="currentColor" strokeWidth="1.4" /><circle cx="16" cy="14" r="2" stroke="currentColor" strokeWidth="1.4" /></>) },
   { id: 'canvas', label: 'Lienzo', icon: icon(<><rect x="5" y="2.5" width="10" height="15" rx="2" stroke="currentColor" strokeWidth="1.4" /><path d="M5 6.5h10M5 13.5h10" stroke="currentColor" strokeWidth="1.2" opacity="0.65" /></>) },
@@ -89,29 +90,30 @@ function DockButton({ item, onClick }: { item: DockItem; onClick: () => void }) 
       title={item.label}
       aria-label={item.label}
       className={[
-        'touch-target-dock shrink-0 w-[62px] min-h-[56px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors focus-ring',
+        'touch-target-dock shrink-0 min-w-[66px] w-max min-h-[56px] px-2 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors focus-ring',
         item.danger ? 'text-flare-soft hover:bg-flare/10' : 'text-white/80 hover:text-white hover:bg-white/[0.07]',
       ].join(' ')}
     >
       {item.icon}
-      <span className="max-w-full truncate text-[11px] font-medium leading-none">{item.label}</span>
+      <span className="whitespace-nowrap text-xs font-medium leading-none">{item.label}</span>
     </button>
   );
 }
 
 export default function MobileToolDock({ context, onRootTool, onContextAction, onBack }: MobileToolDockProps) {
   const isRoot = context === 'root';
+  const [showAll, setShowAll] = useState(false);
   return (
-    <nav className="shrink-0 bg-black border-t border-white/10 relative z-20" aria-label={isRoot ? 'Herramientas de edición' : `Herramientas de ${CONTEXT_LABELS[context]}`}>
-      <div className="flex items-stretch overflow-x-auto no-scrollbar px-1 py-1">
+    <nav className="flex shrink-0 bg-editor-panel border-t border-editor-border" aria-label={isRoot ? 'Herramientas de edición' : `Herramientas de ${CONTEXT_LABELS[context]}`}>
+      <div key={context} className={`flex flex-1 items-stretch overflow-x-auto no-scrollbar py-1 ${isRoot ? 'mobile-tools' : ''}`}>
         {!isRoot && (
-          <div className="sticky left-0 z-10 shrink-0 bg-black pr-1 mr-1 border-r border-white/10 flex">
+          <div className="sticky left-0 z-10 shrink-0 bg-editor-panel pr-1 mr-1 border-r border-white/10 flex">
             <button
               type="button"
               onClick={onBack}
               title="Volver a las herramientas"
               aria-label="Volver a las herramientas"
-              className="touch-target-dock shrink-0 w-[52px] min-h-[56px] rounded-xl flex flex-col items-center justify-center gap-1 text-accent hover:bg-white/[0.07] transition-colors focus-ring"
+              className="touch-target-dock shrink-0 w-[52px] min-h-[56px] rounded-xl flex flex-col items-center justify-center gap-1 text-signal hover:bg-white/[0.07] transition-colors focus-ring"
             >
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path d="M12.5 4L7 10l5.5 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -128,6 +130,31 @@ export default function MobileToolDock({ context, onRootTool, onContextAction, o
             <DockButton key={item.id} item={item} onClick={() => onContextAction(item.id as MobileContextActionId)} />
           ))}
       </div>
+      {isRoot && (
+        <>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={showAll}
+            aria-label="Más herramientas"
+            onClick={() => setShowAll(true)}
+            className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-l border-editor-border text-signal focus-ring"
+          >
+            <span aria-hidden="true" className="font-mono text-sm leading-[21px]">[...]</span>
+            <span className="text-xs font-medium leading-none">Más</span>
+          </button>
+          <BottomSheet open={showAll} onClose={() => setShowAll(false)} title="Todas las herramientas">
+            <div className="grid grid-cols-3 justify-items-center gap-y-3 px-1 pt-3">
+              {ROOT_TOOLS.map((tool) => (
+                <DockButton key={tool.id} item={tool} onClick={() => {
+                  setShowAll(false);
+                  onRootTool(tool.id);
+                }} />
+              ))}
+            </div>
+          </BottomSheet>
+        </>
+      )}
     </nav>
   );
 }

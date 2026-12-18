@@ -113,7 +113,9 @@ pub async fn save_project_file(
         };
         let destination: PathBuf = file_path.into_path().map_err(crate::errors::public_error)?;
         let destination_for_write = destination.clone();
+        let protected = state.protected_media_paths()?;
         tauri::async_runtime::spawn_blocking(move || {
+            crate::paths::check_output_path(&destination_for_write, &protected)?;
             write_file_atomic(&destination_for_write, contents.as_bytes())
         })
         .await
@@ -165,7 +167,9 @@ pub async fn write_project_path(
                     .to_string(),
             );
         };
+        let protected = state.protected_media_paths()?;
         tauri::async_runtime::spawn_blocking(move || {
+            crate::paths::check_output_path(&authorized_target, &protected)?;
             write_file_atomic(&authorized_target, contents.as_bytes())
         })
         .await

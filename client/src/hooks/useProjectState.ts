@@ -62,6 +62,7 @@ import {
   type ClipImageLayer,
 } from '../lib/imageLayers.ts';
 import { measureImageDimensions } from '../lib/imageLayerOverlay.ts';
+import { packProjectImages, unpackProjectImages } from '../lib/projectImages.ts';
 import type { ExportConfig } from '../lib/exportSettings.ts';
 import { invalidateFrameCache, registerTimelineMediaCache } from '../lib/timelineThumbnails.ts';
 import { getPlaybackClock, setPlaybackClock } from '../lib/playbackClock.ts';
@@ -178,6 +179,7 @@ export interface ProjectImageAssetSummary {
 
 export interface SavedProjectData {
   version?: string;
+  imageAssets?: string[];
   projectId?: string;
   name?: string;
   createdAt?: number;
@@ -430,7 +432,7 @@ async function hydrateCollaborativeAssets(projectId: string, data: SavedProjectD
     }
   }
 
-  const assetCache = new Map<string, string | null>();
+  const assetCache = new Map<string, Promise<string | null>>();
   let changedClips = false;
   const nextClips = await Promise.all((data.clips || []).map(async (clip) => {
     const layers = clip.imageLayers;
@@ -439,13 +441,12 @@ async function hydrateCollaborativeAssets(projectId: string, data: SavedProjectD
     const nextLayers = await Promise.all(layers.map(async (layer) => {
       if (typeof layer.src === 'string' && layer.src.startsWith('asset:')) {
         const fileAssetId = layer.src.slice('asset:'.length);
-        let restored: string | null;
-        if (assetCache.has(fileAssetId)) {
-          restored = assetCache.get(fileAssetId) ?? null;
-        } else {
-          restored = await backend.project.loadProjectAsset(projectId, fileAssetId).catch(() => null);
-          assetCache.set(fileAssetId, restored);
+        let pending = assetCache.get(fileAssetId);
+        if (!pending) {
+          pending = backend.project.loadProjectAsset(projectId, fileAssetId).catch(() => null);
+          assetCache.set(fileAssetId, pending);
         }
+        const restored = await pending;
         if (restored) {
           clipChanged = true;
           return { ...layer, src: restored };
@@ -475,7 +476,7 @@ function buildImageLayerAssetFileId(assetId: string): string {
 
 async function offloadImageLayerAssets(projectId: string, data: SavedProjectData): Promise<SavedProjectData> {
   if (!Array.isArray(data.clips) || data.clips.length === 0) return data;
-  const savedRefs = new Map<string, string>();
+  const savedRefs = new Map<string, Promise<string | null>>();
   let changed = false;
   const nextClips = await Promise.all(data.clips.map(async (clip) => {
     const layers = clip.imageLayers;
@@ -484,16 +485,14 @@ async function offloadImageLayerAssets(projectId: string, data: SavedProjectData
     const nextLayers = await Promise.all(layers.map(async (layer) => {
       if (typeof layer.src === 'string' && layer.src.startsWith('data:image/')) {
         const fileAssetId = buildImageLayerAssetFileId(layer.assetId || layer.id);
-        let ref = savedRefs.get(fileAssetId);
-        if (!ref) {
-          try {
-            await backend.project.saveProjectAsset(projectId, fileAssetId, layer.src);
-            ref = `asset:${fileAssetId}`;
-            savedRefs.set(fileAssetId, ref);
-          } catch {
-            return layer;
-          }
+        let pending = savedRefs.get(fileAssetId);
+        if (!pending) {
+          pending = backend.project.saveProjectAsset(projectId, fileAssetId, layer.src)
+            .then(() => `asset:${fileAssetId}`, () => null);
+          savedRefs.set(fileAssetId, pending);
         }
+        const ref = await pending;
+        if (!ref) return layer;
         clipChanged = true;
         return { ...layer, src: ref };
       }
@@ -578,14 +577,14 @@ export default function useProjectState() {
     lastSavedAt,
   }), [projectInfo.projectId, projectInfo.name, currentProjectPath, storageKind, isDirty, lastSavedAt]);
 
-  const setProjectName = useCallback((nextName: string) => {
+  const setProjectName = useCallback((nextName: string, options?: { saved: boolean }) => {
     const trimmed = nextName.trim() || 'Proyecto sin título';
     setProjectInfo((current) => {
       const next = { ...current, name: trimmed, updatedAt: Date.now() };
       projectInfoRef.current = next;
       return next;
     });
-    setIsDirty(true);
+    if (!options?.saved) setIsDirty(true);
   }, []);
 
   const markDirty = useCallback(() => {
@@ -1623,7 +1622,7 @@ export default function useProjectState() {
     setSelectedImageId(null);
   }, [files, undo, setActiveClip, setSelectedTextId, setSelectedAudioClipId, setSelectedImageId]);
 
-  const handleSaveProject = useCallback((exportConfig?: ExportConfig): SavedProjectData => {
+  const handleSaveProject = useCallback((exportConfig?: ExportConfig, saveName?: string): SavedProjectData => {
     const fileNames: Record<string, string> = {};
     files.forEach((f) => { fileNames[f.id] = f.name; });
     const now = Date.now();
@@ -1634,7 +1633,7 @@ export default function useProjectState() {
     return {
       version: PROJECT_VERSION,
       projectId: nextInfo.projectId,
-      name: nextInfo.name,
+      name: saveName?.trim() || nextInfo.name,
       createdAt: nextInfo.createdAt,
       updatedAt: nextInfo.updatedAt,
       ...(exportConfig ? { exportConfig } : {}),
@@ -1692,7 +1691,7 @@ export default function useProjectState() {
       })),
       transitions: transitions.map((t) => ({ type: t.type, durationSec: t.durationSec })),
     };
-  }, [files, clips, transitions, meta]);
+  }, [files, clips, audioTrack, transitions, meta]);
 
   const applyLoadedProject = useCallback((data: SavedProjectData, loadedFiles: ProjectMediaFile[]) => {
     const fileIdSet = new Set(loadedFiles.map((f) => f.id));
@@ -2045,11 +2044,6 @@ export default function useProjectState() {
     options?: RestoreProjectOptions,
   ) => {
     if (!data) return;
-    filesRef.current.forEach((file) => {
-      releaseNative(file);
-      revokeMediaUrls(file);
-    });
-
     const nativeById = await resolveNativeFiles(data.files || []);
     const newFiles: ProjectMediaFile[] = [];
     for (const f of data.files || []) {
@@ -2105,7 +2099,12 @@ export default function useProjectState() {
     currentProjectPathRef.current = nextPath;
     setCurrentProjectPath(nextPath);
     setIsDirty(true);
+    setLastSavedAt(null);
 
+    filesRef.current.forEach((file) => {
+      releaseNative(file);
+      revokeMediaUrls(file);
+    });
     filesRef.current = newFiles;
     setFiles(newFiles);
     const restoredClips = (data.clips || []).map((c) => (
@@ -2134,8 +2133,9 @@ export default function useProjectState() {
     exportConfig: ExportConfig | undefined,
     totalDuration: number,
     coverDataUrl?: string | null,
+    saveName?: string,
   ) => {
-    const raw = handleSaveProject(exportConfig);
+    const raw = handleSaveProject(exportConfig, saveName);
     const projectId = raw.projectId || projectInfoRef.current.projectId;
     const withOffloadedAvatars = await offloadCollaborativeAssets(projectId, raw);
     const libraryDoc = await offloadImageLayerAssets(projectId, withOffloadedAvatars);
@@ -2143,7 +2143,7 @@ export default function useProjectState() {
     const summary = await backend.project.saveLibraryProject({
       id: projectId,
       name: raw.name || projectInfoRef.current.name,
-      contents: JSON.stringify(libraryDoc),
+      contents: JSON.stringify(packProjectImages(libraryDoc)),
       clipCount: clips.length,
       durationSec: Math.max(0, totalDuration),
       updatedAt,
@@ -2164,9 +2164,13 @@ export default function useProjectState() {
     exportConfig: ExportConfig | undefined,
     totalDuration: number,
     forceSaveAs = false,
+    saveName?: string,
   ): Promise<string | null> => {
-    const raw = handleSaveProject(exportConfig);
-    const json = JSON.stringify(raw, null, 2);
+    const raw = handleSaveProject(exportConfig, saveName);
+    const json = JSON.stringify(packProjectImages(raw));
+    if (new Blob([json]).size > 32 * 1024 * 1024) {
+      throw new Error('El archivo supera los 32 MiB. Reduce el tamaño de las imágenes o guarda en la biblioteca.');
+    }
     const updatedAt = raw.updatedAt || Date.now();
     const projectId = raw.projectId || projectInfoRef.current.projectId;
     const projectName = raw.name || projectInfoRef.current.name;
@@ -2220,9 +2224,10 @@ export default function useProjectState() {
     if (!isValidProjectData(parsed)) {
       throw new Error('Archivo de proyecto inválido.');
     }
-    const hydrated = storage === 'library' && parsed.projectId
-      ? await hydrateCollaborativeAssets(parsed.projectId, parsed)
-      : parsed;
+    const expanded = unpackProjectImages(parsed);
+    const hydrated = storage === 'library' && expanded.projectId
+      ? await hydrateCollaborativeAssets(expanded.projectId, expanded)
+      : expanded;
     await handleLoadProject(hydrated, {
       ...options,
       fileName: opened.name,

@@ -66,7 +66,7 @@ export default function TimelineDock({
       const rect = scrollContainer.getBoundingClientRect();
       const padding = parseFloat(getComputedStyle(scrollContainer).paddingLeft) || 0;
       const rawPointerX = Math.max(0, Math.min(scrollContainer.clientWidth, event.clientX - rect.left - scrollContainer.clientLeft) - padding);
-      const pointerX = isMobile ? scrollContainer.clientWidth / 2 : rawPointerX;
+      const pointerX = isMobile ? 0 : rawPointerX;
       const scrollLeft = pendingScrollRef.current ?? scrollContainer.scrollLeft;
       pendingScrollRef.current = getZoomScrollLeft(scrollLeft, pointerX, zoom, nextZoom);
       zoomRef.current = nextZoom;
@@ -103,7 +103,7 @@ export default function TimelineDock({
       const rect = scrollContainer.getBoundingClientRect();
       const padding = parseFloat(getComputedStyle(scrollContainer).paddingLeft) || 0;
       const rawPointerX = Math.max(0, Math.min(scrollContainer.clientWidth, midX - rect.left - scrollContainer.clientLeft) - padding);
-      const pointerX = isMobile ? scrollContainer.clientWidth / 2 : rawPointerX;
+      const pointerX = isMobile ? 0 : rawPointerX;
       const scrollLeft = pendingScrollRef.current ?? scrollContainer.scrollLeft;
       pendingScrollRef.current = getZoomScrollLeft(scrollLeft, pointerX, zoom, nextZoom);
       zoomRef.current = nextZoom;

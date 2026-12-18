@@ -84,6 +84,8 @@ export interface PropertiesPanelProps {
   files: ProjectMediaFile[];
   onClose?: () => void;
   embedded?: boolean;
+  clipTool?: 'audio' | 'overlay' | null;
+  onImportAudio?: () => void;
 }
 
 function ChevronIcon() {
@@ -133,26 +135,25 @@ function InspectorSection({ title, eyebrow, badge, children, defaultOpen = false
   const [open, setOpen] = useState(defaultOpen);
   return (
     <details
-      className="inspector-section group rounded-xl bg-glass-panel border border-glass-border shadow-inset-glass overflow-hidden"
+      className="inspector-section rounded-md bg-glass-panel border border-editor-border overflow-hidden"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="h-10 px-3 flex items-center gap-2 cursor-pointer select-none list-none text-ink hover:bg-white/[0.03] transition-colors focus-ring">
-        <span className="w-1.5 h-1.5 rounded-full bg-signal/80 shadow-[0_0_7px_rgba(34,211,238,0.55)] shrink-0" />
-        <span className="flex-1 min-w-0 flex items-center gap-1.5 truncate">
-          <span className="text-[10px] font-bold uppercase tracking-[0.12em] truncate">{title}</span>
+      <summary className="min-h-11 px-3 flex items-center gap-2 cursor-pointer select-none list-none text-ink hover:bg-white/[0.04] transition-colors focus-ring">
+        <span aria-hidden="true" className="font-mono text-xs text-signal shrink-0">{open ? '[-]' : '[+]'}</span>
+        <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-1.5 py-1">
+          <span className="text-[13px] font-semibold">{title}</span>
           {eyebrow && (
-            <span className="text-[10px] font-mono text-ink-subtle uppercase tracking-wider shrink-0">
+            <span className="text-[11px] font-mono text-ink-muted truncate">
               · {eyebrow}
             </span>
           )}
         </span>
         {badge && (
-          <span className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/25 text-[10px] font-mono font-semibold text-signal shrink-0">
+          <span className="max-w-[42%] truncate px-1.5 py-0.5 rounded bg-accent/15 border border-accent/25 text-[11px] font-mono font-semibold text-signal shrink-0">
             {badge}
           </span>
         )}
-        <span className="text-ink-muted transition-transform duration-200 group-open:rotate-180 shrink-0"><ChevronIcon /></span>
       </summary>
       <div className="px-3 pb-3 pt-1.5 border-t border-glass-border/70">{children}</div>
     </details>
@@ -573,7 +574,7 @@ function SelectedTextEditor({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 animate-fade-in">
+    <div className="flex flex-col gap-1.5 animate-fade-in">
       <InspectorSection title="Contenido" eyebrow={text.dataLabel || 'Texto'} defaultOpen>
         <TextContentInput
           key={text.id}
@@ -1284,6 +1285,8 @@ export default memo(function PropertiesPanel({
   files,
   onClose,
   embedded,
+  clipTool,
+  onImportAudio,
 }: PropertiesPanelProps) {
   const texts = activeClip?.texts || [];
   const imageLayers = activeClip?.imageLayers || [];
@@ -1297,14 +1300,30 @@ export default memo(function PropertiesPanel({
     onMetaChange((prev) => ({ ...prev, [key]: value }))
   );
 
+  const audioControls = activeClip && (
+    <AudioPanel
+      audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0, normalize: false }}
+      onChange={onAudioChange}
+      onApplyNormalizeAll={onApplyAudioNormalizeAll}
+      canApplyAll={clips.length > 1}
+    />
+  );
+  const overlayControls = activeClip && (
+    <PipPicker
+      pip={activeClip.pip || { enabled: false, fileId: null, position: 'bottom-right', size: 30, opacity: 1, border: true, borderWidth: 4, borderRadius: 8 }}
+      files={files}
+      onChange={onPipChange}
+    />
+  );
+
   return (
-    <aside className="w-full h-full flex flex-col studio-sidebar backdrop-blur-xl border-l border-glass-border shrink-0">
-      <div className="h-14 px-3.5 flex items-center gap-3 border-b border-glass-border shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-gradient-accent-soft border border-accent/20 flex items-center justify-center text-signal font-mono text-[10px] font-bold">
-          {selectedText ? 'TXT' : selectedImage ? 'IMG' : selectedAudioClip ? 'AUD' : activeClip ? String(activeClipIndex + 1).padStart(2, '0') : '--'}
+    <aside className={`w-full h-full flex flex-col studio-sidebar ${embedded ? '' : 'border-l border-editor-border'}`}>
+      <div className="h-12 px-3.5 hidden md:flex items-center gap-3 border-b border-editor-border shrink-0">
+        <div aria-hidden="true" className="text-signal font-mono text-xs font-bold">
+          [{selectedText ? 'TXT' : selectedImage ? 'IMG' : selectedAudioClip ? 'AUD' : activeClip ? String(activeClipIndex + 1).padStart(2, '0') : '--'}]
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">Inspector</div>
+          <div className="panel-label">Inspector</div>
           <div className="text-xs font-semibold text-ink truncate">
             {selectedText ? 'Texto seleccionado' : selectedImage ? 'Imagen / sticker' : selectedAudioClip ? 'Pista de audio' : activeClip ? `Clip ${activeClipIndex + 1}` : 'Sin selección'}
           </div>
@@ -1314,11 +1333,11 @@ export default memo(function PropertiesPanel({
         )}
       </div>
 
-      {activeClip && (
+      {activeClip && !clipTool && !selectedAudioClip && !selectedImage && (
         <div className="px-3 py-2 border-b border-glass-border bg-black/10 shrink-0">
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="text-[10px] text-ink-muted truncate" title={activeFile?.name || ''}>{activeFile?.name || 'Clip sin medio'}</span>
-            {selectedText && <button type="button" onClick={() => onSelectText(null)} className="text-[10px] font-semibold text-signal hover:text-ink focus-ring rounded px-1">Volver al clip</button>}
+            <span className="text-xs text-ink-muted truncate" title={activeFile?.name || ''}>{activeFile?.name || 'Clip sin medio'}</span>
+            {selectedText && <button type="button" onClick={() => onSelectText(null)} className="shrink-0 text-xs font-semibold text-signal hover:text-ink focus-ring rounded px-1">Volver al clip</button>}
           </div>
           <TextPicker
             clipId={activeClip.id}
@@ -1332,7 +1351,7 @@ export default memo(function PropertiesPanel({
       )}
 
       <div className="flex-1 overflow-y-auto p-3 scrollbar-thin">
-        {rankingEnabled && (
+        {rankingEnabled && !clipTool && (
           <div className="mb-3 rounded-xl border border-accent/25 bg-accent/[0.07] p-3">
             <button type="button" onClick={onOpenTopData} className="w-full rounded-lg border border-accent/30 bg-accent/15 px-3 py-2 text-xs font-semibold text-signal hover:bg-accent/25 focus-ring">Datos del Top · editar todas las canciones</button>
             <p className="mt-2 text-[10px] text-ink-muted">Título, participantes, autocompletado y notas en una sola tabla.</p>
@@ -1392,6 +1411,21 @@ export default memo(function PropertiesPanel({
             onSyncContentToAll={onSyncTextContentToAll ? () => onSyncTextContentToAll(selectedText.id) : undefined}
             canApplyStyleToAll={Boolean(selectedText.dataKey || selectedText.copyGroupId || selectedText.themeRole)}
           />
+        ) : clipTool === 'audio' ? (
+          <div className="space-y-3">
+            {onImportAudio && (
+              <button type="button" onClick={onImportAudio} className="primary-action w-full min-h-11 rounded-md text-sm font-semibold focus-ring">
+                <span aria-hidden="true" className="font-mono">[+] </span>Añadir música o sonido
+              </button>
+            )}
+            <h3 className="text-sm font-semibold text-ink">Audio del video</h3>
+            {audioControls}
+          </div>
+        ) : clipTool === 'overlay' ? (
+          <div className="space-y-3">
+            <p className="text-sm text-ink-muted">Coloca otro video encima del clip actual y ajusta su tamaño y posición.</p>
+            {overlayControls}
+          </div>
         ) : (() => {
           const clipCropped = hasCrop(normalizeCrop(activeClip.crop));
           const clipSpeed = Number(activeClip.speed) || 1;
@@ -1410,7 +1444,7 @@ export default memo(function PropertiesPanel({
           const trimBadge = `${trimMinutes}:${trimSeconds}`;
           const bgSpec = resolveProjectBackground(meta);
           const canvasBadge = bgSpec.mode === 'blur'
-            ? `Blur ${meta.blur ?? 30}`
+            ? `Desenfoque ${meta.blur ?? 30}`
             : bgSpec.mode === 'solid'
               ? 'Sólido'
               : bgSpec.mode === 'gradient'
@@ -1424,7 +1458,7 @@ export default memo(function PropertiesPanel({
           const currentPhase = activeClip.templatePhase || 'main';
 
           return (
-            <div className="flex flex-col gap-2.5 animate-fade-in">
+            <div className="flex flex-col gap-1.5 animate-fade-in">
               {(meta?.templateId || activeClip.templatePhase) && onChangeClipPhase && (
                 <div className="p-2.5 rounded-xl bg-glass-panel border border-glass-border flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
@@ -1479,19 +1513,14 @@ export default memo(function PropertiesPanel({
               )}
 
               <InspectorSection title="Audio" badge={audioBadge} defaultOpen>
-                <AudioPanel
-                  audio={activeClip.audio || { volume: 1, mute: false, fadeIn: 0, fadeOut: 0, normalize: false }}
-                  onChange={onAudioChange}
-                  onApplyNormalizeAll={onApplyAudioNormalizeAll}
-                  canApplyAll={clips.length > 1}
-                />
+                {audioControls}
               </InspectorSection>
 
               <InspectorSection title="Velocidad" badge={clipSpeed !== 1 ? `${clipSpeed}×` : undefined}>
                 <SpeedPicker speed={clipSpeed} onChange={onSpeedChange} />
               </InspectorSection>
 
-              <InspectorSection title="Recorte de encuadre" eyebrow="Bordes" badge={clipCropped ? 'Activo' : undefined}>
+              <InspectorSection title="Recortar bordes" badge={clipCropped ? 'Activo' : undefined}>
                 <ClipCropControls
                   clip={activeClip}
                   file={activeFile}
@@ -1502,12 +1531,12 @@ export default memo(function PropertiesPanel({
                 />
               </InspectorSection>
 
-              <InspectorSection title="Recorte temporal" eyebrow="Tiempo" badge={trimBadge}>
+              <InspectorSection title="Inicio y fin del clip" badge={trimBadge}>
                 {activeFile ? <ClipTrim clip={activeClip} file={activeFile} onChange={onTrimChange} onSeek={onSeek} /> : <p className="text-[10px] text-ink-muted">El archivo de este clip no está disponible.</p>}
               </InspectorSection>
 
-              <InspectorSection title="Imagen sobre imagen" eyebrow="PIP" badge={activeClip.pip?.enabled ? 'Activo' : undefined}>
-                <PipPicker pip={activeClip.pip || { enabled: false, fileId: null, position: 'bottom-right', size: 30, opacity: 1, border: true, borderWidth: 4, borderRadius: 8 }} files={files} onChange={onPipChange} />
+              <InspectorSection title="Superponer video" badge={activeClip.pip?.enabled ? 'Activo' : undefined}>
+                {overlayControls}
               </InspectorSection>
 
               {rankingEnabled && (
@@ -1582,7 +1611,6 @@ export default memo(function PropertiesPanel({
           );
         })()}
       </div>
-      {!embedded && <div className="h-0.5 bg-gradient-to-r from-transparent via-flare/60 to-transparent shrink-0" />}
     </aside>
   );
 });

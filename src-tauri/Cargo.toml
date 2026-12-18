@@ -33,6 +33,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 codecut-engine-cli = { path = "../crates/codecut-engine-cli" }
+same-file = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 codecut-engine-android = { path = "../crates/codecut-engine-android" }

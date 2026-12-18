@@ -414,10 +414,10 @@ const ClipBlock = memo(function ClipBlock({
       {...listeners}
       onClick={handleClick}
       className={[
-        'relative h-[88px] max-md:h-[76px] rounded-xl overflow-hidden cursor-pointer select-none border-2 shrink-0',
+        'relative h-[88px] max-md:h-[76px] rounded-md overflow-hidden cursor-pointer select-none border-2 shrink-0',
         'transition-[border-color,box-shadow] duration-150 group',
         isActive
-          ? 'border-accent shadow-glow-accent ring-1 ring-accent/35'
+          ? 'border-accent ring-1 ring-signal/50'
           : 'border-glass-border hover:border-white/30',
         'bg-editor-panel',
       ].join(' ')}
@@ -530,7 +530,7 @@ const ClipBlock = memo(function ClipBlock({
             </span>
           )}
           <div className={[
-            'transition-opacity duration-150 flex items-center gap-0.5 pointer-events-none',
+            'transition-opacity duration-150 hidden md:flex items-center gap-0.5 pointer-events-none',
             isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100',
           ].join(' ')}>
             {onDuplicate && (

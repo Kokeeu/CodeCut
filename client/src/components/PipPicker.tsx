@@ -21,7 +21,7 @@ export const PIP_POSITIONS: PipPositionOption[] = [
   { value: 'bottom-right', label: 'Inferior derecha' },
 ];
 
-const OPTION_BASE = 'rounded-lg border text-[10px] font-semibold transition-colors focus-ring';
+const OPTION_BASE = 'rounded-lg border text-[11px] font-semibold transition-colors focus-ring';
 const OPTION_ACTIVE = 'bg-accent/15 border-accent/35 text-signal';
 const OPTION_IDLE = 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink';
 
@@ -37,13 +37,13 @@ export default function PipPicker({ pip, files, onChange }: PipPickerProps) {
 
   const set = <K extends keyof PipSpec>(key: K, val: PipSpec[K]) => onChange({ ...DEFAULT_PIP, ...(pip || {}), [key]: val });
 
-  const availableFiles = files.filter((f) => f.url && f.duration > 0 && !f._pending);
+  const availableFiles = files.filter((f) => f.mediaType !== 'audio' && f.url && f.duration > 0 && !f._pending);
 
   return (
     <div className="flex flex-col gap-2.5">
       <label className="toggle-row">
         <input type="checkbox" checked={enabled} onChange={(e) => set('enabled', e.target.checked)} />
-        Mostrar imagen sobre imagen
+        Superponer otro video
       </label>
 
       {enabled && (
@@ -54,7 +54,7 @@ export default function PipPicker({ pip, files, onChange }: PipPickerProps) {
               value={fileId || ''}
               onChange={(e) => set('fileId', e.target.value || null)}
               className="w-full text-[11px]"
-              aria-label="Video de origen del PIP"
+              aria-label="Video para superponer"
             >
               <option value="">Selecciona un video…</option>
               {availableFiles.map((f) => (

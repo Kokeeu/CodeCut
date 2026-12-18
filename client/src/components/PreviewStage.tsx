@@ -63,14 +63,6 @@ export interface PreviewStageProps {
   mobile?: boolean;
 }
 
-function formatMobileTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00.0';
-  const minutes = Math.floor(seconds / 60);
-  const wholeSeconds = Math.floor(seconds % 60);
-  const tenths = Math.floor((seconds % 1) * 10);
-  return `${minutes.toString().padStart(2, '0')}:${wholeSeconds.toString().padStart(2, '0')}.${tenths}`;
-}
-
 export default memo(function PreviewStage({
   previewRef,
   clips,
@@ -191,7 +183,6 @@ export default memo(function PreviewStage({
         showSafeZone={showSafeZone}
         incoming={incoming}
         showMobileOverlay={mobile}
-        mobileTimeLabel={formatMobileTime(globalTime)}
       />
     </CanvasWorkspace>
   );

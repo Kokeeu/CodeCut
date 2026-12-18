@@ -3,8 +3,7 @@ import { renderCollaborativeOverlay } from '../lib/collaborativeRanking.ts';
 import { renderClipImageOverlays } from '../lib/imageLayerOverlay.ts';
 import { renderClipTextBadgeOverlays, type OverlayTextLike } from '../lib/textBadgeOverlay.ts';
 import BottomSheet from './BottomSheet.tsx';
-import useExportJob from '../hooks/useExportJob.ts';
-import useToast from '../hooks/useToast.ts';
+import type { ExportJobController } from '../hooks/useExportJob.ts';
 import { backend } from '../lib/backend/index.ts';
 import type { GpuEncoderInfo } from '../lib/backend/adapter.ts';
 import {
@@ -29,6 +28,7 @@ import type { TransitionSpec } from '../lib/transitions.ts';
 import type { ExportJobStatus } from '../lib/exportJobState.ts';
 
 export interface ExportButtonProps {
+  exportJob: ExportJobController;
   files: ProjectMediaFile[];
   clips: ProjectClip[];
   audioTrack?: AudioTrackClip[];
@@ -95,6 +95,7 @@ async function fetchServerGpuEncoder(): Promise<GpuEncoderInfo | null> {
 }
 
 export default function ExportButton({
+  exportJob,
   files,
   clips,
   audioTrack = [],
@@ -120,15 +121,8 @@ export default function ExportButton({
 
   const disabled = clips.length === 0 || files.length === 0;
   const config = exportConfig || DEFAULT_EXPORT_CONFIG;
-  const toast = useToast();
   const isAndroid = backend.capabilities.platform === 'android';
-  const { status, error, progress, start, cancel: cancelExport, fail, clearError } = useExportJob(config, {
-    onSaved: (savedPath) => {
-      if (isAndroid) {
-        toast.success(`Video guardado en ${savedPath}`);
-      }
-    },
-  });
+  const { status, error, progress, start, cancel: cancelExport, fail, clearError } = exportJob;
   const encodingSummary = getExportEncodingSummary(config);
   const progressLabel = formatProgress(progress);
 
@@ -213,7 +207,7 @@ export default function ExportButton({
 
   const labels: Record<ExportJobStatus, string> = {
     idle: `Exportar ${config.resolution}p ${config.fps}fps`,
-    uploading: 'Subiendo…',
+    uploading: 'Preparando…',
     processing: `Procesando… ${progressLabel}`,
     downloading: 'Guardando…',
     done: 'Listo ✓',
@@ -222,7 +216,7 @@ export default function ExportButton({
   const settingsBody = (
     <>
       <div className="mb-2">
-        <div className="text-[10px] text-ink-muted mb-1">Plataforma</div>
+        <div className="text-xs text-ink-muted mb-1">Plataforma</div>
         <div className="grid grid-cols-4 gap-1">
           {Object.entries(PLATFORM_PRESETS).map(([key, preset]) => (
             <button
@@ -231,7 +225,7 @@ export default function ExportButton({
               aria-pressed={config.platform === key}
               onClick={() => applyPreset(key)}
               className={[
-                'min-h-[44px] px-1.5 py-2 rounded-lg text-[10px] font-medium transition-colors border focus-ring flex flex-col items-center justify-center gap-1',
+                'min-h-11 px-1 py-2 rounded-lg text-xs font-medium transition-colors border focus-ring flex flex-col items-center justify-center gap-1',
                 config.platform === key
                   ? 'border-accent/45 bg-accent/15 text-signal'
                   : 'border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong',
@@ -243,35 +237,36 @@ export default function ExportButton({
           ))}
         </div>
         {config.platform === 'tiktok' && (
-          <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
-            Ajuste recomendado: 1080×1920. Límite de la API de TikTok: 2304×4096 en 9:16 y 60 fps.
+          <div className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+            Para TikTok recomendamos 1080 × 1920 a 30 fps.
           </div>
         )}
       </div>
       <div className="grid grid-cols-2 gap-2 mb-2">
         <div>
-          <label htmlFor="export-resolution" className="block text-[10px] text-ink-muted mb-0.5">Resolución</label>
-          <select id="export-resolution" value={config.resolution} onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+          <label htmlFor="export-resolution" className="block text-xs text-ink-muted mb-0.5">Resolución</label>
+          <select id="export-resolution" value={config.resolution} onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }} className="w-full min-h-11 px-2 py-1 rounded text-sm">
             {RESOLUTIONS.map((r) => (<option key={r.value} value={r.value}>{r.label}</option>))}
           </select>
         </div>
         <div>
-          <label htmlFor="export-fps" className="block text-[10px] text-ink-muted mb-0.5">Fotogramas</label>
-          <select id="export-fps" value={config.fps} onChange={(e) => { updateConfig({ fps: Number(e.target.value), platform: 'custom' }); }} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+          <label htmlFor="export-fps" className="block text-xs text-ink-muted mb-0.5">Fotogramas</label>
+          <select id="export-fps" value={config.fps} onChange={(e) => { updateConfig({ fps: Number(e.target.value), platform: 'custom' }); }} className="w-full min-h-11 px-2 py-1 rounded text-sm">
             {FPS_OPTIONS.map((f) => (<option key={f.value} value={f.value}>{f.label}</option>))}
           </select>
         </div>
       </div>
       <div className="mb-3">
-        <label htmlFor="export-quality" className="block text-[10px] text-ink-muted mb-0.5">Calidad</label>
-        <select id="export-quality" value={config.quality} onChange={(e) => updateConfig({ quality: e.target.value })} className="w-full min-h-[44px] px-2 py-1 rounded text-[11px]">
+        <label htmlFor="export-quality" className="block text-xs text-ink-muted mb-0.5">Calidad</label>
+        <select id="export-quality" value={config.quality} onChange={(e) => updateConfig({ quality: e.target.value })} className="w-full min-h-11 px-2 py-1 rounded text-sm">
           {QUALITY_OPTIONS.map((q) => (<option key={q.value} value={q.value}>{q.label} · {q.description}</option>))}
         </select>
-        <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
-          H.264 VBR · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps · AAC {encodingSummary.audioBitrateKbps} kbps · ≤~{encodingSummary.maxMegabytesPerMinute} MB/min
-        </div>
+        <details className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+          <summary className="cursor-pointer py-1 focus-ring">Hasta {encodingSummary.maxMegabytesPerMinute} MB por minuto aprox.</summary>
+          H.264 VBR · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps · AAC {encodingSummary.audioBitrateKbps} kbps
+        </details>
         {encodingSummary.width >= 2160 && (
-          <div className="mt-1.5 px-2 py-1 rounded-md border border-flare/25 bg-flare/[0.08] text-[10px] leading-relaxed text-flare-soft">
+          <div className="mt-1.5 px-2 py-1 rounded-md border border-flare/25 bg-flare/[0.08] text-xs leading-relaxed text-flare-soft">
             Exportar 4K exige más CPU. Usa 1080p en calidad alta para obtener antes un archivo listo para TikTok.
           </div>
         )}
@@ -279,14 +274,14 @@ export default function ExportButton({
           <label className="mt-2 pt-2 border-t border-glass-border flex items-start gap-2 cursor-pointer select-none">
             <input type="checkbox" checked={Boolean(config.hardwareAcceleration)} onChange={(e) => updateConfig({ hardwareAcceleration: e.target.checked })} className="mt-0.5 shrink-0" />
             <div className="min-w-0">
-              <div className="text-[10px] font-semibold text-ink leading-tight">Aceleración GPU ({gpuEncoder.label})</div>
-              <div className="text-[10px] text-ink-muted leading-snug mt-0.5">Más rápido; vuelve a CPU automáticamente si falla.</div>
+              <div className="text-xs font-semibold text-ink leading-tight">Aceleración GPU ({gpuEncoder.label})</div>
+              <div className="text-xs text-ink-muted leading-snug mt-0.5">Si falla, la exportación continuará con la CPU.</div>
             </div>
           </label>
         )}
       </div>
-      <button type="button" onClick={onExport} disabled={disabled} className="w-full min-h-[48px] py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring">
-        Exportar
+      <button type="button" onClick={onExport} disabled={disabled} className="w-full min-h-[48px] py-2 rounded-lg primary-action text-xs disabled:opacity-40 disabled:cursor-not-allowed focus-ring">
+        {isMobileVariant ? 'Iniciar exportación' : 'Exportar'}
       </button>
     </>
   );
@@ -299,29 +294,19 @@ export default function ExportButton({
           type="button"
           aria-expanded={showSettings}
           aria-haspopup="dialog"
-          onClick={() => setShowSettings((s) => !s)}
+          onClick={() => setShowSettings(true)}
           disabled={disabled || status !== 'idle'}
-          title="Ajustes de exportación"
-          className="h-11 px-2.5 rounded-lg bg-[#1F1F23] border border-white/10 text-[11px] font-semibold text-white tabular-nums inline-flex items-center gap-1 transition-colors focus-ring disabled:opacity-40"
-        >
-          {config.resolution}P · {config.fps}fps
-          <span aria-hidden="true" className="text-[9px] text-ink-muted">▾</span>
-        </button>
-        <button
-          type="button"
-          onClick={onExport}
-          disabled={disabled || status !== 'idle'}
-          className="h-11 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed"
+          className="h-11 px-3 rounded-md primary-action text-[13px] focus-ring disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {isBusy ? progressLabel : status === 'downloading' ? 'Guardando…' : status === 'done' ? 'Listo ✓' : 'Exportar'}
         </button>
         {isBusy && (
-          <button type="button" onClick={cancelExport} aria-label="Cancelar exportación" title="Cancelar exportación" className="w-11 h-11 shrink-0 rounded-full bg-flare text-white inline-flex items-center justify-center text-base font-semibold focus-ring">
+          <button type="button" onClick={cancelExport} aria-label="Cancelar exportación" title="Cancelar exportación" className="w-11 h-11 shrink-0 rounded-md bg-flare-deep text-white inline-flex items-center justify-center text-base font-semibold focus-ring">
             ×
           </button>
         )}
-        <BottomSheet open={showSettings && status === 'idle'} onClose={() => setShowSettings(false)} title="Ajustes de exportación">
-          <div className="px-4 pb-4">{settingsBody}</div>
+        <BottomSheet open={showSettings && status === 'idle'} onClose={() => setShowSettings(false)} title="Ajustes de exportación" initialSnap="full">
+          <div className="px-4 py-4">{settingsBody}</div>
         </BottomSheet>
         <BottomSheet open={Boolean(error) && status === 'idle' && !showSettings} onClose={clearError} title="No se pudo exportar">
           <div role="alert" className="px-4 pb-4 text-sm leading-relaxed text-flare-soft">{error}</div>
@@ -339,123 +324,18 @@ export default function ExportButton({
         onClick={() => setShowSettings((s) => !s)}
         disabled={disabled || status !== 'idle'}
         className={[
-          'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold transition-all focus-ring',
-          'bg-gradient-to-r from-accent-dim via-accent to-signal text-white shadow-glow-accent-sm hover:shadow-glow-accent',
+          'px-3 h-9 rounded-md text-xs primary-action focus-ring whitespace-nowrap',
           'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none',
         ].join(' ')}
       >
+        <span className="font-mono" aria-hidden="true">[↑] </span>
         {(status === 'uploading' || status === 'processing') ? progressLabel : labels[status] || labels.idle}
       </button>
 
       {showSettings && status === 'idle' && (
-        <div role="dialog" aria-label="Ajustes de exportación" className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl glass-floating z-50">
-          <div className="text-[11px] font-semibold text-ink mb-2">Ajustes de exportación</div>
-
-          <div className="mb-2">
-            <div className="text-[10px] text-ink-muted mb-1">Plataforma</div>
-            <div className="grid grid-cols-4 gap-1">
-              {Object.entries(PLATFORM_PRESETS).map(([key, preset]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={config.platform === key}
-                  onClick={() => applyPreset(key)}
-                  className={[
-                    'px-1.5 py-2 rounded-lg text-[10px] font-medium transition-colors border focus-ring flex flex-col items-center gap-1',
-                    config.platform === key
-                      ? 'border-accent/45 bg-accent/15 text-signal'
-                      : 'border-glass-border bg-glass-panel text-ink-muted hover:text-ink hover:border-glass-border-strong',
-                  ].join(' ')}
-                >
-                  <PlatformIcon platform={key} />
-                  <div className="truncate w-full text-center">{preset.label}</div>
-                </button>
-              ))}
-            </div>
-            {config.platform === 'tiktok' && (
-              <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
-                Ajuste recomendado: 1080×1920. Límite de la API de TikTok: 2304×4096 en 9:16 y 60 fps.
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 mb-2">
-            <div>
-              <label htmlFor="export-resolution" className="block text-[10px] text-ink-muted mb-0.5">Resolución</label>
-              <select
-                id="export-resolution"
-                value={config.resolution}
-                onChange={(e) => { updateConfig({ resolution: e.target.value, platform: 'custom' }); }}
-                className="w-full px-2 py-1 rounded text-[10px]"
-              >
-                {RESOLUTIONS.map((r) => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="export-fps" className="block text-[10px] text-ink-muted mb-0.5">Fotogramas</label>
-              <select
-                id="export-fps"
-                value={config.fps}
-                onChange={(e) => { updateConfig({ fps: Number(e.target.value), platform: 'custom' }); }}
-                className="w-full px-2 py-1 rounded text-[10px]"
-              >
-                {FPS_OPTIONS.map((f) => (
-                  <option key={f.value} value={f.value}>{f.label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="mb-3">
-            <label htmlFor="export-quality" className="block text-[10px] text-ink-muted mb-0.5">Calidad</label>
-            <select
-              id="export-quality"
-              value={config.quality}
-              onChange={(e) => updateConfig({ quality: e.target.value })}
-              className="w-full px-2 py-1 rounded text-[10px]"
-            >
-              {QUALITY_OPTIONS.map((q) => (
-                <option key={q.value} value={q.value}>{q.label} · {q.description}</option>
-              ))}
-            </select>
-            <div className="mt-1.5 text-[10px] leading-relaxed text-ink-muted">
-              H.264 VBR · CRF {encodingSummary.crf} · hasta {encodingSummary.maxVideoBitrateMbps} Mbps · AAC {encodingSummary.audioBitrateKbps} kbps · ≤~{encodingSummary.maxMegabytesPerMinute} MB/min
-            </div>
-            {encodingSummary.width >= 2160 && (
-              <div className="mt-1.5 px-2 py-1 rounded-md border border-flare/25 bg-flare/[0.08] text-[10px] leading-relaxed text-flare-soft">
-                Exportar 4K exige más CPU. Usa 1080p en calidad alta para obtener antes un archivo listo para TikTok.
-              </div>
-            )}
-            {gpuEncoder && (
-              <label className="mt-2 pt-2 border-t border-glass-border flex items-start gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={Boolean(config.hardwareAcceleration)}
-                  onChange={(e) => updateConfig({ hardwareAcceleration: e.target.checked })}
-                  className="mt-0.5 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold text-ink leading-tight">
-                    Aceleración GPU ({gpuEncoder.label})
-                  </div>
-                  <div className="text-[10px] text-ink-muted leading-snug mt-0.5">
-                    Más rápido; vuelve a CPU automáticamente si falla.
-                  </div>
-                </div>
-              </label>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={onExport}
-            disabled={disabled}
-            className="w-full py-2 rounded-lg bg-accent hover:bg-accent-hover text-xs font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
-          >
-            Exportar
-          </button>
+        <div role="dialog" aria-label="Ajustes de exportación" className="absolute right-0 top-full mt-2 w-[352px] max-h-[calc(100dvh-72px)] overflow-y-auto p-4 rounded-lg glass-floating z-50">
+          <div className="panel-label mb-3">Ajustes de exportación</div>
+          {settingsBody}
         </div>
       )}
 
@@ -463,22 +343,22 @@ export default function ExportButton({
         <div className="absolute right-0 top-full mt-2 w-72 p-3 rounded-xl glass-floating z-50">
           <div className="flex items-center justify-between mb-1.5">
             <div className="text-[11px] font-semibold text-ink">
-              {status === 'uploading' ? 'Subiendo' : 'Procesando'}
+              {status === 'uploading' ? 'Preparando' : 'Procesando'}
             </div>
             <div className="text-[11px] font-mono text-signal">
               {progressLabel}
             </div>
           </div>
-          <div className="relative h-1.5 bg-glass-strong rounded-full overflow-hidden">
+          <div role="progressbar" aria-label="Progreso de exportación" aria-valuenow={Math.round(progress * 100)} className="relative h-2 bg-glass-strong overflow-hidden">
             <div
-              className="absolute left-0 top-0 h-full bg-gradient-to-r from-accent-dim to-signal transition-all duration-200"
+              className="absolute left-0 top-0 h-full segmented-meter"
               style={{ width: `${progress * 100}%` }}
             />
           </div>
           <button
             type="button"
             onClick={cancelExport}
-            className="mt-2.5 w-full py-1.5 rounded-lg bg-flare hover:bg-flare-deep text-[11px] font-semibold text-white transition-colors flex items-center justify-center gap-1.5 focus-ring"
+            className="mt-2.5 w-full py-1.5 rounded-lg bg-flare-deep hover:bg-flare-deep/80 text-[11px] font-semibold text-white transition-colors flex items-center justify-center gap-1.5 focus-ring"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
             Cancelar exportación

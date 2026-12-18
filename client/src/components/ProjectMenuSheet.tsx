@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import BottomSheet from './BottomSheet.tsx';
 import { backend } from '../lib/backend/index.ts';
 
@@ -14,27 +14,6 @@ export interface ProjectMenuSheetProps {
   onOpenProjectFile: () => unknown | Promise<unknown>;
   onOpenProjects: () => void;
   onReset?: () => void;
-}
-
-function MenuRow({ onClick, disabled, danger, children }: {
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={[
-        'w-full min-h-[48px] px-4 py-3 flex items-center gap-3 text-left text-sm font-medium rounded-xl transition-colors focus-ring disabled:opacity-40',
-        danger ? 'text-flare-soft hover:bg-flare/10' : 'text-ink hover:bg-white/5',
-      ].join(' ')}
-    >
-      {children}
-    </button>
-  );
 }
 
 export default function ProjectMenuSheet({
@@ -71,11 +50,10 @@ export default function ProjectMenuSheet({
   };
 
   const saveAsLabel = isAndroid ? 'Exportar .siwocut…' : 'Guardar como .siwocut…';
-  const openLabel = isAndroid ? 'Importar .siwocut…' : 'Abrir proyecto…';
 
   return (
-    <BottomSheet open={open} onClose={onClose} title="Proyecto">
-      <div className="px-2 pb-2">
+    <BottomSheet open={open} onClose={onClose} title="Proyecto [9:16]" initialSnap="full">
+      <div className="px-4 py-4">
         <div className="px-2 pt-1 pb-3">
           {editingName ? (
             <input
@@ -117,19 +95,22 @@ export default function ProjectMenuSheet({
           )}
         </div>
 
-        <MenuRow onClick={() => runAndClose(onSaveProject)} disabled={saving}>
-          <span className="flex-1">{saving ? 'Guardando…' : 'Guardar'}</span>
-          {isDirty && <span className="w-2 h-2 rounded-full bg-accent shrink-0" aria-hidden="true" />}
-        </MenuRow>
-        <MenuRow onClick={() => runAndClose(onSaveProjectAs)} disabled={saving}>{saveAsLabel}</MenuRow>
-        <MenuRow onClick={() => runAndClose(onOpenProjects)}>Proyectos</MenuRow>
-        <MenuRow onClick={() => runAndClose(onOpenProjectFile)}>{openLabel}</MenuRow>
-
+        <button type="button" className="project-action primary-action w-full disabled:opacity-50" onClick={() => runAndClose(onSaveProject)} disabled={saving}>
+          {saving ? 'Guardando…' : 'Guardar proyecto'}
+        </button>
+        <button type="button" className="project-action w-full mt-2 text-ink-muted hover:bg-editor-hover" onClick={() => runAndClose(onSaveProjectAs)} disabled={saving}>{saveAsLabel}</button>
+        <div className="border-t border-editor-border my-3 pt-5 grid grid-cols-2 gap-3">
+          <button type="button" className="project-action min-h-20 flex-col border border-editor-border bg-editor-hover" onClick={() => runAndClose(onOpenProjects)}>
+            <span aria-hidden="true" className="font-mono text-signal">[=]</span> Mis proyectos
+          </button>
+          <button type="button" className="project-action min-h-20 flex-col border border-editor-border bg-editor-hover" onClick={() => runAndClose(onOpenProjectFile)}>
+            <span aria-hidden="true" className="font-mono text-signal">[↗]</span> Abrir archivo
+          </button>
+        </div>
         {onReset && (
-          <>
-            <div className="my-2 h-px bg-white/10" aria-hidden="true" />
-            <MenuRow onClick={() => runAndClose(onReset)} danger>Nuevo proyecto</MenuRow>
-          </>
+          <button type="button" className="project-action w-full bg-accent/10 text-signal" onClick={() => runAndClose(onReset)}>
+            <span aria-hidden="true" className="font-mono">[+]</span> Nuevo proyecto
+          </button>
         )}
       </div>
     </BottomSheet>

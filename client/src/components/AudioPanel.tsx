@@ -28,10 +28,11 @@ export default function AudioPanel({
         <button
           type="button"
           onClick={() => onChange({ ...base, mute: !mute })}
+          aria-label="Silenciar el clip"
           aria-pressed={mute}
           title="Silenciar o activar el audio del clip (M)"
           className={[
-            'h-7 px-2.5 rounded-lg border text-[10px] font-semibold transition-colors focus-ring shrink-0 inline-flex items-center gap-1.5',
+            'h-8 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors focus-ring shrink-0 inline-flex items-center gap-1.5',
             mute
               ? 'bg-flare/[0.12] border-flare/35 text-flare-soft'
               : 'bg-glass-panel border-glass-border text-ink-muted hover:text-ink hover:border-glass-border-strong',
@@ -44,7 +45,7 @@ export default function AudioPanel({
           <button
             type="button"
             onClick={() => onChange({ ...base, volume: 1 })}
-            className="h-7 px-2 rounded-lg border border-signal/30 bg-signal/10 text-[10px] font-semibold text-signal hover:bg-signal/20 transition-colors focus-ring"
+            className="h-7 px-2 rounded-lg border border-signal/30 bg-signal/10 text-[11px] font-semibold text-signal hover:bg-signal/20 transition-colors focus-ring"
             title="Volver el volumen al 100%"
           >
             Restablecer 100%
@@ -94,9 +95,9 @@ export default function AudioPanel({
         <span className="control-value">{fadeOut.toFixed(1)} s</span>
       </div>
       <div className="pt-1.5 border-t border-white/[0.06] flex flex-col gap-1.5">
-        <label className="flex items-center justify-between gap-2 cursor-pointer select-none text-[11px] text-ink">
+        <label className="flex items-center justify-between gap-2 cursor-pointer select-none text-xs text-ink max-md:min-h-10">
           <span title="Iguala el volumen al estándar -14 LUFS al exportar sin alterar los otros clips en caché">
-            Normalizar volumen (-14 LUFS)
+            Igualar volumen (−14 LUFS)
           </span>
           <input
             type="checkbox"
@@ -110,7 +111,7 @@ export default function AudioPanel({
           <button
             type="button"
             onClick={() => onApplyNormalizeAll(normalize)}
-            className="self-start h-6 px-2 rounded-md border border-glass-border bg-white/[0.03] text-[10px] font-medium text-ink-muted hover:text-signal hover:border-signal/35 transition-colors focus-ring"
+            className="self-start h-7 px-2 rounded-md border border-glass-border bg-white/[0.03] text-[11px] font-medium text-ink-muted hover:text-signal hover:border-signal/35 transition-colors focus-ring"
             title="Aplica este ajuste de normalización a todos los clips de la línea de tiempo"
           >
             Aplicar a todos los clips

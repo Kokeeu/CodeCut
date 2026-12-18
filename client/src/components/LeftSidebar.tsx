@@ -307,13 +307,13 @@ export default memo(function LeftSidebar({
   return (
     <aside
       className={[
-        'flex flex-col studio-sidebar backdrop-blur-xl border-glass-border',
+        'flex flex-col studio-sidebar border-glass-border',
         embedded
           ? 'w-full h-full border-r-0'
           : 'w-full h-full border-r',
       ].join(' ')}
     >
-      <div className="flex border-b border-glass-border shrink-0 min-h-12">
+      <div className="flex border-b border-glass-border shrink-0 min-h-12 overflow-x-auto">
         {showTabs ? TABS.map((tab) => {
           const Icon = tabIcons[tab.id];
           return (
@@ -325,16 +325,16 @@ export default memo(function LeftSidebar({
               aria-label={tab.label}
               aria-pressed={activeTab === tab.id}
               className={[
-                'flex-1 flex items-center justify-center gap-1.5 py-3 text-[12px] font-medium transition-all duration-150 relative focus-ring',
+                'flex-1 flex flex-col items-center justify-center gap-1.5 px-1 py-2 text-[11px] font-medium transition-colors relative focus-ring',
                 activeTab === tab.id
                   ? 'text-ink'
                   : 'text-ink-muted hover:text-ink',
               ].join(' ')}
             >
               <Icon />
-              <span className="hidden sm:inline">{tab.label}</span>
+              <span>{tab.label}</span>
               {activeTab === tab.id && (
-                <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-gradient-to-r from-accent-dim via-accent to-signal rounded-full" />
+                <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-accent rounded-full" />
               )}
             </button>
           );
@@ -344,7 +344,7 @@ export default memo(function LeftSidebar({
               {ActiveTabIcon ? <ActiveTabIcon /> : null}
             </span>
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">Biblioteca</div>
+              <div className="panel-label">Biblioteca</div>
               <div className="text-xs font-semibold text-ink">{TABS.find((tab) => tab.id === activeTab)?.label}</div>
             </div>
           </div>
@@ -385,7 +385,7 @@ export default memo(function LeftSidebar({
                     <circle cx="3.3" cy="9.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
                     <circle cx="8.3" cy="8.4" r="1.3" stroke="currentColor" strokeWidth="1.1" />
                   </svg>
-                  Añadir audio (BGM / SFX)
+                  Añadir música o sonido
                 </button>
               )}
               {backend.capabilities.youtubeEnabled && (

@@ -19,10 +19,10 @@ function formatTime(seconds: number): string {
 export default memo(function PlaybackTime({ clips, transitions, totalDuration }: PlaybackTimeProps) {
   const currentOffset = usePlaybackGlobalTime(clips, transitions);
   return (
-    <div className="flex items-baseline gap-1 sm:gap-1.5 font-mono tabular-nums whitespace-nowrap ml-1">
-      <span className="text-[11px] sm:text-[12px] font-semibold text-signal">{formatTime(currentOffset)}</span>
-      <span className="hidden sm:inline text-[10px] text-ink-subtle">/</span>
-      <span className="hidden sm:inline text-[10px] text-ink-muted">{formatTime(totalDuration)}</span>
+    <div role="timer" aria-label="Tiempo actual y duración total" className="flex items-baseline gap-0.5 min-[360px]:gap-1 md:ml-1 font-mono text-[11px] min-[360px]:text-xs tabular-nums whitespace-nowrap overflow-hidden">
+      <span className="font-semibold text-signal">{formatTime(currentOffset)}</span>
+      <span className="text-ink-subtle">/</span>
+      <span className="text-ink-muted md:text-[11px]">{formatTime(totalDuration)}</span>
     </div>
   );
 });

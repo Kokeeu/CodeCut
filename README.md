@@ -56,14 +56,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## Uso
 
-1. Arrastra videos o una carpeta en la pantalla de inicio, usa **Seleccionar archivos / carpeta** o **Importar desde YouTube** (hasta 10 videos, 1 GB c/u). Los videos se leen directamente desde disco mediante `codecut-media-server` sin duplicarlos ni subirlos. El primer video entra al timeline y los demás quedan en la biblioteca.
+1. En **Mis proyectos**, pulsa **Nuevo proyecto** para elegir videos o **Abrir proyecto** para continuar con un archivo guardado. En escritorio también puedes arrastrar videos o carpetas e importar desde YouTube. El primer video entra en la línea de tiempo y los demás quedan en la biblioteca.
 2. Desde la biblioteca de medios, añade más clips al timeline o previsualiza el archivo original.
 3. Edita en el timeline: click para activar, arrastra para reordenar, `S` para dividir, recorta bordes y configura transiciones en las costuras.
 4. Ajusta recorte de franjas negras (`crop`), transformación, textos (arrastrar, redimensionar, rotar), badges 2.0 (`editorial`, `doodle`, `manga`, `cyber`, `classic`), velocidad, audio (hasta 200%), PIP, plantillas y temas (incluidos temas y plantillas personalizadas).
 5. En **Top Colaborativo**, usa **Datos del Top** para completar todas las canciones en una tabla, configurar participantes y registrar notas de 0 a 10; la puntuación total de cada clip se suma automáticamente.
-6. **Exportar** renderiza la composición con FFmpeg local (con aceleración GPU opt-in y fallback automático a `libx264`) y abre el diálogo nativo **Guardar como…** para el MP4 final.
+6. **Guardar proyecto** permite revisar el nombre y el destino. Usa **Exportar** para elegir la calidad y generar un MP4 con FFmpeg local. Android guarda el video en `Movies/SiwoCut/` y en escritorio puedes elegir la ubicación del MP4.
 
-El proyecto se autoguarda automáticamente y el archivo `.json` (`PROJECT_VERSION 0.18`) guarda `sourcePath`/`mediaFingerprint` sin incrustar los videos. Al reabrir un proyecto en Tauri se revinculan al instante los archivos locales existentes y se ofrece **Re-vincular archivo** si alguno cambió de ubicación.
+El archivo `.siwocut` (formato 0.23) conserva las referencias a los videos y guarda una sola copia de cada imagen repetida. El límite por archivo de proyecto es de 32 MiB en escritorio y Android. La biblioteca guarda las imágenes por separado. Si mueves un video, puedes usar **Re-vincular archivo**. Se siguen abriendo proyectos anteriores `.siwocut`, `.codecut` y `.json`.
+
+Al iniciar, SiwoCut ofrece recuperar el último autoguardado disponible. Al abrir un proyecto, busca una copia más reciente del mismo proyecto y te permite restaurarla o descartarla. En escritorio, al cerrar la ventana con cambios pendientes puedes guardar, descartarlos o cancelar el cierre.
 
 ### Datos del Top Colaborativo
 
@@ -105,6 +107,15 @@ Se aceptan videos públicos individuales en 720p, 1080p, 1440p o 2160p. Un enlac
 Transiciones: `none`, `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `wiperight`, `slideleft`, `slideright`, `circleopen`, `circleclose`.
 
 ## Versión
+
+### v0.20.0
+
+- **Mis proyectos** reúne la creación, la apertura de archivos y los proyectos recientes con portadas grandes, búsqueda y vistas de lista o cuadrícula.
+- **Guardar proyecto** permite revisar el nombre y el destino. En escritorio se avisa de cambios pendientes al cerrar y se protege el material original al guardar.
+- El editor incorpora controles táctiles, una línea de tiempo con cabezal centrado en móvil y detalles ASCII. En móvil, **Exportar** abre los ajustes antes de iniciar el renderizado.
+- El formato de proyecto 0.23 evita duplicar imágenes repetidas y mantiene la lectura de formatos anteriores.
+
+### Versiones anteriores
 
 v0.19 — Pista de audio independiente con normalización `loudnorm`, capas de imagen y stickers, color por clip y fondos `blur`/`solid`/`gradient`/`cover`, guardado híbrido (biblioteca local y archivos `.codecut`), retirada del modo navegador y límites ampliados (50 videos, 120 clips), sobre la base nativa Tauri v2 + Rust de v0.18.
 

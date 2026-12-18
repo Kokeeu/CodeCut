@@ -137,14 +137,14 @@ export default memo(function AudioTrackLane({
 
   return (
     <div
-      className={['relative mt-1 rounded-lg flex items-center shrink-0', mobile ? 'h-9 bg-[#161618] border border-white/10' : 'h-8 bg-black/25 border border-white/[0.06]'].join(' ')}
+      className={['relative mt-1 rounded-lg flex items-center shrink-0', mobile ? 'h-9 bg-editor-surface border border-editor-border' : 'h-8 bg-black/25 border border-white/[0.06]'].join(' ')}
       style={{ width: `${trackWidth}px` }}
       aria-label="Pista de audio independiente"
     >
       {audioTrack.length === 0 ? (
-        <div className="px-2 flex items-center gap-2 text-[10px] text-ink-subtle select-none">
+        <div className="px-2 flex items-center gap-2 text-xs text-ink-muted select-none">
           <MusicNoteIcon />
-          <span>{mobile ? 'Audio · Añadir sonido' : 'Pista de audio BGM / SFX'}</span>
+          {!mobile && <span>Pista de audio</span>}
           {onImportAudio && (
             <button
               type="button"
@@ -152,10 +152,10 @@ export default memo(function AudioTrackLane({
                 event.stopPropagation();
                 onImportAudio();
               }}
-              className={['px-2 rounded bg-signal/15 border border-signal/35 text-signal hover:bg-signal/25 font-semibold transition-colors focus-ring', mobile ? 'h-7' : 'h-5'].join(' ')}
+              className={['px-2 rounded bg-signal/15 border border-signal/35 text-signal hover:bg-signal/25 font-semibold transition-colors focus-ring', mobile ? 'h-8' : 'h-6'].join(' ')}
               title="Importar música o efecto de audio (.mp3, .wav, .m4a, .ogg, .flac)"
             >
-              + Audio
+              + Añadir audio
             </button>
           )}
         </div>

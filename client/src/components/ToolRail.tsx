@@ -72,8 +72,8 @@ const TOOLS: ReadonlyArray<ToolRailItem> = [
 
 export default memo(function ToolRail({ activeTool, panelOpen, onSelect }: ToolRailProps) {
   return (
-    <nav className="tool-rail h-full w-[64px] flex flex-col items-center py-3 border-r border-glass-border shrink-0" aria-label="Herramientas del editor">
-      <div className="w-8 h-px bg-gradient-to-r from-transparent via-signal/60 to-transparent mb-3" />
+    <nav className="tool-rail h-full w-[72px] flex flex-col items-center py-2 overflow-y-auto no-scrollbar border-r border-glass-border shrink-0" aria-label="Herramientas del editor">
+      <span aria-hidden="true" className="font-mono text-signal mb-2 text-xs">[9:16]</span>
       <div className="flex flex-col gap-2">
         {TOOLS.map((tool) => {
           const active = activeTool === tool.id && panelOpen;
@@ -85,24 +85,18 @@ export default memo(function ToolRail({ activeTool, panelOpen, onSelect }: ToolR
               aria-pressed={active}
               title={tool.label}
               className={[
-                'group relative w-[52px] h-[52px] py-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-200 focus-ring',
+                'group relative w-[64px] h-[56px] py-1 rounded-md flex flex-col items-center justify-center gap-1 transition-all duration-200 focus-ring',
                 active
-                  ? 'bg-accent/[0.14] text-signal border border-accent/30 shadow-glow-accent-sm'
+                  ? 'bg-accent/15 text-signal border border-accent/40'
                   : 'text-ink-muted border border-transparent hover:text-ink hover:bg-white/[0.045]',
               ].join(' ')}
             >
               {tool.icon}
-              <span className="text-[10px] font-semibold tracking-tight leading-none">{tool.label}</span>
-              {active && <span className="absolute -left-[9px] top-2 bottom-2 w-0.5 bg-gradient-to-b from-signal via-accent to-flare rounded-full animate-rail-scan" />}
+              <span className="text-[11px] font-semibold tracking-tight leading-none">{tool.label}</span>
+              {active && <span className="absolute -left-[5px] top-1 bottom-1 w-0.5 bg-accent" />}
             </button>
           );
         })}
-      </div>
-      <div className="flex-1" />
-      <div className="flex flex-col items-center gap-1.5 text-[10px] font-mono text-ink-subtle uppercase tracking-[0.14em] [writing-mode:vertical-rl] rotate-180 select-none">
-        <span>Estudio</span>
-        <span className="h-5 w-px bg-flare/50" />
-        <span>9:16</span>
       </div>
     </nav>
   );

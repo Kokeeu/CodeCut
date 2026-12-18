@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../hooks/useDialogFocus.ts';
 
 export type MobileDrawerSide = 'left' | 'right';
 
@@ -18,48 +19,42 @@ export default function MobileDrawer({
   side = 'left',
   children,
   title,
-  width = 'w-[85vw] max-w-xs',
+  width = 'w-[calc(100vw-24px)] max-w-sm',
 }: MobileDrawerProps) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
-    };
-  }, [open, onClose]);
+  const drawerRef = useDialogFocus(open, onClose);
 
   if (!open) return null;
 
   const slideClass = side === 'left' ? 'animate-slide-in-left left-0' : 'animate-slide-in-right right-0';
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] md:hidden">
+    <div className="mobile-drawer fixed inset-0 z-[200] md:hidden">
       <div
         onClick={onClose}
         className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"
         aria-hidden="true"
       />
       <div
+        ref={drawerRef}
         role="dialog"
+        tabIndex={-1}
+        data-modal-open="true"
         aria-modal="true"
         aria-label={title || 'Panel lateral'}
         className={[
           'absolute top-0 bottom-0',
           width,
           slideClass,
-          'glass-floating flex flex-col overflow-hidden',
+          'safe-area-top safe-area-bottom glass-floating flex flex-col overflow-hidden',
         ].join(' ')}
       >
         {title && (
           <div className="flex items-center justify-between px-4 py-3 border-b border-glass-border shrink-0">
-            <h2 className="text-sm font-semibold text-ink">{title}</h2>
+            <h2 className="panel-label">{title}</h2>
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
+              className="w-11 h-11 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
               aria-label="Cerrar"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">

@@ -35,6 +35,12 @@ pub struct PendingExportStaging {
     pub created_at_ms: i64,
 }
 
+pub struct ExportStaging {
+    pub temp_dir: Option<Arc<ManagedTempDir>>,
+    #[cfg(not(target_os = "android"))]
+    pub sources: Vec<PathBuf>,
+}
+
 pub struct AppState {
     pub engine: Arc<PlatformEngine>,
     pub jobs: Arc<JobManager>,
@@ -43,8 +49,10 @@ pub struct AppState {
     pub media_registry: Arc<MediaRegistry>,
     pub media_server: Mutex<Option<MediaServer>>,
     pub pending_export_staging: Mutex<HashMap<String, PendingExportStaging>>,
-    pub export_staging: Mutex<HashMap<String, Arc<ManagedTempDir>>>,
+    pub export_staging: Mutex<HashMap<String, ExportStaging>>,
     pub shutting_down: AtomicBool,
+    #[cfg(desktop)]
+    pub close_guard_ready: AtomicBool,
     pub temp_root: PathBuf,
     pub fonts_dir: PathBuf,
     pub data_dir: PathBuf,
@@ -295,22 +303,37 @@ impl AppState {
         drain_expired_stagings(&mut guard, now_ms)
     }
 
-    pub fn keep_export_staging(&self, job_id: &str, temp_dir: Arc<ManagedTempDir>) {
-        match self.export_staging.lock() {
-            Ok(mut guard) => {
-                guard.insert(job_id.to_string(), temp_dir);
-            }
-            Err(poisoned) => {
-                poisoned.into_inner().insert(job_id.to_string(), temp_dir);
-            }
+    #[cfg(not(target_os = "android"))]
+    pub fn protected_media_paths(&self) -> Result<HashSet<PathBuf>, String> {
+        let mut paths: HashSet<_> = self
+            .media_registry
+            .registered_paths()
+            .map_err(crate::errors::core_error)?
+            .into_iter()
+            .collect();
+        let guard = self
+            .export_staging
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for entry in guard.values() {
+            paths.extend(entry.sources.iter().cloned());
         }
+        Ok(paths)
+    }
+
+    pub fn keep_export_staging(&self, job_id: &str, entry: ExportStaging) {
+        self.export_staging
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(job_id.to_string(), entry);
     }
 
     pub fn release_export_staging(&self, job_id: &str) -> Option<Arc<ManagedTempDir>> {
-        match self.export_staging.lock() {
-            Ok(mut guard) => guard.remove(job_id),
-            Err(poisoned) => poisoned.into_inner().remove(job_id),
-        }
+        self.export_staging
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(job_id)
+            .and_then(|entry| entry.temp_dir)
     }
 
     pub fn take_all_export_staging(&self) -> Vec<Arc<ManagedTempDir>> {
@@ -328,14 +351,11 @@ impl AppState {
                 );
             }
         }
-        match self.export_staging.lock() {
-            Ok(mut guard) => {
-                dirs.extend(guard.drain().map(|(_, dir)| dir));
-            }
-            Err(poisoned) => {
-                dirs.extend(poisoned.into_inner().drain().map(|(_, dir)| dir));
-            }
-        }
+        let mut guard = self
+            .export_staging
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        dirs.extend(guard.drain().filter_map(|(_, entry)| entry.temp_dir));
         dirs
     }
 

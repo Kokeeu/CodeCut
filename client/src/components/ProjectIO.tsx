@@ -50,14 +50,6 @@ function LoadIcon() {
   );
 }
 
-function ResetIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <path d="M3 7a4.2 4.2 0 1 0 1.2-3M3 2.5v2.7h2.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export default function ProjectIO({
   hasFiles,
   isDirty,
@@ -105,7 +97,8 @@ export default function ProjectIO({
         onClick={onOpenProjects}
         title="Proyectos guardados y recientes"
         aria-label="Proyectos"
-        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+        aria-haspopup="dialog"
+        className="inline-flex items-center gap-2 h-10 px-3 rounded-md text-sm font-medium text-ink bg-editor-surface border border-editor-border hover:border-signal transition-colors focus-ring"
       >
         <FolderProjectsIcon />
         <span className="hidden sm:inline">Proyectos</span>
@@ -120,14 +113,14 @@ export default function ProjectIO({
             title={saveLabel}
             aria-label={saveLabel}
             className={[
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-all duration-150 focus-ring disabled:opacity-45',
+              'inline-flex items-center gap-2 h-10 px-3 rounded-md text-sm font-medium transition-colors focus-ring disabled:opacity-45',
               isDirty
                 ? 'text-signal bg-accent/10 border border-accent/25 hover:bg-accent/20'
-                : 'text-ink-muted hover:text-ink hover:bg-white/5',
+                : 'text-ink hover:bg-white/5',
             ].join(' ')}
           >
             <SaveIcon />
-            <span className="hidden xl:inline">{saving ? 'Guardando…' : 'Guardar'}</span>
+            <span className="hidden lg:inline">{saving ? 'Guardando…' : 'Guardar'}</span>
           </button>
 
           <button
@@ -136,7 +129,7 @@ export default function ProjectIO({
             onClick={() => void runAction(onSaveAs, 'No se pudo exportar el archivo .siwocut')}
             title={saveAsLabel}
             aria-label={saveAsLabel}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring disabled:opacity-45"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring disabled:opacity-45"
           >
             <SaveAsIcon />
           </button>
@@ -148,9 +141,10 @@ export default function ProjectIO({
         onClick={() => void runAction(onOpenFile, 'No se pudo abrir el proyecto')}
         title={openLabel}
         aria-label={openLabel}
-        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-white/5 transition-all duration-150 focus-ring"
+        className="inline-flex gap-2 items-center justify-center px-2.5 h-10 rounded-lg text-sm text-ink-muted hover:text-ink hover:bg-white/5 transition-colors focus-ring"
       >
         <LoadIcon />
+        <span className="hidden xl:inline">Abrir</span>
       </button>
 
       {onReset && (
@@ -159,9 +153,9 @@ export default function ProjectIO({
           onClick={onReset}
           title="Nuevo proyecto"
           aria-label="Nuevo proyecto"
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-flare-soft hover:bg-flare/10 transition-all duration-150 focus-ring"
+          className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-signal hover:bg-accent/10 transition-colors focus-ring"
         >
-          <ResetIcon />
+          <span aria-hidden="true" className="font-mono text-sm">[+]</span>
         </button>
       )}
 

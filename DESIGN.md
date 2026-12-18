@@ -1,111 +1,79 @@
-# SiwoCut 9:16 — Sistema de diseño v0.13
+# SiwoCut 9:16 — Sistema de diseño del editor
 
-## Objetivo
+## Identidad y legibilidad
 
-El rediseño convierte SiwoCut en un estudio de edición vertical más homogéneo, profesional y eficiente. La inspiración visual de las referencias se traduce en contraste nocturno, azul eléctrico, cian luminoso y rosa intenso; las ilustraciones originales no se incorporan al producto.
+La vista previa y la línea de tiempo ocupan el centro del trabajo. El fondo oscuro neutro permite juzgar los colores del video. Las marcas de terminal se reservan para el marco, los encabezados y algunos controles. Se mantienen fuera de la composición exportada.
 
-La interfaz prioriza el trabajo de edición: biblioteca a la izquierda, lienzo al centro, inspector contextual a la derecha y línea de tiempo anclada abajo. La densidad es deliberadamente intermedia para mostrar suficiente información sin perder claridad.
+- Inter para las acciones, los mensajes, los formularios y el inspector. Space Grotesk para la marca y el título de inicio. JetBrains Mono para tiempos, cifras y detalles ASCII.
+- Los encabezados de panel llevan `//`, la marca termina en `_` y las secciones del inspector indican `[+]` o `[-]`. Los símbolos decorativos se ocultan a los lectores de pantalla. Los botones llevan texto o un nombre accesible en español.
+- La línea de tiempo muestra miniaturas del material real y formas de onda cuando están disponibles. El área de trabajo usa fondo de puntos y cuatro marcas de esquina alrededor del lienzo 9:16.
 
 ## Paleta
 
-| Rol | Token | Valor | Uso |
-| --- | --- | --- | --- |
-| Fondo | `editor-bg` | `#060b15` | Base del estudio |
-| Panel | `editor-panel` | `#0a1323` | Barras y paneles principales |
-| Superficie | `editor-surface` | `#101d31` | Controles, tarjetas y campos |
-| Borde | `editor-border` | `#1d3049` | Separación estructural |
-| Acción | `accent` | `#1688ff` | Selección y acciones principales |
-| Señal | `signal` | `#22d3ee` | Estado, foco y detalle luminoso |
-| Énfasis | `flare` | `#ff2d78` | Acentos editoriales puntuales |
-| Texto | `#e8f4ff` | — | Lectura principal |
-| Texto tenue | `#8da3c2` | — | Metadatos y ayudas |
+Los valores se definen en `client/tailwind.config.js`. Las variables de `client/src/index.css` consumen esos mismos tokens.
 
-El morado deja de ser el color dominante. El azul concentra la interacción; el cian comunica precisión y estado; el rosa se reserva para contraste editorial, YouTube y puntos que necesitan atención.
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `editor-bg` | `#090909` | Fondo y barra superior |
+| `editor-panel` | `#111111` | Paneles y herramientas |
+| `editor-surface` | `#191919` | Formularios y ventanas flotantes |
+| `editor-border` | `#303030` | Separación entre regiones |
+| `ink` | `#f2f2f2` | Texto principal |
+| `ink-muted` | `#b8b8b8` | Texto secundario |
+| `ink-subtle` | `#999999` | Metadatos |
+| `accent` | `#1688ff` | Selección y escalas |
+| `accent-dim` | `#0965c3` | Fondo de acciones principales con texto blanco |
+| `signal` | `#77baff` | Foco, tiempo actual y marcas de sección |
+| `flare` | `#ff5252` | Avisos y acciones destructivas |
+| `success` | `#4ade80` | Estado guardado |
 
-## Tipografía
+## Escritorio y tablet
 
-- `Inter`: interfaz, formularios, metadatos y lectura sostenida.
-- `Space Grotesk`: marca y títulos de alto impacto mediante `.display-font`.
-- `JetBrains Mono`: tiempos, escalas, resolución y valores técnicos.
+A partir de 1280 px, la barra de 56 px reúne el proyecto, el historial, el estado de guardado y la exportación. La columna de herramientas de 72 px permite acceder a Medios, Texto, Imágenes, Plantillas y Lienzo. La biblioteca ocupa el lado izquierdo y el inspector el derecho. Entre 768 y 1279 px los paneles se superponen al área de trabajo.
 
-## Composición del editor
+| Región | Inicial | Intervalo |
+| --- | ---: | ---: |
+| Biblioteca | 288 px | 240–380 px |
+| Inspector | 344 px | 300–440 px |
+| Línea de tiempo | 240 px | 180–420 px |
 
-### Escritorio
+Un doble clic en un separador restaura su tamaño. Las flechas ajustan cada dimensión y Mayús aumenta el paso. El transporte adapta el zoom y el contador al espacio entre paneles. El tiempo de la cabecera del lienzo corresponde al clip y el del transporte al proyecto entero.
 
-- Barra superior de 64 px con identidad, historial, métricas, autoguardado, proyecto y exportación.
-- Rail de herramientas de 64 px para Medios, Texto, Plantillas y Lienzo.
-- Biblioteca con ancho inicial de 288 px, ajustable entre 240 y 380 px.
-- Lienzo flexible con barra contextual y escenario cuadriculado.
-- Inspector con ancho inicial de 344 px, ajustable entre 300 y 440 px.
-- Línea de tiempo de 240 px, ajustable entre 180 y 420 px.
+## Móvil
 
-El doble clic sobre un separador restaura su dimensión. Los separadores también responden a flechas del teclado; `Shift` aumenta el paso.
+Con menos de 768 px, el editor usa `100dvh` y respeta las áreas seguras del dispositivo.
 
-### Tablet y móvil
+- La cabecera agrupa el menú del proyecto, el nombre, el tiempo actual y total y el botón Exportar. El menú contiene las acciones de archivo.
+- Exportar abre una hoja con los ajustes de plataforma, resolución, fotogramas por segundo y calidad. El proceso comienza al pulsar Iniciar exportación.
+- El video ocupa el espacio libre. El control de pantalla completa se sitúa abajo a la derecha.
+- Los botones de reproducción y edición miden 44 × 44 px. La lupa abre los botones de zoom y el deslizador. Listo devuelve los controles de reproducción.
+- El cabezal queda centrado mientras se desplazan las pistas. El zoom por pinza conserva el instante bajo el cabezal. La regla diferencia los segundos de las subdivisiones.
+- La barra inferior ofrece iconos con etiquetas. Se puede desplazar o pulsar Más para ver todas las herramientas. Editar muestra las acciones del clip. Al seleccionar un texto, una imagen o un audio aparecen sus acciones y el botón Volver.
+- Las bibliotecas se abren en un panel lateral. Audio y Superponer llevan a sus controles específicos. Ajustar abre el inspector. Las hojas inferiores se pueden ampliar y reducir con botones o por arrastre.
 
-- En tablet se conserva el rail y los paneles aparecen como overlays laterales.
-- En móvil (menos de 768 px) el editor usa una cáscara propia estilo TikTok / CapCut sobre fondo negro, con altura `100dvh` y áreas seguras arriba y abajo. La cabecera muestra solo menú del proyecto, nombre, pastilla de resolución y fps, y Exportar siempre visible. Guardar, guardar como, abrir, proyectos, renombrar y nuevo proyecto viven en la hoja del menú del proyecto.
-- Bajo la cabecera, el lienzo ocupa el espacio libre sin cabecera interna, con pastilla `9:16`, tiempo y pantalla completa dentro del marco. La fila de transporte reúne deshacer, rehacer, dividir, pasos de fotograma, reproducir, contador con números tabulares y zoom.
-- El timeline móvil conserva regla, miniaturas y carriles de texto, imagen y audio, con botón `+` al final de la pista principal y cabezal blanco fijo en el centro: el contenido se desplaza bajo el cabezal, con relleno lateral de medio ancho, seek al arrastrar y zoom con pinza anclado al centro.
-- El dock inferior plano (icono y etiqueta de una palabra, 48 px, scroll horizontal sin barra) concentra Editar, Audio, Texto, Stickers, Superposición, Plantillas, Ajustar, Lienzo y Medios. Al seleccionar un clip, texto, imagen o audio, el dock entra en modo contextual con botón de volver fijo a la izquierda. Las bibliotecas abren `LeftSidebar` en drawer y los controles con deslizadores abren el inspector en bottom sheet.
-- Solo un panel superpuesto puede permanecer abierto a la vez.
+## Proyectos
 
-## Inspector contextual
+El inicio y la ventana Mis proyectos comparten la biblioteca. La ventana ocupa la pantalla del teléfono y admite hasta 1240 px de ancho en escritorio. Nuevo proyecto y Abrir proyecto están disponibles incluso cuando la lista está vacía.
 
-El inspector elimina la navegación redundante por pestañas. Su contenido responde al objeto seleccionado:
+- Nuevo proyecto permite indicar un nombre antes de elegir videos. Si se deja vacío se usa el nombre del primer video. En escritorio también se puede empezar con una carpeta, arrastrar archivos o importar de YouTube.
+- Abrir proyecto muestra el selector de archivos del dispositivo. La lista Recientes permite buscar por nombre, alternar entre cuadrícula y lista y filtrar por origen cuando hay archivos externos.
+- Las tarjetas muestran portada, duración, nombre, origen y fecha. Pulsar la tarjeta abre el proyecto. El botón de opciones separa las acciones de renombrar, duplicar y eliminar de la acción de abrir. Quitar de recientes conserva el archivo externo.
+- Guardar proyecto muestra la portada, el nombre editable y el destino. Se puede guardar en la biblioteca, actualizar el archivo actual de escritorio o elegir una ubicación para un archivo `.siwocut`, según el proyecto abierto. Los atajos de guardado directo se mantienen.
 
-- Texto seleccionado: contenido, tipografía/color, alineación, tamaño, rotación, tiempo, animación, fondo y contorno.
-- Clip seleccionado: lienzo, transformación, recorte preciso, velocidad, audio, imagen sobre imagen y ranking colaborativo cuando corresponde.
-- Sin selección: estado vacío con indicación clara.
+## Inspector y accesibilidad
 
-Las secciones usan disclosure nativo (`details`/`summary`) para conservar semántica y navegación por teclado.
+El inspector responde a la selección de clip, texto, capa de imagen o audio. Las secciones usan `details` y `summary` nativos. La exportación muestra el tamaño estimado por minuto con los parámetros de codificación desplegables.
 
-## Biblioteca y línea de tiempo
+- Los nombres de controles, avisos y acciones están en español. Las selecciones combinan color y señales como bordes, texto o estado pulsado.
+- Usar `.focus-ring` en controles interactivos. Las hojas y el panel lateral móvil reciben el foco al abrirse, responden a Escape y devuelven el foco al control de origen cuando sigue disponible.
+- Las entradas de paneles usan opacidad y transformaciones. Respetar `prefers-reduced-motion`.
 
-- El rail mantiene las herramientas principales visibles y reduce cambios de contexto.
-- La biblioteca muestra una sola herramienta a la vez y deja de duplicar su navegación en escritorio.
-- Transporte, tiempo global, zoom y acciones de clip se agrupan en la cabecera de la línea de tiempo.
-- Las transiciones usan miniaturas animadas y nombres en español.
-- Los estados vacíos explican la siguiente acción posible.
+## Componentes y persistencia
 
-## Movimiento
+`App.tsx` compone las regiones de `EditorShell`. `CanvasWorkspace`, `PreviewStage` y `TimelineDock` reciben el estado de edición. `MobileHeader`, `MobileTransportBar` y `MobileToolDock` organizan los controles móviles. `PlaybackTime` comparte el reloj del proyecto entre formatos.
 
-La estética anime/editorial aparece mediante barridos lineales, acentos diagonales, resplandor controlado y entradas cortas del inspector. Las animaciones evitan propiedades costosas y respetan `prefers-reduced-motion`.
+`useWorkspaceLayout` persiste preferencias nativas mediante `prefsStorage.ts`. `workspaceLayout.ts` valida los tamaños antes de aplicarlos. El historial de `useProjectState` se limita al documento.
 
-## Accesibilidad
+## Revisión manual
 
-- Controles iconográficos con `title` o `aria-label` en español.
-- Separadores con rol, orientación, límites y valor accesibles.
-- Estados activos comunicados con color, borde y forma; no dependen solo del color.
-- Foco visible común mediante `.focus-ring`.
-- Contraste alto sobre fondos oscuros.
-- Áreas táctiles se mantienen en drawers, sheets y barra superior.
-
-## Arquitectura y persistencia
-
-- `EditorShell` define regiones; no contiene lógica de edición.
-- `CanvasWorkspace` y `TimelineDock` componen UI sin duplicar estado del proyecto.
-- `useWorkspaceLayout` contiene el estado visual y expone callbacks estables.
-- `workspaceLayout.js` valida y limita datos persistidos antes de usarlos.
-- Las dimensiones y visibilidad se guardan con debounce en `localStorage`.
-- El estado documental y el historial continúan centralizados en `useProjectState`; el layout no entra en el undo del contenido.
-
-## Archivos principales aplicados
-
-- `client/src/App.jsx`: ensamblaje del nuevo workspace y flujos responsive.
-- `client/src/components/EditorShell.jsx`: rejilla adaptable y paneles.
-- `client/src/components/ToolRail.jsx`: navegación primaria.
-- `client/src/components/CanvasWorkspace.jsx`: chrome del lienzo.
-- `client/src/components/TimelineDock.jsx`: composición de la línea de tiempo.
-- `client/src/components/PropertiesPanel.jsx`: inspector contextual.
-- `client/src/components/ResizeHandle.jsx`: redimensionado accesible.
-- `client/src/hooks/useWorkspaceLayout.js`: coordinación y persistencia.
-- `client/src/lib/workspaceLayout.js`: reglas puras y sanitización.
-- `client/src/index.css` y `client/tailwind.config.js`: tokens, superficies y movimiento.
-
-## Verificación
-
-- Pruebas unitarias del cliente, incluidas las reglas de layout persistido.
-- Build de producción con Vite.
-- `git diff --check` para validar el parche.
-- Revisión visual de la portada y del modal de importación en el navegador.
+Comprobar la apertura de un proyecto, los nombres largos, la selección de clips, el cambio de zoom, la navegación por teclado, el guardado y la exportación. En Android revisar también el teclado en pantalla, los márgenes del sistema, la pinza y la alternativa de zoom con botones.
