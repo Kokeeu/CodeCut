@@ -409,9 +409,15 @@ pub async fn start_export_command(
 
     let detected_gpu = state.engine.detected_gpu().await;
 
+    #[cfg(target_os = "android")]
+    let session = crate::android_export::AndroidExport::begin(
+        state.require_android_bridge()?,
+        &validated.export_config,
+    )
+    .await;
+    #[cfg(not(target_os = "android"))]
     let staging = crate::state::ExportStaging {
         temp_dir: staging_dir,
-        #[cfg(not(target_os = "android"))]
         sources: media.iter().map(UserMediaPath::as_path_buf).collect(),
     };
     let inputs = ExportInputs {
@@ -432,14 +438,24 @@ pub async fn start_export_command(
         validated,
         inputs,
     )
-    .await
-    .map_err(crate::errors::core_error)?;
+    .await;
+    let started = match started {
+        Ok(started) => started,
+        Err(error) => {
+            #[cfg(target_os = "android")]
+            session.report("error", 0).await;
+            return Err(crate::errors::core_error(error));
+        }
+    };
 
-    state.keep_export_staging(&started.job_id.0, staging);
-
-    Ok(StartedExportDto {
-        job_id: started.job_id.0,
-    })
+    let job_id = started.job_id.0.clone();
+    #[cfg(target_os = "android")]
+    let staging = crate::state::ExportStaging {
+        temp_dir: None,
+        receipt: Some(session.follow(state.jobs.clone(), started, staging_dir)),
+    };
+    state.keep_export_staging(&job_id, staging);
+    Ok(StartedExportDto { job_id })
 }
 
 #[tauri::command]
@@ -472,20 +488,19 @@ pub async fn save_export(
     job_id: String,
     suggested_name: String,
 ) -> Result<Option<String>, String> {
-    let record = state
-        .jobs
-        .get_job(&JobId(job_id.clone()))
-        .await
-        .ok_or_else(|| "La exportación ya no está disponible.".to_string())?;
-    let Some(source) = record.output_path.clone() else {
-        return Err("La exportación todavía no ha terminado.".to_string());
-    };
-    if record.status != codecut_core::jobs::JobStatus::Ready {
-        return Err("La exportación todavía no ha terminado.".to_string());
-    }
-
     #[cfg(not(target_os = "android"))]
     let saved_location = {
+        let record = state
+            .jobs
+            .get_job(&JobId(job_id.clone()))
+            .await
+            .ok_or_else(|| "La exportación ya no está disponible.".to_string())?;
+        if record.status != codecut_core::jobs::JobStatus::Ready {
+            return Err("La exportación todavía no ha terminado.".to_string());
+        }
+        let Some(source) = record.output_path else {
+            return Err("La exportación todavía no ha terminado.".to_string());
+        };
         let picked = tauri::async_runtime::spawn_blocking(move || {
             app.dialog()
                 .file()
@@ -513,20 +528,17 @@ pub async fn save_export(
 
     #[cfg(target_os = "android")]
     let saved_location = {
-        let _ = &app;
-        let bridge = state.require_android_bridge()?;
-        let safe_name =
-            codecut_engine_android::content_uri::sanitize_export_filename(&suggested_name);
-        let exported =
-            codecut_engine_android::content_uri::AndroidSafBridge::save_video_to_mediastore(
-                bridge.as_ref(),
-                &source,
-                &safe_name,
-                codecut_engine_android::content_uri::MEDIASTORE_RELATIVE_DIR,
-            )
+        let _ = (&app, &suggested_name);
+        let receipt = state
+            .export_staging
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .get_mut(&job_id)
+            .and_then(|entry| entry.receipt.take())
+            .ok_or_else(|| "La exportación ya no está disponible.".to_string())?;
+        receipt
             .await
-            .map_err(crate::errors::core_error)?;
-        exported.display_path
+            .map_err(|_| "Se interrumpió el guardado en la galería.".to_string())??
     };
 
     let staging = state.release_export_staging(&job_id);

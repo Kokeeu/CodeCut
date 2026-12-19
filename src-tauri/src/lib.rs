@@ -5,6 +5,8 @@
 
 #[cfg(target_os = "android")]
 pub mod android_bridge;
+#[cfg(target_os = "android")]
+mod android_export;
 pub mod commands;
 pub mod errors;
 pub mod events;

@@ -2,6 +2,13 @@
 
 Consulta los [instaladores y las notas de cada versión](https://github.com/Kokeeu/SiwoCut/releases) o vuelve al [inicio](README.md).
 
+## [v0.20.5](https://github.com/Kokeeu/SiwoCut/releases/tag/v0.20.5) · Exportación con la pantalla apagada y mejoras de 4K
+
+- En Android puedes bloquear la pantalla o cambiar de aplicación cuando aparezca la notificación de progreso. Funciona en todas las resoluciones. Mantén el editor abierto durante la preparación.
+- La notificación muestra el porcentaje con una barra ASCII como `[####------] 40%`. Tócala para volver al editor. SiwoCut avisa cuando el MP4 está guardado en `Movies/SiwoCut/`.
+- Las exportaciones a 2160 × 3840 y 2304 × 4096 pausan la vista previa y procesan hasta dos clips a la vez para reducir el consumo de memoria. Los proyectos con varios tramos requieren espacio temporal adicional.
+- Se corrigió la detección del codificador de Android y se añadieron mensajes para errores de memoria y espacio disponible.
+
 ## [v0.20.4](https://github.com/Kokeeu/SiwoCut/releases/tag/v0.20.4) · Vista previa y exportación en móvil
 
 - Al ampliar la línea de tiempo, el video y sus capas cambian de tamaño juntos. Los textos conservan sus saltos de línea y los puestos del ranking muestran el degradado sobre el contorno.

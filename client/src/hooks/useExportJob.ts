@@ -65,11 +65,13 @@ export default function useExportJob(
     dispatch({ type: 'fail', error: getErrorMessage(error) });
   }, [closeSubscription]);
 
-  const finishDownload = useCallback(async (jobId: string) => {
-    dispatch({ type: 'downloading' });
+  const finishDownload = useCallback(async (jobId: string, operation: number) => {
     try {
       const filename = `siwocut-${exportConfig.resolution}p-${Date.now()}.mp4`;
       const savedPath = await backend.export.saveExport(jobId, filename);
+      if (operation !== operationRef.current || jobIdRef.current !== jobId) return;
+      closeSubscription();
+      jobIdRef.current = null;
       if (savedPath === null) {
         dispatch({ type: 'reset' });
         return;
@@ -78,9 +80,10 @@ export default function useExportJob(
       dispatch({ type: 'complete' });
       resetTimerRef.current = setTimeout(() => dispatch({ type: 'reset' }), 2500);
     } catch (error) {
+      if (operation !== operationRef.current || jobIdRef.current !== jobId) return;
       fail(error);
     }
-  }, [exportConfig.resolution, fail]);
+  }, [exportConfig.resolution, closeSubscription, fail]);
 
   const start = useCallback(async (prepareFormData: ExportPayloadFactory) => {
     const operation = operationRef.current + 1;
@@ -107,21 +110,28 @@ export default function useExportJob(
       }
       jobIdRef.current = jobId;
       dispatch({ type: 'processing', progress: 0 });
+      // En Android el resultado puede llegar con la WebView suspendida, incluso sin el evento ready.
+      const nativeSave = backend.capabilities.platform === 'android';
+      if (nativeSave) void finishDownload(jobId, operation);
+      let rendering = true;
       unsubscribeRef.current = backend.export.subscribe(
         jobId,
         (update) => {
-          if (jobIdRef.current !== jobId) return;
+          if (!rendering || jobIdRef.current !== jobId) return;
           const progress = Number(update.progress);
           if (Number.isFinite(progress)) dispatch({ type: 'progress', progress });
           if (update.status === 'ready') {
+            rendering = false;
             closeSubscription();
-            jobIdRef.current = null;
-            void finishDownload(jobId);
+            dispatch({ type: 'downloading' });
+            if (!nativeSave) void finishDownload(jobId, operation);
           } else if (update.status === 'error' || update.status === 'cancelled') {
             fail(new Error(update.error || `La exportación terminó con estado: ${update.status}.`));
           }
         },
-        fail
+        (error) => {
+          if (rendering && !nativeSave && jobIdRef.current === jobId) fail(error);
+        }
       );
     } catch (error) {
       if (operationRef.current !== operation || isAbortError(error)) return;

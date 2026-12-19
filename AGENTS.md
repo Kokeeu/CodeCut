@@ -138,7 +138,7 @@ Export (cola de hasta 2 jobs concurrentes, staging binario por job en `ManagedTe
 2. `upload_export_overlay` — payload binario crudo (`tauri::ipc::Request`, `InvokeBody::Raw`) con cabeceras `x-staging-id`, `x-overlay-kind`, `x-overlay-index` en escritorio, o `InvokeBody::Json` (`{ stagingId, kind, index, dataBase64 }`) en Android WebView, con validación previa de firma PNG y cuota total por sesión (512 MB).
 3. `start_export_command` — `{ stagingId, mediaIds, clips, transitions, meta, exportConfig }` → `{ jobId }`.
 4. Evento tipado `export-progress` + consulta `get_export_job`.
-5. `save_export` (diálogo nativo «Guardar como…» en escritorio o `Movies/SiwoCut/` vía `MediaStore` en Android; mueve/copia el MP4 final y borra el job) o `cancel_export` / `cancel_export_staging`.
+5. En escritorio, `save_export` abre «Guardar como…» al recibir `ready`. En Android, `android_export.rs` guarda el MP4 en `Movies/SiwoCut/` vía `MediaStore` aunque la WebView esté suspendida. El cliente llama a `save_export` al obtener el ID y espera el resultado. `SiwoCutExportService` mantiene la CPU activa con la pantalla apagada y muestra el progreso. La cancelación usa `cancel_export` o `cancel_export_staging`.
 
 YouTube (solo videos públicos individuales en escritorio; sin playlists, directos, cookies ni contenido protegido; runtime JS `deno` → `node` → `bun` → `qjs`):
 

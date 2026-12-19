@@ -92,3 +92,13 @@ En **Exportar**, TikTok y Reels parten de 1080 × 1920 a 30 fps. Shorts usa la m
 SiwoCut genera un MP4 con video H.264 y audio AAC estéreo a 48 kHz mediante FFmpeg. La aceleración por hardware depende del equipo. Si el codificador de hardware falla, el motor puede usar `libx264`.
 
 En Android, pulsa **Iniciar exportación** y busca el resultado en la galería o en `Movies/SiwoCut/`. En escritorio elige la ubicación del MP4 al terminar.
+
+### Exportar con la pantalla apagada en Android
+
+1. Mantén abierto el editor durante **Preparando video**. En Android 13 o posterior, acepta el permiso de notificaciones si quieres ver el progreso.
+2. Cuando veas la notificación de SiwoCut, por ejemplo `[####------] 40%`, puedes bloquear la pantalla o cambiar de aplicación. Toca la notificación para volver al editor y cancelar si lo necesitas.
+3. La notificación **Video guardado** confirma que el MP4 ya está en la galería. El guardado es automático en todas las resoluciones.
+
+Si desactivas las notificaciones, SiwoCut sigue intentando exportar en segundo plano. Evita forzar el cierre de la aplicación. Las restricciones de batería del teléfono pueden interrumpir el proceso.
+
+En Android, al exportar a 2160 × 3840 o 2304 × 4096, SiwoCut pausa la vista previa para liberar memoria. Si el proyecto tiene más de dos clips, lo procesa por tramos. Deja espacio libre para los archivos temporales y el MP4 final. La vista previa vuelve al terminar o cancelar.

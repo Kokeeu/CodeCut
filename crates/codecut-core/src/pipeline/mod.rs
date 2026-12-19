@@ -6,6 +6,7 @@ pub mod escape;
 pub mod hw_filters;
 pub mod image_graph;
 pub mod loudness_cache;
+pub(crate) mod mobile;
 pub mod text_graph;
 pub mod transitions;
 
@@ -350,6 +351,10 @@ pub fn ffmpeg_inputs(paths: &[PathBuf], options: &[InputOption]) -> Vec<args::Ff
 }
 
 pub fn build_filter_graph(input: &FilterGraphInput<'_>) -> String {
+    build_render_graph(input, false)
+}
+
+pub(crate) fn build_render_graph(input: &FilterGraphInput<'_>, pad_clips: bool) -> String {
     let clips = input.clips;
     let meta = input.meta;
     let encoding = input.encoding;
@@ -440,7 +445,15 @@ pub fn build_filter_graph(input: &FilterGraphInput<'_>) -> String {
         };
         let composed = append_clip_image_filters(&mut filters, &composed, clip, i, &image_ctx);
         let composed = append_clip_text_filters(&mut filters, &composed, clip, i, &text_ctx);
-        filters.push(format!("[{composed}]null[c{i}]"));
+        if pad_clips {
+            // Un final anticipado de los overlays puede interrumpir el fundido antes del corte.
+            let frames = total_frames(clip.source_duration(), output_fps);
+            filters.push(format!(
+                "[{composed}]tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},setpts=N/({output_fps}*TB)[c{i}]"
+            ));
+        } else {
+            filters.push(format!("[{composed}]null[c{i}]"));
+        }
     }
 
     let clip_durations: Vec<f64> = clips.iter().map(ClipExport::source_duration).collect();

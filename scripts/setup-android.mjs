@@ -60,6 +60,28 @@ async function patchManifest(manifestPath) {
     changed = true;
   }
 
+  const permissions = [
+    'FOREGROUND_SERVICE',
+    'FOREGROUND_SERVICE_DATA_SYNC',
+    'FOREGROUND_SERVICE_MEDIA_PROCESSING',
+    'POST_NOTIFICATIONS',
+    'WAKE_LOCK',
+  ];
+  const missing = permissions.filter(name => !xml.includes(`android:name="android.permission.${name}"`));
+  if (missing.length) {
+    const entries = missing.map(name => `<uses-permission android:name="android.permission.${name}" />`);
+    appTag = [...entries, appTag].join('\n    ');
+    changed = true;
+  }
+  const service = 'com.siwocut.editor.SiwoCutExportService';
+  if (!xml.includes(`android:name="${service}"`)) {
+    appTag += `
+        <service android:name="${service}"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />`;
+    changed = true;
+  }
+
   if (changed) {
     xml = xml.replace(appTagMatch[0], appTag);
     await writeFile(manifestPath, xml, 'utf8');
@@ -171,33 +193,16 @@ async function main() {
     );
   }
 
-  const kotlinSrc = path.join(
-    templatesDir,
-    'src',
-    'main',
-    'java',
-    'com',
-    'siwocut',
-    'editor',
-    'SiwoCutAndroidPlugin.kt',
-  );
-  const kotlinDest = path.join(
-    genAppDir,
-    'src',
-    'main',
-    'java',
-    'com',
-    'siwocut',
-    'editor',
-    'SiwoCutAndroidPlugin.kt',
-  );
-  await copyIfExists(kotlinSrc, kotlinDest);
-  console.log('ok SiwoCutAndroidPlugin.kt copiado');
+  const kotlinDir = path.join('src', 'main', 'java', 'com', 'siwocut', 'editor');
+  for (const file of ['SiwoCutAndroidPlugin.kt', 'SiwoCutExportService.kt']) {
+    await copyIfExists(path.join(templatesDir, kotlinDir, file), path.join(genAppDir, kotlinDir, file));
+    console.log(`ok ${file} copiado`);
+  }
 
   const netCfgSrc = path.join(templatesDir, 'res', 'xml', 'network_security_config.xml');
   const netCfgDest = path.join(genAppDir, 'src', 'main', 'res', 'xml', 'network_security_config.xml');
   await copyIfExists(netCfgSrc, netCfgDest);
-  for (const resource of ['mipmap-anydpi-v26/siwocut.xml', 'drawable/siwocut_foreground.xml']) {
+  for (const resource of ['mipmap-anydpi-v26/siwocut.xml', 'drawable/siwocut_foreground.xml', 'drawable/ic_siwocut_export.xml']) {
     await copyIfExists(
       path.join(templatesDir, 'res', resource),
       path.join(genAppDir, 'src', 'main', 'res', resource),

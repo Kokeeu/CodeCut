@@ -40,6 +40,7 @@ import { backend } from './lib/backend/index.ts';
 import type { ProjectSummary, Unsubscribe } from './lib/backend/adapter.ts';
 import { DEFAULT_EXPORT_CONFIG, getExportEncodingSummary, sanitizeExportConfig, type ExportConfig } from './lib/exportSettings.ts';
 import { clearStyledBadgePreviewCache } from './lib/textBadgeOverlay.ts';
+import { pauseTimelineThumbnails } from './lib/timelineThumbnails.ts';
 import type { ProjectText } from './lib/projectDocument.ts';
 
 const MediaPreviewModal = lazy(() => import('./components/MediaPreviewModal.tsx'));
@@ -292,10 +293,19 @@ export default function App() {
     () => getExportEncodingSummary(exportConfig),
     [exportConfig]
   );
+  const exporting = ['uploading', 'processing', 'downloading'].includes(exportJob.status);
+  const suspendPreview = exporting && backend.capabilities.platform === 'android' && exportSummary.width >= 2160;
+  const previewAudioTrack = useMemo(() => suspendPreview ? [] : audioTrack, [suspendPreview, audioTrack]);
+
+  useLayoutEffect(() => {
+    if (!suspendPreview) return;
+    clearStyledBadgePreviewCache();
+    return pauseTimelineThumbnails();
+  }, [suspendPreview]);
 
   useAudioTrackPlayer({
     clips,
-    audioTrack,
+    audioTrack: previewAudioTrack,
     transitions,
     fileById,
     isPlaying,
@@ -330,7 +340,6 @@ export default function App() {
     setIsPlaying(false);
   }, []);
 
-  const exporting = ['uploading', 'processing', 'downloading'].includes(exportJob.status);
   const exportDialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = exportDialog.current;
@@ -1420,7 +1429,7 @@ export default function App() {
               onToggleCollapse={handleCloseMedia}
             />
           )}
-          canvas={(
+          canvas={suspendPreview ? <div className="flex-1 min-h-0" aria-hidden="true" /> : (
             <PreviewStage
               previewRef={previewRef}
               clips={clips}
@@ -1860,6 +1869,13 @@ export default function App() {
           <p role="status" className="font-semibold">
             {exportJob.status === 'downloading' ? 'Guardando video…' : exportJob.status === 'uploading' ? 'Preparando video…' : 'Exportando video…'}
           </p>
+          {backend.capabilities.platform === 'android' && exportJob.status !== 'downloading' && (
+            <p className="mt-2 text-sm text-ink-muted">
+              {exportJob.status === 'uploading'
+                ? 'Mantén SiwoCut abierto y la pantalla encendida durante la preparación.'
+                : 'Cuando aparezca la notificación de progreso, puedes apagar la pantalla.'}
+            </p>
+          )}
           {exportJob.status !== 'downloading' && (
             <>
               <div className="my-4 flex items-center gap-3">

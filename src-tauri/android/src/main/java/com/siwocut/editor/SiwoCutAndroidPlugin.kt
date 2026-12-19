@@ -1,8 +1,11 @@
 package com.siwocut.editor
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -14,6 +17,8 @@ import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
@@ -62,13 +67,52 @@ class PickVideoArgs {
     var multiple: Boolean = false
 }
 
-@TauriPlugin
+@TauriPlugin(permissions = [
+    Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "exportNotifications")
+])
 class SiwoCutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     private val ioExecutor = Executors.newFixedThreadPool(4)
 
     companion object {
         private const val MAX_PROJECT_TEXT_BYTES = 32L * 1024L * 1024L
         private const val MAX_FILENAME_BYTES = 180
+    }
+
+    @Command
+    fun beginBackgroundExport(invoke: Invoke) {
+        activity.runOnUiThread {
+            val prefs = activity.getSharedPreferences("siwocut-export", Context.MODE_PRIVATE)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("notificationsAsked", false)
+            ) {
+                try {
+                    requestPermissionForAlias("exportNotifications", invoke, "startExportService")
+                    prefs.edit().putBoolean("notificationsAsked", true).apply()
+                    return@runOnUiThread
+                } catch (ex: Exception) {
+                    Log.w("SiwoCut", "No se pudo pedir el permiso de notificaciones.", ex)
+                }
+            }
+            startExportService(invoke)
+        }
+    }
+
+    @PermissionCallback
+    fun startExportService(invoke: Invoke) {
+        val args = invoke.parseArgs(ExportServiceArgs::class.java)
+        SiwoCutExportService.start(activity.applicationContext, args.token) { started ->
+            invoke.resolve(JSObject().apply { put("started", started) })
+        }
+    }
+
+    @Command
+    fun updateBackgroundExport(invoke: Invoke) {
+        val args = invoke.parseArgs(ExportServiceArgs::class.java)
+        activity.runOnUiThread {
+            SiwoCutExportService.update(args)
+            invoke.resolve()
+        }
     }
 
     @Command
@@ -299,7 +343,9 @@ class SiwoCutAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     val finalizeValues = ContentValues().apply {
                         put(MediaStore.Video.Media.IS_PENDING, 0)
                     }
-                    resolver.update(insertedUri, finalizeValues, null, null)
+                    if (resolver.update(insertedUri, finalizeValues, null, null) == 0) {
+                        throw IllegalStateException("Android no pudo publicar el video en la galería.")
+                    }
                 } catch (writeEx: Exception) {
                     runCatching { resolver.delete(insertedUri, null, null) }
                     throw writeEx

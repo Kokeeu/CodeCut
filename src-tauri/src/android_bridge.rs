@@ -127,6 +127,33 @@ impl<R: Runtime> AndroidBridge<R> {
         Self { handle }
     }
 
+    pub async fn begin_background_export(&self, token: &str) -> bool {
+        #[derive(Deserialize)]
+        struct Response {
+            started: bool,
+        }
+        self.handle
+            .run_mobile_plugin_async::<Response>(
+                "beginBackgroundExport",
+                serde_json::json!({ "token": token }),
+            )
+            .await
+            .is_ok_and(|response| response.started)
+    }
+
+    pub async fn update_background_export(&self, token: &str, status: &str, percent: u8) {
+        let update = self.handle.run_mobile_plugin_async::<()>(
+            "updateBackgroundExport",
+            serde_json::json!({ "token": token, "status": status, "percent": percent }),
+        );
+        if !matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(3), update).await,
+            Ok(Ok(()))
+        ) {
+            tracing::warn!("No se pudo actualizar la notificación de exportación");
+        }
+    }
+
     pub async fn prepare_runtime(&self) -> Result<AndroidRuntimeInfo, String> {
         self.handle
             .run_mobile_plugin_async::<AndroidRuntimeInfo>("prepareRuntime", serde_json::json!({}))

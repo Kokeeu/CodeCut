@@ -441,16 +441,15 @@ jobs:
 
           ### Novedades
 
-          - Al ampliar la línea de tiempo, los textos conservan su posición y sus saltos de línea. Los puestos del ranking recuperan el contraste del degradado.
-          - En móvil, el botón de pantalla completa ya no tapa los ajustes de exportación. Se muestran completas las opciones de plataforma y resolución y se corrigieron los mensajes de progreso y cancelación.
-          - El menú móvil usa tres barras y los encabezados de panel prescinden de los prefijos decorativos.
-          - La vista previa prepara los textos del siguiente clip y aprovecha el primer fotograma precargado en los cortes directos.
-          - La exportación reutiliza textos y avatares repetidos y transfiere los PNG de uno en uno para reducir el consumo de memoria.
+          - En Android puedes bloquear la pantalla o cambiar de aplicación cuando aparezca la notificación de progreso. Funciona en todas las resoluciones. Mantén el editor abierto durante la preparación.
+          - La notificación muestra el porcentaje con una barra ASCII como `[####------] 40%`. Tócala para volver al editor. SiwoCut avisa cuando el MP4 está guardado en `Movies/SiwoCut/`.
+          - Las exportaciones a 2160 × 3840 y 2304 × 4096 pausan la vista previa y procesan hasta dos clips a la vez para reducir el consumo de memoria. Los proyectos con varios tramos requieren espacio temporal adicional.
+          - Se corrigió la detección del codificador de Android y se añadieron mensajes para errores de memoria y espacio disponible.
 
           Verifica las descargas con `SHA256SUMS.txt`. SiwoCut se distribuye bajo licencia **GPL-3.0-only**. Los binarios incluidos conservan sus licencias originales.
           EOF
 
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.4" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/tags/v0.20.5" ]]; then
             test -s release-assets/siwocut-android-arm64-release-signed.apk
             (cd release-assets && sha256sum --check SHA256SUMS.txt)
             gh release create "$TAG_NAME" release-assets/* \

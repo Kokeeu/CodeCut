@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use codecut_core::model::export::VideoEncoder;
+use codecut_core::pipeline::args::MEDIACODEC_PIXEL_FORMAT;
 
 use crate::process::run_capture;
 
@@ -45,10 +46,11 @@ impl MediaCodecCache {
 fn smoke_args() -> Vec<String> {
     vec![
         "-hide_banner".to_string(),
-        "-f".to_string(),
-        "lavfi".to_string(),
-        "-i".to_string(),
-        "color=c=black:s=256x256:r=30:d=0.04".to_string(),
+        // El APK se compila sin libavdevice, por lo que no existe la entrada -f lavfi.
+        "-filter_complex".to_string(),
+        "color=c=black:s=256x256:r=30:d=0.04[probe]".to_string(),
+        "-map".to_string(),
+        "[probe]".to_string(),
         "-frames:v".to_string(),
         "1".to_string(),
         "-c:v".to_string(),
@@ -62,7 +64,7 @@ fn smoke_args() -> Vec<String> {
         "-profile:v".to_string(),
         "high".to_string(),
         "-pix_fmt".to_string(),
-        "yuv420p".to_string(),
+        MEDIACODEC_PIXEL_FORMAT.to_string(),
         "-f".to_string(),
         "null".to_string(),
         "-".to_string(),

@@ -107,6 +107,14 @@ pub fn resolve_xfade(spec: Option<&TransitionSpec>, dur_a: f64, dur_b: f64) -> T
     }
 }
 
+pub(crate) fn transition_key(a: &ClipExport, b: &ClipExport) -> String {
+    format!(
+        "{}|{}",
+        a.id.as_deref().unwrap_or("undefined"),
+        b.id.as_deref().unwrap_or("undefined")
+    )
+}
+
 pub fn resolve_all_xfades(
     clips: &[ClipExport],
     transitions: &BTreeMap<String, TransitionSpec>,
@@ -115,11 +123,7 @@ pub fn resolve_all_xfades(
     let count = clips.len().saturating_sub(1);
     let mut links: Vec<TransitionLink> = Vec::with_capacity(count);
     for i in 0..count {
-        let key = format!(
-            "{}|{}",
-            clips[i].id.as_deref().unwrap_or("undefined"),
-            clips[i + 1].id.as_deref().unwrap_or("undefined")
-        );
+        let key = transition_key(&clips[i], &clips[i + 1]);
         links.push(resolve_xfade(
             transitions.get(&key),
             clip_durations.get(i).copied().unwrap_or(0.0),

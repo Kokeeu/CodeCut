@@ -9,7 +9,8 @@ use crate::model::clip::ClipExport;
 use crate::model::export::{EncodingSettings, MetaExport, VideoEncoder};
 use crate::model::transition::TransitionSpec;
 use crate::pipeline::args::{
-    build_ffmpeg_args_with_cache, mobile_worker_threads_for, worker_threads_for, CacheOutputSpec,
+    build_join_args, build_render_args, mobile_worker_threads_for, worker_threads_for,
+    CacheOutputSpec, RenderMode,
 };
 use crate::pipeline::clip_cache::{
     compute_clip_base_hash, ClipBaseCache, DEFAULT_CLIP_CACHE_MAX_BYTES,
@@ -17,8 +18,11 @@ use crate::pipeline::clip_cache::{
 };
 use crate::pipeline::hw_filters::HardwareFilterPlan;
 use crate::pipeline::loudness_cache::{compute_loudness_cache_key, LoudnessDiskCache};
+use crate::pipeline::mobile::{
+    finish_segment, join_audio, plan_segments, segment_timing, MobileSegment,
+};
 use crate::pipeline::{
-    available_parallelism_count, build_clip_input_options, build_filter_graph, collect_pip_inputs,
+    available_parallelism_count, build_clip_input_options, build_render_graph, collect_pip_inputs,
     ffmpeg_inputs, plan_text_files, resolved_total_duration, total_frames, FilterGraphInput,
 };
 use crate::queue::JobQueue;
@@ -166,6 +170,19 @@ pub fn build_pipeline_inputs(
     }
 }
 
+fn resource_error_message(lowered: &str) -> Option<&'static str> {
+    if lowered.contains("no space left on device") || lowered.contains("os error 28)") {
+        return Some("No queda espacio para exportar el video. Libera espacio en el dispositivo y vuelve a intentarlo.");
+    }
+    if lowered.contains("cannot allocate memory") || lowered.contains("out of memory") {
+        return Some("Se agotó la memoria durante la exportación. Cierra otras aplicaciones o prueba con 1440p o 1080p.");
+    }
+    if lowered.contains("ffmpeg failed with signal 9") {
+        return Some("Android interrumpió la exportación. Cierra otras aplicaciones y vuelve a intentarlo con menos fps o una resolución menor.");
+    }
+    None
+}
+
 pub fn format_public_export_error(error: &CoreError) -> String {
     let message = error.to_string();
     let lowered = message.to_lowercase();
@@ -175,6 +192,9 @@ pub fn format_public_export_error(error: &CoreError) -> String {
     if lowered.contains("stopped responding") || lowered.contains("timed out") {
         return "La exportación tardó demasiado sin responder. Prueba con una resolución o calidad menor."
             .to_string();
+    }
+    if let Some(message) = resource_error_message(&lowered) {
+        return message.to_string();
     }
     if message.contains("cola está llena") {
         return message;
@@ -220,6 +240,7 @@ async fn run_attempt<E: MediaEngine>(
     normalized_gain_db_by_clip: &[Option<f64>],
     encoding: &EncodingSettings,
     output_path: &Path,
+    mode: RenderMode,
     cache_plan: &AttemptCachePlan,
     cancel: &CancellationFlag,
     on_progress: &ProgressCallback,
@@ -266,43 +287,47 @@ async fn run_attempt<E: MediaEngine>(
         &cached_clip_indices,
         hw_plan.input_hwaccel(),
     );
-    let filter_graph = build_filter_graph(&FilterGraphInput {
-        clips,
-        audio_track,
-        transitions,
-        meta,
-        encoding,
-        text_files: &text_files,
-        pip_input_index_by_clip: &pipeline_inputs.pip_input_index_by_clip,
-        audio_input_indices: &pipeline_inputs.audio_input_indices,
-        rating_overlay_input_index_by_clip: &pipeline_inputs.rating_overlay_input_index_by_clip,
-        input_seek_offsets: &input_options.seek_offsets,
-        audio_seek_offsets: &input_options.audio_seek_offsets,
-        normalized_gain_db_by_clip,
-        image_overlay_input_index_by_key: &pipeline_inputs.image_overlay_input_index_by_key,
-        text_overlay_input_index_by_key: &pipeline_inputs.text_overlay_input_index_by_key,
-        fonts_dir,
-        cached_clip_indices: &cached_clip_indices,
-        cache_capture_indices: &cache_capture_indices,
-    });
+    let mut filter_graph = build_render_graph(
+        &FilterGraphInput {
+            clips,
+            audio_track,
+            transitions,
+            meta,
+            encoding,
+            text_files: &text_files,
+            pip_input_index_by_clip: &pipeline_inputs.pip_input_index_by_clip,
+            audio_input_indices: &pipeline_inputs.audio_input_indices,
+            rating_overlay_input_index_by_clip: &pipeline_inputs.rating_overlay_input_index_by_clip,
+            input_seek_offsets: &input_options.seek_offsets,
+            audio_seek_offsets: &input_options.audio_seek_offsets,
+            normalized_gain_db_by_clip,
+            image_overlay_input_index_by_key: &pipeline_inputs.image_overlay_input_index_by_key,
+            text_overlay_input_index_by_key: &pipeline_inputs.text_overlay_input_index_by_key,
+            fonts_dir,
+            cached_clip_indices: &cached_clip_indices,
+            cache_capture_indices: &cache_capture_indices,
+        },
+        matches!(mode, RenderMode::MobileUhdSegment { .. }),
+    );
 
+    finish_segment(&mut filter_graph, mode, encoding.fps.value());
     let script_path = temp_dir.write_file("filter_script.txt", filter_graph.as_bytes())?;
-    let total_duration = resolved_total_duration(clips, transitions);
-    let total_frames = total_frames(total_duration, encoding.fps.value());
-    let inputs = ffmpeg_inputs(&effective_input_paths, &input_options.options);
-    let cpu_count = available_parallelism_count();
-    let worker_threads = if engine.prefers_mobile_profile() {
-        mobile_worker_threads_for(cpu_count)
-    } else {
-        worker_threads_for(cpu_count)
+    let fps = encoding.fps.value();
+    let (total_duration, total_frames) = match mode {
+        RenderMode::MobileUhdSegment { frames, .. } => (frames as f64 / f64::from(fps), frames),
+        _ => {
+            let duration = resolved_total_duration(clips, transitions);
+            (duration, total_frames(duration, fps))
+        }
     };
-    let args = build_ffmpeg_args_with_cache(
+    let inputs = ffmpeg_inputs(&effective_input_paths, &input_options.options);
+    let args = build_render_args(
         &inputs,
         Some(&script_path),
         &filter_graph,
         output_path,
         encoding,
-        worker_threads,
+        mode,
         &cache_outputs,
     );
 
@@ -335,6 +360,8 @@ struct QueuedExport<'a, E> {
     transitions: &'a BTreeMap<String, TransitionSpec>,
     meta: &'a MetaExport,
     pipeline_inputs: &'a PipelineInputs,
+    media_paths: &'a [PathBuf],
+    sources: &'a ExportInputs,
     encoding: &'a EncodingSettings,
     detected_gpu: Option<VideoEncoder>,
     output_path: &'a Path,
@@ -549,6 +576,12 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
                         if self.is_cancelled(Some(&error)).await {
                             return Err(error);
                         }
+                        if self.engine.prefers_mobile_profile()
+                            && encoding.width >= 2160
+                            && resource_error_message(&error.to_string().to_lowercase()).is_some()
+                        {
+                            return Err(error);
+                        }
                         if !cache_plan.is_empty() {
                             tracing::warn!(
                                 job_id = %self.job_id,
@@ -666,6 +699,20 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
         cache_plan: &AttemptCachePlan,
         normalized_gain_db_by_clip: &[Option<f64>],
     ) -> Result<(), CoreError> {
+        let cpu_count = available_parallelism_count();
+        let mode = if self.engine.prefers_mobile_profile() && encoding.width >= 2160 {
+            let segments = plan_segments(self.clips, self.transitions);
+            if !segments.is_empty() {
+                return self
+                    .run_segments(encoding, normalized_gain_db_by_clip, segments)
+                    .await;
+            }
+            RenderMode::MobileUhd
+        } else if self.engine.prefers_mobile_profile() {
+            RenderMode::Standard(mobile_worker_threads_for(cpu_count))
+        } else {
+            RenderMode::Standard(worker_threads_for(cpu_count))
+        };
         run_attempt(
             self.engine,
             self.temp_dir,
@@ -678,12 +725,102 @@ impl<E: MediaEngine> QueuedExport<'_, E> {
             normalized_gain_db_by_clip,
             encoding,
             self.output_path,
+            mode,
             cache_plan,
             self.cancel,
             self.on_progress,
             self.on_log,
         )
         .await
+    }
+
+    async fn run_segments(
+        &self,
+        encoding: &EncodingSettings,
+        gains: &[Option<f64>],
+        segments: Vec<MobileSegment>,
+    ) -> Result<(), CoreError> {
+        let total = resolved_total_duration(self.clips, self.transitions);
+        let mut elapsed = 0.0;
+        let mut manifest = String::from("ffconcat version 1.0\n");
+        let cache = AttemptCachePlan::empty();
+        let parts = ManagedTempDir::create(self.temp_dir.path(), "segments")?;
+        for (index, segment) in segments.into_iter().enumerate() {
+            self.cancel.ensure_not_cancelled()?;
+            let clips = &self.clips[segment.range.clone()];
+            let inputs = build_pipeline_inputs(
+                clips,
+                &[],
+                self.media_paths,
+                &self.sources.rating_overlays,
+                &self.sources.image_overlays,
+                &self.sources.text_overlays,
+            );
+            let duration = segment.duration;
+            let (mode, video_duration) = segment_timing(
+                elapsed,
+                elapsed + duration,
+                segment.skip,
+                encoding.fps.value(),
+            );
+            let name = format!("segment-{index}.mov");
+            let path = parts.confined_path(&name)?;
+            let progress = Arc::clone(self.on_progress);
+            let report: ProgressCallback = Arc::new(move |fraction| {
+                progress(0.97 * ((elapsed + duration * fraction) / total).clamp(0.0, 1.0));
+            });
+            run_attempt(
+                self.engine,
+                &parts,
+                self.fonts_dir,
+                clips,
+                &[],
+                &segment.transitions,
+                self.meta,
+                &inputs,
+                &gains[segment.range],
+                encoding,
+                &path,
+                mode,
+                &cache,
+                self.cancel,
+                &report,
+                self.on_log,
+            )
+            .await?;
+            manifest.push_str(&format!("file {name}\nduration {video_duration:.6}\n"));
+            elapsed += duration;
+        }
+        self.cancel.ensure_not_cancelled()?;
+        let manifest_path = parts.write_file("segments.ffconcat", manifest.as_bytes())?;
+        let inputs = build_pipeline_inputs(&[], self.audio_track, self.media_paths, &[], &[], &[]);
+        let (audio_inputs, graph) = join_audio(
+            self.clips,
+            self.transitions,
+            self.audio_track,
+            &inputs.input_paths,
+            &inputs.audio_input_indices,
+        );
+        let audio_script = parts.write_file("audio.txt", graph.as_bytes())?;
+        let args = build_join_args(
+            &manifest_path,
+            &audio_inputs,
+            &audio_script,
+            self.output_path,
+            encoding,
+        );
+        let progress = Arc::clone(self.on_progress);
+        let report: ProgressCallback = Arc::new(move |fraction| progress(0.97 + 0.03 * fraction));
+        self.engine
+            .run_ffmpeg(
+                &args,
+                total,
+                total_frames(total, encoding.fps.value()),
+                self.cancel,
+                &report,
+                self.on_log,
+            )
+            .await
     }
 }
 
@@ -842,6 +979,8 @@ pub async fn start_export<E: MediaEngine + 'static>(
             transitions: &transitions,
             meta: &meta,
             pipeline_inputs: &pipeline_inputs,
+            media_paths: &media_paths,
+            sources: &inputs,
             encoding: &base_encoding,
             detected_gpu,
             output_path: &task_output_path,

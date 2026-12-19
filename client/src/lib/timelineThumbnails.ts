@@ -42,6 +42,7 @@ const pendingPersistFramesByUrl = new Map<string, Record<string, string>>();
 const persistTimersByUrl = new Map<string, ReturnType<typeof setTimeout>>();
 
 let isProcessing = false;
+let paused = false;
 let workerVideo: HTMLVideoElement | null = null;
 let workerUrl: string | null = null;
 let workerCanvas: HTMLCanvasElement | null = null;
@@ -314,8 +315,17 @@ async function captureFrameForJob(job: PendingThumbnailJob): Promise<string | nu
   return null;
 }
 
+export function pauseTimelineThumbnails(): () => void {
+  paused = true;
+  if (!isProcessing) releaseWorkerVideo();
+  return () => {
+    paused = false;
+    if (pendingQueue.length) void drainQueue();
+  };
+}
+
 async function drainQueue(): Promise<void> {
-  if (isProcessing) return;
+  if (isProcessing || paused) return;
   isProcessing = true;
   if (idleTimer) {
     clearTimeout(idleTimer);
@@ -323,7 +333,7 @@ async function drainQueue(): Promise<void> {
   }
 
   try {
-    while (pendingQueue.length > 0) {
+    while (!paused && pendingQueue.length > 0) {
       const idx = pickNextJobIndex();
       if (idx < 0) break;
       const job = pendingQueue.splice(idx, 1)[0];
@@ -352,7 +362,8 @@ async function drainQueue(): Promise<void> {
     }
   } finally {
     isProcessing = false;
-    scheduleIdleRelease();
+    if (paused) releaseWorkerVideo();
+    else scheduleIdleRelease();
   }
 }
 

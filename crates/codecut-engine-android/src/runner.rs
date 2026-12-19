@@ -131,6 +131,12 @@ pub async fn run_ffmpeg_impl(
         .join("\n");
     let reason = match status.code() {
         Some(code) => format!("exit code {code}"),
+        #[cfg(unix)]
+        None => {
+            use std::os::unix::process::ExitStatusExt;
+            format!("signal {}", status.signal().unwrap_or_default())
+        }
+        #[cfg(not(unix))]
         None => "signal".to_string(),
     };
     let message = if detail.is_empty() {

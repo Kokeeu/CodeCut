@@ -37,6 +37,8 @@ pub struct PendingExportStaging {
 
 pub struct ExportStaging {
     pub temp_dir: Option<Arc<ManagedTempDir>>,
+    #[cfg(target_os = "android")]
+    pub receipt: Option<crate::android_export::SaveReceipt>,
     #[cfg(not(target_os = "android"))]
     pub sources: Vec<PathBuf>,
 }

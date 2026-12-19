@@ -1161,6 +1161,18 @@ const VideoPreview = forwardRef<VideoPreviewHandle, VideoPreviewProps>(function 
   const dragRafRef = useRef<number | null>(null);
   const pendingDragEventRef = useRef<PendingDragEvent | null>(null);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    return () => {
+      if (!container || container.isConnected) return;
+      container.querySelectorAll('video').forEach((video) => {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      });
+    };
+  }, []);
+
   useEffect(() => () => {
     if (rewindRef.current) {
       clearInterval(rewindRef.current);

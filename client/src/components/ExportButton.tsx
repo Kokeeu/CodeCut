@@ -185,11 +185,12 @@ export default function ExportButton({
 
     await start(async () => {
       const overlayClips = clips as unknown as Array<{ texts?: OverlayTextLike[] }>;
-      const [ratingOverlayBlobs, imageOverlaysByClip, textOverlaysByClip] = await Promise.all([
-        renderCollaborativeOverlays(meta, clips, config),
-        renderClipImageOverlays(clips, config),
-        renderClipTextBadgeOverlays(overlayClips, config, meta),
-      ]);
+      const ratings = () => renderCollaborativeOverlays(meta, clips, config);
+      const images = () => renderClipImageOverlays(clips, config);
+      const texts = () => renderClipTextBadgeOverlays(overlayClips, config, meta);
+      const [ratingOverlayBlobs, imageOverlaysByClip, textOverlaysByClip] = isAndroid && encodingSummary.width >= 2160
+        ? [await ratings(), await images(), await texts()] as const
+        : await Promise.all([ratings(), images(), texts()]);
       const shared: ExportRequestParams = {
         files,
         clips: clips as unknown as ExportSourceClip[],

@@ -17,7 +17,7 @@
 
 ## Descargas
 
-Elige el instalador de **[SiwoCut v0.20.4](https://github.com/Kokeeu/SiwoCut/releases/tag/v0.20.4)** para tu equipo. Puedes editar archivos locales y exportar sin conexión.
+Elige el instalador de **[SiwoCut v0.20.5](https://github.com/Kokeeu/SiwoCut/releases/tag/v0.20.5)** para tu equipo. Puedes editar archivos locales y exportar sin conexión.
 
 | Sistema | Arquitectura | Descarga directa |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Elige el instalador de **[SiwoCut v0.20.4](https://github.com/Kokeeu/SiwoCut/rel
 | macOS | Apple Silicon | [DMG][dmg] |
 | Linux | x64 | [AppImage][appimage] · [DEB][deb] · [RPM][rpm] |
 
-[Última versión estable](https://github.com/Kokeeu/SiwoCut/releases/latest) · [Sumas SHA-256 de v0.20.4][hashes]
+[Última versión estable](https://github.com/Kokeeu/SiwoCut/releases/latest) · [Sumas SHA-256 de v0.20.5][hashes]
 
 ## Tu primer montaje
 
@@ -60,11 +60,11 @@ La interfaz usa React y TypeScript. Tauri conecta el editor con el motor en Rust
 
 SiwoCut se distribuye bajo [GPL-3.0-only](LICENSE). Las herramientas y fuentes incluidas conservan sus respectivas licencias.
 
-[apk]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/siwocut-android-arm64-release-signed.apk
-[exe]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut_0.20.4_x64-setup.exe
-[msi]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut_0.20.4_x64_en-US.msi
-[dmg]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut_0.20.4_aarch64.dmg
-[appimage]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut_0.20.4_amd64.AppImage
-[deb]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut_0.20.4_amd64.deb
-[rpm]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SiwoCut-0.20.4-1.x86_64.rpm
-[hashes]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.4/SHA256SUMS.txt
+[apk]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/siwocut-android-arm64-release-signed.apk
+[exe]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut_0.20.5_x64-setup.exe
+[msi]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut_0.20.5_x64_en-US.msi
+[dmg]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut_0.20.5_aarch64.dmg
+[appimage]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut_0.20.5_amd64.AppImage
+[deb]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut_0.20.5_amd64.deb
+[rpm]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SiwoCut-0.20.5-1.x86_64.rpm
+[hashes]: https://github.com/Kokeeu/SiwoCut/releases/download/v0.20.5/SHA256SUMS.txt

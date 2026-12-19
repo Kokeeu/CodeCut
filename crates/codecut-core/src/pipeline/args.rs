@@ -4,6 +4,20 @@ use crate::constants::AUDIO_RATE;
 use crate::model::export::{EncodingSettings, VideoEncoder};
 use crate::pipeline::hw_filters::HardwareFilterPlan;
 
+pub const MEDIACODEC_PIXEL_FORMAT: &str = "nv12";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RenderMode {
+    Standard(usize),
+    MobileUhd,
+    MobileUhdSegment {
+        frames: i64,
+        samples: i64,
+        skip_frames: i64,
+        skip_samples: i64,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct FfmpegInput {
     pub path: PathBuf,
@@ -186,26 +200,31 @@ pub fn build_ffmpeg_args_with_cache(
     worker_threads: usize,
     cache_outputs: &[CacheOutputSpec],
 ) -> Vec<String> {
-    let hw_plan = HardwareFilterPlan::for_encoder(encoding.encoder());
-    let mut args: Vec<String> = vec![
-        "-hide_banner".to_string(),
-        "-y".to_string(),
-        "-filter_threads".to_string(),
-        worker_threads.to_string(),
-        "-filter_complex_threads".to_string(),
-        worker_threads.to_string(),
-    ];
-    args.extend(hw_plan.global_device_args());
+    build_render_args(
+        inputs,
+        filter_script_path,
+        filter_graph,
+        output_path,
+        encoding,
+        RenderMode::Standard(worker_threads),
+        cache_outputs,
+    )
+}
+
+fn append_inputs(args: &mut Vec<String>, inputs: &[FfmpegInput], single_thread: bool) {
     for input in inputs {
         if let Some(hwaccel) = input.hwaccel {
             args.push("-hwaccel".to_string());
             args.push(hwaccel.to_string());
         }
-        if let Some(threads) = input.threads {
-            if threads > 0 {
-                args.push("-threads".to_string());
-                args.push(threads.to_string());
-            }
+        let threads = if single_thread {
+            Some(1)
+        } else {
+            input.threads
+        };
+        if let Some(threads) = threads.filter(|n| *n > 0) {
+            args.push("-threads".to_string());
+            args.push(threads.to_string());
         }
         if let Some(start) = input.start_sec {
             if start.is_finite() && start > 0.0 {
@@ -222,6 +241,41 @@ pub fn build_ffmpeg_args_with_cache(
         args.push("-i".to_string());
         args.push(input.path.to_string_lossy().into_owned());
     }
+}
+
+fn append_mp4_audio(args: &mut Vec<String>, encoding: &EncodingSettings) {
+    args.extend(to_args(&["-c:a", "aac", "-b:a"]));
+    args.push(format!("{}k", encoding.audio_bitrate_kbps));
+    args.push("-ar".to_string());
+    args.push(AUDIO_RATE.to_string());
+    args.extend(to_args(&["-ac", "2", "-movflags", "+faststart"]));
+}
+
+pub(crate) fn build_render_args(
+    inputs: &[FfmpegInput],
+    filter_script_path: Option<&Path>,
+    filter_graph: &str,
+    output_path: &Path,
+    encoding: &EncodingSettings,
+    mode: RenderMode,
+    cache_outputs: &[CacheOutputSpec],
+) -> Vec<String> {
+    let worker_threads = match mode {
+        RenderMode::Standard(count) => count,
+        RenderMode::MobileUhd | RenderMode::MobileUhdSegment { .. } => 2,
+    };
+    let mobile_uhd = !matches!(mode, RenderMode::Standard(_));
+    let hw_plan = HardwareFilterPlan::for_encoder(encoding.encoder());
+    let mut args: Vec<String> = vec![
+        "-hide_banner".to_string(),
+        "-y".to_string(),
+        "-filter_threads".to_string(),
+        worker_threads.to_string(),
+        "-filter_complex_threads".to_string(),
+        worker_threads.to_string(),
+    ];
+    args.extend(hw_plan.global_device_args());
+    append_inputs(&mut args, inputs, mobile_uhd);
     match filter_script_path {
         Some(script) => {
             args.push("-filter_complex_script".to_string());
@@ -232,8 +286,19 @@ pub fn build_ffmpeg_args_with_cache(
             args.push(filter_graph.to_string());
         }
     }
-    args.extend(to_args(&["-map", "[vout]", "-map", "[aout]"]));
+    let segment = matches!(mode, RenderMode::MobileUhdSegment { .. });
+    if segment {
+        args.extend(to_args(&["-map", "[vpart]", "-map", "[apart]"]));
+    } else {
+        args.extend(to_args(&["-map", "[vout]", "-map", "[aout]"]));
+    }
     args.extend(build_video_encoder_args(encoding, worker_threads));
+    if mobile_uhd && encoding.encoder() == VideoEncoder::Libx264 {
+        args.extend(to_args(&[
+            "-x264-params",
+            "rc-lookahead=4:sync-lookahead=0",
+        ]));
+    }
     let fps = encoding.fps.value();
     args.extend([
         "-r".to_string(),
@@ -242,27 +307,27 @@ pub fn build_ffmpeg_args_with_cache(
         (fps * 2).to_string(),
         "-keyint_min".to_string(),
         fps.to_string(),
-        "-c:a".to_string(),
-        "aac".to_string(),
-        "-b:a".to_string(),
-        format!("{}k", encoding.audio_bitrate_kbps),
-        "-ar".to_string(),
-        AUDIO_RATE.to_string(),
-        "-ac".to_string(),
-        "2".to_string(),
-        "-movflags".to_string(),
-        "+faststart".to_string(),
     ]);
+    if segment {
+        // Cada corte comienza en un fotograma independiente. El AAC se codifica una sola vez.
+        args.extend(to_args(&["-bf", "0", "-c:a", "pcm_f32le", "-f", "mov"]));
+    } else {
+        append_mp4_audio(&mut args, encoding);
+    }
     if hw_plan.emit_software_pix_fmt() {
         args.push("-pix_fmt".to_string());
-        args.push("yuv420p".to_string());
+        let format = if encoding.encoder() == VideoEncoder::MediaCodec {
+            MEDIACODEC_PIXEL_FORMAT
+        } else {
+            "yuv420p"
+        };
+        args.push(format.to_string());
     }
-    args.extend([
-        "-max_muxing_queue_size".to_string(),
-        "1024".to_string(),
-        "-shortest".to_string(),
-        output_path.to_string_lossy().into_owned(),
-    ]);
+    args.extend(to_args(&["-max_muxing_queue_size", "1024"]));
+    if !segment {
+        args.push("-shortest".to_string());
+    }
+    args.push(output_path.to_string_lossy().into_owned());
 
     for cache_out in cache_outputs {
         args.extend([
@@ -294,5 +359,35 @@ pub fn build_ffmpeg_args_with_cache(
         ]);
     }
 
+    args
+}
+
+pub(crate) fn build_join_args(
+    manifest: &Path,
+    audio_inputs: &[FfmpegInput],
+    audio_script: &Path,
+    output_path: &Path,
+    encoding: &EncodingSettings,
+) -> Vec<String> {
+    let mut args = to_args(&[
+        "-hide_banner",
+        "-y",
+        "-filter_complex_threads",
+        "2",
+        "-f",
+        "concat",
+        "-safe",
+        "1",
+        "-i",
+    ]);
+    args.push(manifest.to_string_lossy().into_owned());
+    append_inputs(&mut args, audio_inputs, true);
+    args.push("-filter_complex_script".to_string());
+    args.push(audio_script.to_string_lossy().into_owned());
+    args.extend(to_args(&[
+        "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+    ]));
+    append_mp4_audio(&mut args, encoding);
+    args.push(output_path.to_string_lossy().into_owned());
     args
 }
