@@ -111,7 +111,7 @@ src-tauri/
   android/                    plantillas nativas Android (SiwoCutAndroidPlugin.kt, network_security_config.xml, proguard-rules.pro)
   tauri.android.conf.json     override Android (`minSdkVersion: 29`, `externalBin: []`)
 scripts/
-  fetch-binaries.mjs          descarga sidecars desktop y binarios `android-arm64` a src-tauri/binaries/ con SHA-256 fijado
+  fetch-binaries.mjs          descarga con SHA-256 fijado a src-tauri/binaries/ (el manifiesto incluido cubre escritorio)
   build-ffmpeg-android.sh     compilación cruzada ARM64 (API 29) de x264, FreeType, HarfBuzz y FFmpeg 7.1.1 hacia `libffmpeg.so`/`libffprobe.so`
   setup-android.mjs           sincroniza plugin Kotlin, red loopback, ProGuard, Gradle/Manifest, fuentes TTF y jniLibs en `src-tauri/gen/android/`
 .github/workflows/
@@ -169,7 +169,7 @@ Tampoco abre un navegador ni lanza automatización para comprobar el cambio. Eso
 
 ## Atajos del editor
 
-`Espacio` play/pausa. `Ctrl+S` guarda el proyecto actual (biblioteca o archivo `.codecut` autorizado); `Ctrl+Shift+S` exporta/guarda como `.codecut`. `S` divide el clip activo. `Ctrl+Z` deshace y `Ctrl+Y` o `Ctrl+Shift+Z` rehace el documento completo. `←` `→` avanzan un frame en pausa; con `Shift` saltan 10 frames. `[` `]` van al clip anterior/siguiente. `J` `K` `L` hacen shuttle. `Supr`/`Backspace` borra el texto, la capa de imagen o el clip de audio seleccionado, o pide confirmación para el clip activo. `Ctrl+D` duplica el texto, la capa de imagen o el clip. `I`/`O` marcan inicio/fin del clip en el cabezal. `M` silencia el clip activo. Con un texto o capa de imagen seleccionados, las flechas lo mueven 2 px y `Shift+flechas` 20 px. `?` abre la ayuda.
+`Espacio` play/pausa. `Ctrl+S` guarda el proyecto actual en la biblioteca o en el archivo autorizado. `Ctrl+Shift+S` permite guardar como `.siwocut`. `S` divide el clip activo. `Ctrl+Z` deshace y `Ctrl+Y` o `Ctrl+Shift+Z` rehace el documento completo. `←` `→` avanzan un frame en pausa; con `Shift` saltan 10 frames. `[` `]` van al clip anterior/siguiente. `J` `K` `L` hacen shuttle. `Supr`/`Backspace` borra el texto, la capa de imagen o el clip de audio seleccionado, o pide confirmación para el clip activo. `Ctrl+D` duplica el texto, la capa de imagen o el clip. `I`/`O` marcan inicio/fin del clip en el cabezal. `M` silencia el clip activo. Con un texto o capa de imagen seleccionados, las flechas lo mueven 2 px y `Shift+flechas` 20 px. `?` abre la ayuda.
 
 `Alt + rueda` (Windows) / `Option ⌥ + rueda` (Mac) cambia el zoom horizontal sobre el panel del timeline: arriba amplía, abajo reduce. Usa el mismo estado y límites que el slider y conserva la posición bajo el cursor hasta donde permite el scroll.
 
@@ -181,4 +181,4 @@ Tampoco abre un navegador ni lanza automatización para comprobar el cambio. Eso
 
 ## Historial breve
 
-De v0.1 (un clip) a v0.13 (shell editorial, inspector contextual, layout persistido, UI en español), v0.14 (importación YouTube por lote hasta 4K) y v0.18 (migración completa a Tauri v2 + workspace Rust + TypeScript estricto en el cliente) y v0.19 (pista de audio + `loudnorm`, capas de imagen, color por clip y fondos, guardado híbrido `.codecut` y retirada del modo navegador). Tras v0.19 el producto pasa a llamarse SiwoCut (identificador `com.siwocut.editor` con migración de datos de escritorio, guardado `.siwocut` y apertura legada `.codecut`); los crates Rust conservan sus nombres internos `codecut-*`. El detalle de producto está en `README.md`. El detalle visual está en `DESIGN.md`.
+De v0.1 (un clip) a v0.13 (shell editorial, inspector contextual, layout persistido, UI en español), v0.14 (importación YouTube por lote hasta 4K) y v0.18 (migración completa a Tauri v2 + workspace Rust + TypeScript estricto en el cliente) y v0.19 (pista de audio + `loudnorm`, capas de imagen, color por clip y fondos, guardado híbrido `.codecut` y retirada del modo navegador). Tras v0.19 el producto pasa a llamarse SiwoCut (identificador `com.siwocut.editor` con migración de datos de escritorio, guardado `.siwocut` y apertura legada `.codecut`); los crates Rust conservan sus nombres internos `codecut-*`. El [README](README.md) reúne las descargas. Consulta la [guía de uso](docs/USO.md), el [historial](CHANGELOG.md) y la [especificación visual](DESIGN.md).

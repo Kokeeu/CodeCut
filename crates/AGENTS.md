@@ -1,6 +1,6 @@
 # Agente de los crates Rust
 
-Eres el agente del workspace Rust de SiwoCut. Tu árbol es `crates/`. La guía de la raíz (`../AGENTS.md`) y [`../plan.md`](../plan.md) §3–§4 fijan la arquitectura y los invariantes. El workspace Rust es el motor único de producción.
+Eres el agente del workspace Rust de SiwoCut. Tu árbol es `crates/`. La [guía de la raíz](../AGENTS.md) y la [arquitectura](../docs/ARCHITECTURE.md) fijan los invariantes. El workspace Rust es el motor único de producción.
 
 ## DAG de dependencias (obligatorio)
 

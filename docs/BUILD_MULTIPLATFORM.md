@@ -1,190 +1,147 @@
-# Compilación multiplataforma — SiwoCut 9:16
+# Compilar SiwoCut
 
-Guía reproducible para preparar el toolchain, descargar sidecars verificados por SHA-256 y compilar SiwoCut 9:16 en **Windows**, **macOS**, **Linux** y **Android (ARM64, uso personal / FOSS bajo GPLv3)**.
+[Descargas](../README.md#descargas) · [Escritorio](#escritorio) · [Android](#android) · [Verificación](#verificación) · [Publicación](#publicación)
 
----
+Si solo quieres editar videos, [descarga el instalador de tu plataforma](https://github.com/Kokeeu/SiwoCut/releases/latest). Para modificar SiwoCut, ejecuta los comandos de esta guía desde la raíz del repositorio.
 
-## 1. Requisitos comunes
+## Preparar el entorno
 
-- **Rust:** `1.82` o superior vía `rustup` (`rust-version = "1.82"` en `Cargo.toml`).
-- **Node.js:** `20 LTS` o superior (`npm` para `client/` y scripts en `scripts/`).
-- **Tauri CLI v2:** `cargo install tauri-cli --version "^2"` o `npx @tauri-apps/cli`.
-- **Dependencias del cliente:**
-  ```bash
-  npm --prefix client ci
-  ```
+Usa Rust estable con `rustup`, Node.js y npm. El [workspace](../Cargo.toml) declara Rust 1.82 como versión mínima. Los flujos de GitHub Actions usan Rust estable y Node.js 20. Instala la CLI de Tauri v2 y las dependencias fijadas en `client/package-lock.json`.
 
----
+```bash
+npm install -g @tauri-apps/cli@2
+npm --prefix client ci
+```
 
-## 2. Escritorio (Windows, macOS y Linux)
+Si ya instalaste la CLI con `cargo install tauri-cli --version "^2"`, sustituye `tauri` por `cargo tauri` en esta guía.
 
-### Windows (x64 / ARM64)
-- **Compilador C++:** Visual Studio Build Tools 2022 con carga de trabajo *«Desarrollo para el escritorio con C++»* y Windows 10/11 SDK.
-- **WebView2 Runtime** (preinstalado en Windows 11).
-- **Target Rust:** `x86_64-pc-windows-msvc` (o `aarch64-pc-windows-msvc`).
-- **Encoders GPU:** `h264_nvenc` (NVIDIA), `h264_qsv` (Intel), `h264_amf` (AMD) con fallback automático a `libx264`.
+## Escritorio
 
-### macOS (Apple Silicon / Intel)
-- **Xcode Command Line Tools:** `xcode-select --install`.
-- **Targets Rust:** `aarch64-apple-darwin` y/o `x86_64-apple-darwin`.
-- **Encoder GPU:** `h264_videotoolbox` con fallback automático a `libx264`.
+### Dependencias del sistema
 
-### Linux (x64 / ARM64)
-- **Paquetes del sistema (Debian/Ubuntu):**
-  ```bash
-  sudo apt-get update
-  sudo apt-get install -y \
-    libwebkit2gtk-4.1-dev build-essential curl wget file \
-    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-    gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
-  ```
-  > Los plugins de GStreamer (`good`, `bad`, `libav`) son necesarios para que WebKitGTK decodifique MP4/H.264/AAC en `<video>`.
+| Plataforma publicada | Herramientas | Destino de Rust |
+| --- | --- | --- |
+| Windows x64 | Visual Studio Build Tools 2022 con desarrollo de escritorio en C++, Windows SDK y WebView2 | `x86_64-pc-windows-msvc` |
+| macOS con Apple Silicon | Xcode Command Line Tools mediante `xcode-select --install` | `aarch64-apple-darwin` |
+| Linux x64 | WebKitGTK, herramientas de compilación y GStreamer | `x86_64-unknown-linux-gnu` |
 
-### Sidecars de escritorio (sin commitear binarios)
-1. El repositorio incluye `scripts/binaries.manifest.json` con URLs `https://` inmutables y hashes `sha256` verificados para `win32-x64`, `darwin-arm64` y `linux-x64` (`ffmpeg`, `ffprobe`, `yt-dlp` y `deno`; soporta binarios directos y extracción verificada desde `archive: "zip" | "tar.xz"` + `entry`).
-2. Descarga y verifica los binarios en `src-tauri/binaries/` (ignorado por `.gitignore`):
-   ```bash
-   node scripts/fetch-binaries.mjs --platform win32-x64
-   # o darwin-arm64 / darwin-x64 / linux-x64 / linux-arm64
-   ```
-3. Desarrollo / compilación:
-   ```bash
-   cargo tauri dev
-   cargo tauri build
-   ```
+En Ubuntu, instala las dependencias de Tauri y los complementos de GStreamer para reproducir H.264 y AAC en el editor.
 
----
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  libwebkit2gtk-4.1-dev build-essential curl wget file xz-utils patchelf xdg-utils \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
 
-## 3. Android (ARM64, uso personal / código libre FOSS)
+### Descargar las herramientas multimedia
 
-SiwoCut para Android compila sobre **Tauri v2**, **API 29+ (Android 10+)** y el motor [`crates/codecut-engine-android`](../crates/codecut-engine-android/). Renderiza 100 % offline con `h264_mediacodec` y fallback automático a `libx264` en perfil móvil (`veryfast`/`faster`, máximo 4 hilos para evitar sobrecalentamiento).
+```bash
+node scripts/fetch-binaries.mjs
+```
 
-### 3.1 Requisitos SDK / NDK / JDK
+El script detecta la plataforma y comprueba los hashes SHA-256 del [manifiesto](../scripts/binaries.manifest.json). Descarga FFmpeg, FFprobe, yt-dlp y Deno en `src-tauri/binaries/`. El manifiesto incluido cubre `win32-x64`, `darwin-arm64` y `linux-x64`. Para otro destino, prepara un manifiesto compatible, apunta `CODECUT_BINARIES_MANIFEST` a ese archivo y especifica `--platform`.
 
-| Componente | Versión recomendada | Variable de entorno |
-|---|---|---|
-| **JDK** | OpenJDK 17 (Temurin / JetBrains Runtime de Android Studio) | `JAVA_HOME` |
-| **Android SDK** | Command-line Tools + `platforms;android-35` + `build-tools;35.0.0` + `platform-tools` | `ANDROID_HOME` |
-| **Android NDK** | `ndk;27.2.12479018` (o r26d+) | `NDK_HOME` (`$ANDROID_HOME/ndk/<versión>`) |
-| **Rust target** | `aarch64-linux-android` | Instalado con `rustup` |
+### Abrir el editor en desarrollo
 
-Instalación del target Rust y componentes Android:
+En una terminal, inicia Vite y comprueba que usa el puerto 5173 configurado en [Tauri](../src-tauri/tauri.conf.json).
+
+```bash
+npm --prefix client run dev
+```
+
+En otra terminal, abre la aplicación nativa. Los diálogos, el acceso a los medios y la exportación dependen de Tauri.
+
+```bash
+tauri dev
+```
+
+Para generar los instaladores, ejecuta `tauri build`. Tauri compila el cliente mediante `beforeBuildCommand` y deja los paquetes en `target/release/bundle/` para el destino nativo predeterminado.
+
+## Android
+
+La aplicación admite **Android 10 o posterior (API 29) en ARM64**. Usa el [motor Android](../crates/codecut-engine-android/) y puede exportar sin conexión. El APK incluye FFmpeg y FFprobe. La importación de YouTube está disponible en escritorio.
+
+### Generar un APK con GitHub Actions
+
+En [Android APK (ARM64)](https://github.com/Kokeeu/SiwoCut/actions/workflows/android-apk.yml), selecciona **Run workflow**, la rama y el valor de `build_mode`. Mantén activado `include_ffmpeg` para poder exportar.
+
+- `debug` genera un APK firmado con la clave de depuración.
+- `release` genera el paquete de distribución. Para firmarlo, configura los secretos de Android descritos en [Publicación](#publicación).
+
+Cuando termine, descarga el artefacto `siwocut-android-arm64-debug` o `siwocut-android-arm64-release` y descomprime el ZIP.
+
+### Preparar una compilación local
+
+| Componente | Versión usada por el proyecto | Variable |
+| --- | --- | --- |
+| JDK | 17 | `JAVA_HOME` |
+| Android SDK | Plataforma 35, Build Tools 35.0.0 y Platform Tools | `ANDROID_HOME` |
+| Android NDK | 27.2.12479018 | `NDK_HOME` |
+
+Con las herramientas de línea de comandos del SDK en la ruta de ejecución, instala el destino Rust y las dependencias de Android.
+
 ```bash
 rustup target add aarch64-linux-android
-
-# Con sdkmanager del Android SDK:
 sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.2.12479018"
 ```
 
-Variables de entorno de ejemplo en PowerShell (Windows):
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"
-```
+Configura `NDK_HOME` para que apunte al NDK instalado. Por ejemplo, en Bash usa `export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"`. En PowerShell usa `$env:NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"`.
 
-### 3.2 Binarios `ffmpeg` y `ffprobe` ARM64 (`jniLibs`)
+### Compilar FFmpeg para ARM64
 
-En Android API 29+ (SELinux W^X), los ejecutables lanzados por la app deben vivir dentro de `applicationInfo.nativeLibraryDir` con nombre `lib*.so`. SiwoCut empaqueta los ejecutables ARM64 en `jniLibs/arm64-v8a/libffmpeg.so` y `libffprobe.so` con `android:extractNativeLibs="true"` y `packaging.jniLibs.useLegacyPackaging = true`.
-
-Requisitos de la compilación de `ffmpeg` ARM64 (GPLv3):
-- Compilado para `aarch64-linux-android` (API 29+) con:
-  - `--enable-gpl --enable-libx264 --enable-jni --enable-mediacodec` (habilita `h264_mediacodec` + fallback `libx264`)
-  - `--enable-libfreetype --enable-libharfbuzz --enable-filter=drawtext` (para textos `typewriter`/`karaoke` con las 17 fuentes TTF empaquetadas)
-  - Filtros estándar (`scale`, `crop`, `gblur`, `eq`, `overlay`, `alphamerge`, `xfade`, `acrossfade`, `atempo`, `drawbox`).
-  - Binario estático o acompañado de sus `.so` en `jniLibs/arm64-v8a/` (`process.rs` antepone `nativeLibraryDir` a `LD_LIBRARY_PATH`).
-
-Añade la entrada `android-arm64` en `scripts/binaries.manifest.json`:
-```json
-{
-  "android-arm64": {
-    "targetTriple": "aarch64-linux-android",
-    "binaries": {
-      "ffmpeg": {
-        "url": "https://.../ffmpeg-android-arm64",
-        "sha256": "<64-caracteres-hex>"
-      },
-      "ffprobe": {
-        "url": "https://.../ffprobe-android-arm64",
-        "sha256": "<64-caracteres-hex>"
-      }
-    }
-  }
-}
-```
-
-Descarga verificada (escribe en `src-tauri/binaries/android/arm64-v8a/libffmpeg.so` y `libffprobe.so`):
-```bash
-node scripts/fetch-binaries.mjs --platform android-arm64 --only ffmpeg,ffprobe
-```
-
-### 3.3 Inicializar el target Android y aplicar el puente nativo
-
-`src-tauri/gen/` está ignorado en Git. Cada vez que inicialices o regeneres el proyecto Android:
+La [compilación de Android](../.github/workflows/android-apk.yml) usa [build-ffmpeg-android.sh](../scripts/build-ffmpeg-android.sh). El script genera los ejecutables para API 29 con x264, FreeType, HarfBuzz, FFmpeg 7.1.1 y MediaCodec. En Ubuntu x64, con el SDK y el NDK ya configurados, ejecuta lo siguiente.
 
 ```bash
-# 1. Genera src-tauri/gen/android/ (fusiona automáticamente src-tauri/tauri.android.conf.json)
-cargo tauri android init
+sudo apt-get install -y build-essential git curl tar xz-utils cmake meson ninja-build pkg-config nasm file
+bash scripts/build-ffmpeg-android.sh
+```
 
-# 2. Instala SiwoCutAndroidPlugin.kt (SAF + MediaStore + extracción de fuentes TTF),
-#    network_security_config.xml (HTTP solo en 127.0.0.1/localhost), reglas ProGuard,
-#    extractNativeLibs="true", useLegacyPackaging = true y copia libffmpeg.so / libffprobe.so
+Comprueba que existen `libffmpeg.so` y `libffprobe.so` en `src-tauri/binaries/android/arm64-v8a/`. Si preparas el proyecto en Windows, puedes generar estos archivos en Linux y copiarlos a esa misma ruta. El manifiesto de escritorio incluido en el repositorio carece de entradas para Android.
+
+### Iniciar Tauri y empaquetar
+
+Cada vez que regeneres el proyecto Android, ejecuta ambos pasos en este orden.
+
+```bash
+tauri android init
 node scripts/setup-android.mjs
 ```
 
-### 3.4 Ejecutar y generar APK ARM64
+[setup-android.mjs](../scripts/setup-android.mjs) instala el puente Kotlin, las reglas de red local y ProGuard, las fuentes y los ejecutables en `src-tauri/gen/android/`. El empaquetado usa `jniLibs/arm64-v8a` y permite que Android extraiga los ejecutables en `nativeLibraryDir`.
+
+Para desarrollo, deja Vite en el puerto 5173 y conecta el dispositivo por ADB con depuración USB. Abre el editor con `tauri android dev --target aarch64`.
+
+Para generar el APK de distribución, ejecuta lo siguiente.
 
 ```bash
-# Desarrollo en dispositivo físico conectado por ADB (depuración USB):
-cargo tauri android dev --target aarch64
-
-# Compilar APK release ARM64 (sin pasar por Play Store):
-cargo tauri android build --apk --target aarch64
+tauri android build --apk --target aarch64
 ```
 
-El APK generado queda en `src-tauri/gen/android/app/build/outputs/apk/universal/release/` (o `arm64/`). Para instalar en el dispositivo:
+Busca la salida en `src-tauri/gen/android/app/build/outputs/apk/`. Si el archivo termina en `-unsigned.apk`, alinéalo con `zipalign` y fírmalo con `apksigner` antes de instalarlo. El [flujo de Android](../.github/workflows/android-apk.yml) muestra los pasos de firma y verificación. Para actualizar una instalación existente necesitas la misma clave.
+
+## Verificación
+
+Una vez instaladas las dependencias de escritorio y descargadas las herramientas multimedia, puedes comprobar el cliente y el workspace.
+
 ```bash
-adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+npm --prefix client run typecheck
+cargo fmt --all -- --check
+cargo check --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
-*(Firma el APK con `apksigner` y tu keystore personal antes de instalar en producción.)*
 
-### 3.5 Compilar el APK en la nube con GitHub Actions (sin instalar Android SDK en local)
+El [flujo de integración continua](../.github/workflows/ci.yml) comprueba TypeScript y Vite, el formato de Rust, Clippy en Windows y Linux y las bibliotecas de Android ARM64.
 
-El repositorio incluye el workflow [`.github/workflows/android-apk.yml`](../.github/workflows/android-apk.yml) y el script [`scripts/build-ffmpeg-android.sh`](../scripts/build-ffmpeg-android.sh) para compilar el APK ARM64 completo en `ubuntu-latest`:
+Para revisar el editor en un dispositivo físico, importa dos videos, divide un clip y añade texto, música e imagen. Amplía las pistas, cambia de clip y comprueba que los títulos mantienen su posición. Guarda, vuelve a abrir el proyecto y exporta a 1080p. En Android revisa el MP4 en `Movies/SiwoCut/`.
 
-1. Sube tus cambios a GitHub (`git push`).
-2. Abre en GitHub la pestaña **Actions → Android APK (ARM64) → Run workflow** y selecciona tu rama.
-   - `build_mode`:
-     - `debug` *(recomendado para probar rápido)*: genera `siwocut-android-arm64-debug.apk` ya firmado con la clave debug de Android, listo para instalar directamente en tu teléfono.
-     - `release`: genera APK release; si configuras los Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` lo alinea y firma automáticamente con `apksigner`.
-   - `include_ffmpeg`: activado por defecto (`true`). Compila desde fuentes oficiales `x264`, `FreeType 2.13.3`, `HarfBuzz 10.2.0` y `FFmpeg 7.1.1` para `aarch64-linux-android29` y los cachea en GitHub Actions para que las siguientes compilaciones solo tarden unos minutos.
-3. Cuando termine el job, descarga el **Artifact** `siwocut-android-arm64-debug` (o `release`), descomprime el `.zip`, pasa el `.apk` a tu teléfono Android e instálalo (habilitando *«Instalar apps desconocidas»* para tu gestor de archivos).
+## Publicación
 
-### 3.6 Notas de arquitectura Android
+El [flujo multiplataforma](../.github/workflows/release.yml) admite ejecución manual y etiquetas `v*`. Reúne los instaladores de escritorio y el APK en GitHub Releases y genera `SHA256SUMS.txt`.
 
-- **Fuentes TTF:** `SiwoCutAndroidPlugin.prepareRuntime()` extrae las 17 fuentes TTF del APK hacia `filesDir/fonts/` al arrancar para que `libffmpeg.so` pueda leerlas con `fontfile=` (respaldo del sistema: `/system/fonts/Roboto-Bold.ttf`).
-- **Galería (SAF `content://`):** `pick_native_media` abre `ACTION_OPEN_DOCUMENT` con `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`; los videos elegidos se leen de forma estrictamente solo lectura vía `ContentResolver` y se almacenan en caché confinada (`cacheDir/siwocut-saf-cache/`, tope 2 GB con evicción LRU que protege medios activos en `MediaRegistry` y copias `.tmp` en curso). Los originales de la galería nunca se modifican ni borran.
-- **Overlays PNG en Android WebView:** como el WebView Android de Tauri v2 envía `postMessage` JSON en lugar de cuerpo binario crudo, `tauriAdapter.ts` transfiere cada PNG como `{ stagingId, kind, index, dataBase64 }` y `upload_export_overlay` valida sesión, cuota total (256 MB) y firma PNG antes de decodificar y escribir en `ManagedTempDir`.
-- **Exportación (`Movies/SiwoCut/`):** `save_export` guarda el MP4 final mediante `MediaStore.Video.Media` (`RELATIVE_PATH = Movies/SiwoCut`, `IS_PENDING = 1 → 0`), visible inmediatamente en la galería del dispositivo, y elimina `ManagedTempDir` al concluir.
-- **YouTube en Android:** desactivado por diseño (`capabilities.youtubeEnabled = false`; `yt-dlp` no se empaqueta en el APK).
+- Para firmar el APK en GitHub Actions, configura `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en los secretos del repositorio. Mantén el almacén de claves y las contraseñas fuera de Git.
+- El flujo de publicación usa `scripts/binaries.manifest.json`. Si falta ese archivo, busca el manifiesto en `CODECUT_BINARIES_MANIFEST_JSON`.
+- Antes de etiquetar una versión estable, revisa la versión en [tauri.conf.json](../src-tauri/tauri.conf.json), los enlaces de descarga del [README](../README.md), el [historial](../CHANGELOG.md) y las notas de `release.yml`. La publicación automática exige que la etiqueta coincida con la condición explícita de ese flujo, que exista el APK firmado y que pasen las comprobaciones SHA-256. Para una etiqueta nueva fuera de esa condición, el flujo prepara un borrador.
 
----
-
-## 4. CI/CD y releases multiplataforma (GitHub Actions)
-
-- **CI continuo ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):** corre en `push` a `main`/`master` y en `pull_request`:
-  - `client`: `npm --prefix client ci`, `npm --prefix client run typecheck` (`strict: true`, `allowJs: false`) y `npm --prefix client run build`.
-  - `rust-fmt`: `cargo fmt --all -- --check`.
-  - `rust-clippy`: `cargo clippy --workspace --all-targets -- -D warnings` en `ubuntu-22.04` y `windows-latest` (generando stubs vacíos de `src-tauri/binaries/*` y `client/dist/` para `tauri_build`).
-  - `rust-android-clippy`: `cargo clippy` de las librerías Android (`codecut-core`, `codecut-engine-android`, `codecut-media-server`) para `aarch64-linux-android`.
-- **Releases multiplataforma ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):** se dispara en tags `v*` o manualmente con `workflow_dispatch`:
-  - Matriz: `windows-latest` (`win32-x64`, `.msi`/`.exe`), `macos-latest` (`darwin-arm64`, `.dmg`), `ubuntu-22.04` (`linux-x64`, `.AppImage`/`.deb`/`.rpm`) y `android-arm64` (APK con FFmpeg 7.1.1 + MediaCodec).
-  - **Sidecars desktop en CI:** utiliza directamente `scripts/binaries.manifest.json` del repositorio (o el Secret opcional `CODECUT_BINARIES_MANIFEST_JSON` si se sustituye). Sin hashes fijados el job falla a propósito.
-  - **Firma Android en CI:** opcionalmente define `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en Secrets.
-  - **Publicación:** consolida `SHA256SUMS.txt` y crea o actualiza un borrador en GitHub Releases con los avisos GPLv3.
-
----
-
-## 5. Licencia y distribución (GPLv3)
-
-Según [ADR-005](adr/ADR-005-android-foss-offload-lan.md), SiwoCut se distribuye bajo **GPL-3.0-only** para compatibilidad con compilaciones GPL de `ffmpeg` + `libx264`. Al publicar instaladores o APKs, incluye el texto de GPLv3, los avisos de copyright de FFmpeg/x264 y el código fuente correspondiente.
+SiwoCut se distribuye bajo [GPL-3.0-only](../LICENSE). Consulta la [decisión de distribución](adr/ADR-005-android-foss-offload-lan.md) y los [avisos de yt-dlp](https://github.com/yt-dlp/yt-dlp#licensing). Al distribuir los paquetes, conserva el texto de la licencia, los avisos de FFmpeg y x264 y el código fuente correspondiente.

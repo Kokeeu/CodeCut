@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado (Fase 3)
 - **Fecha:** 2026-12-16
-- **Relacionado:** `plan.md` (Fase 3), `ADR-008`, `ADR-009`
+- Fase 3 del [plan de evolución](https://github.com/Kokeeu/SiwoCut/blob/cedeed3efaa34744d15e2054e1886f6302b041e1/plan.md) · [ADR-008](ADR-008-cliente-nativo-tauri.md) · [ADR-009](ADR-009-persistencia-hibrida-proyectos.md)
 
 ## Contexto
 

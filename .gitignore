@@ -1,9 +1,13 @@
+# Compilación y dependencias
 target/
 node_modules/
 dist/
-client/dist/
-temp/
 src-tauri/binaries/
 src-tauri/gen/
+
+# Archivos locales
+temp/
+/.opencode/plans/
 .DS_Store
+Thumbs.db
 *.log

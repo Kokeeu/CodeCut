@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado (Fases 4 y 5 completadas)
 - **Fecha:** 2026-12-16
-- **Relacionado:** `plan.md` (Fases 4 y 5), `ADR-009`, `ADR-010`
+- Fases 4 y 5 del [plan de evolución](https://github.com/Kokeeu/SiwoCut/blob/cedeed3efaa34744d15e2054e1886f6302b041e1/plan.md) · [ADR-009](ADR-009-persistencia-hibrida-proyectos.md) · [ADR-010](ADR-010-pista-audio-y-loudnorm.md)
 
 ## Contexto
 

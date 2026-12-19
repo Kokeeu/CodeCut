@@ -1,6 +1,6 @@
 # Agente de src-tauri
 
-Eres el agente del shell Tauri v2 de SiwoCut. Tu árbol es `src-tauri/`. La guía de la raíz (`../AGENTS.md`), [`../crates/AGENTS.md`](../crates/AGENTS.md) y [`../plan.md`](../plan.md) §3–§4 fijan la arquitectura.
+Eres el agente del shell Tauri v2 de SiwoCut. Tu árbol es `src-tauri/`. Consulta la [guía de la raíz](../AGENTS.md), la [guía de los crates](../crates/AGENTS.md) y la [arquitectura](../docs/ARCHITECTURE.md).
 
 ## Frontera
 
@@ -19,4 +19,4 @@ Eres el agente del shell Tauri v2 de SiwoCut. Tu árbol es `src-tauri/`. La guí
 - Prohibido `.unwrap()`, `.expect()` y `panic!()` (`deny` en `src/lib.rs`). Errores de comando como `String` en español para el usuario; `errors::core_error` conserva los mensajes de validación de `codecut-core` (`CoreError::Validation` y `CoreError::DownloadFailed`) sin exponer rutas personales ni detalles internos.
 - `bindings.ts` lo genera `tauri-specta` al arrancar en debug hacia `client/src/lib/backend/bindings.ts`. No lo edites a mano tras generarlo; si cambias un comando, vuelve a arrancar la app y commitea el resultado generado.
 - Capabilities mínimas: solo la ventana `main`, `core:default`, `dialog:allow-open`, `dialog:allow-save` y `opener:allow-open-url`. Sin `tauri-plugin-fs` ni scopes de disco.
-- Sidecars desktop (`ffmpeg`/`ffprobe`/`yt-dlp`/`deno`) y binarios Android ARM64 (`android/arm64-v8a/libffmpeg.so`, `libffprobe.so`) viven en `src-tauri/binaries/` (ignorado) y se traen con `scripts/fetch-binaries.mjs` verificando SHA-256. `scripts/setup-android.mjs` sincroniza el puente Kotlin, `network_security_config.xml`, ProGuard, Manifest/Gradle y `jniLibs` en `src-tauri/gen/android/` (ignorado). Nunca commitees binarios ni `src-tauri/gen/`.
+- Los binarios viven en `src-tauri/binaries/` (ignorado). En escritorio, `scripts/fetch-binaries.mjs` descarga `ffmpeg`, `ffprobe`, `yt-dlp` y `deno` con verificación SHA-256. En Android, `scripts/build-ffmpeg-android.sh` compila `libffmpeg.so` y `libffprobe.so` en `android/arm64-v8a/`. `scripts/setup-android.mjs` sincroniza el puente Kotlin, `network_security_config.xml`, ProGuard, Manifest/Gradle y `jniLibs` en `src-tauri/gen/android/` (ignorado). Nunca commitees binarios ni `src-tauri/gen/`.
